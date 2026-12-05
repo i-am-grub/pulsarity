@@ -12,5 +12,5 @@
   "autoDocstring.docstringFormat": "google-notypes",
   "ruff.importStrategy": "fromEnvironment",
   "python.languageServer": "None",
-  "basedpyright.importStrategy": "fromEnvironment",
+  "ty.importStrategy": "fromEnvironment",
 }
