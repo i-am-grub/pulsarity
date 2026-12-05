@@ -83,7 +83,7 @@ dev = [
     "pytest-cov==7.1.0",
     "pytest-randomly==5.1.0",
     # Linting
-    "types-protobuf==7.35.1.20260906",
+    "types-protobuf==7.35.1.20261122",
     "ruff==0.17.5",
     "ty==1.2.0",
 ]
