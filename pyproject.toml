@@ -86,8 +86,6 @@ dev = [
     "types-protobuf==7.35.1.20260906",
     "ruff==0.17.5",
     "ty==1.2.0",
-    # Upstream Dependencies
-    "certifi>=2026.10.19",
 ]
 docs = [
     "myst-parser==5.2.0",
@@ -97,7 +95,7 @@ docs = [
     "sphinx-substitution-extensions==2026.10.9",
     "sphinx-autodoc-typehints==3.17.5",
 ]
-profile = ["viztracer==1.1.1"]
+profile = ["viztracer==1.1.1", "memray==1.21.0"]
 
 [tool.uv.sources]
 pulsarity-localization = { git = "https://github.com/i-am-grub/pulsarity-localization", branch = 'master' }
