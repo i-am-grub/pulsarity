@@ -76,7 +76,7 @@ distance-dirty = "{next_version}-dev.{distance}+{vcs}{rev}.dirty"
 [dependency-groups]
 dev = [
     # Unit testing
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     "httpx-ws==0.10.0",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
@@ -84,7 +84,7 @@ dev = [
     "pytest-randomly==5.1.0",
     # Linting
     "types-protobuf==7.35.1.20260906",
-    "ruff==0.17.5",
+    "ruff==0.17.6",
     "ty==1.2.0",
     # Upstream Dependencies
     "certifi>=2026.10.19",
@@ -95,7 +95,7 @@ docs = [
     "sphinx-book-theme==1.4.0",
     "sphinx-copybutton==0.5.2",
     "sphinx-substitution-extensions==2026.10.9",
-    "sphinx-autodoc-typehints==3.17.5",
+    "sphinx-autodoc-typehints==3.17.7",
 ]
 profile = ["viztracer==1.1.1"]
 
