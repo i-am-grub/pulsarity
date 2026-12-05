@@ -1,16 +1,22 @@
 """ORM classes for Format data."""
 
+from __future__ import annotations
+
+from typing import override
+
 from tortoise import fields
+from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
+from pulsarity._core.database._base import JsonParsable
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 
 
-class RulesetField[T](_PulsarityMessageBase):
+class RulesetField[T: JsonParsable](_PulsarityMessageBase):
     """Unique fields for a race ruleset."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -24,6 +30,7 @@ class RulesetField[T](_PulsarityMessageBase):
     name = fields.CharField(max_length=80)
     value = fields.JSONField[T]()
 
+    @override
     def to_message(self) -> database_pb2.Attribute:
         return database_pb2.Attribute(name=self.name)
 
@@ -31,7 +38,7 @@ class RulesetField[T](_PulsarityMessageBase):
 class RaceFormat(_PulsarityBase):
     """The properties that govern how a race is conducted."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -51,5 +58,5 @@ class RaceFormat(_PulsarityBase):
     """Overtime duration in seconds, -1 for unlimited, unused if unlimited_time==True"""
     ruleset_id = fields.CharField(max_length=32)
     """The identifer for the format's ruleset"""
-    ruleset_fields: fields.ReverseRelation[RulesetField]
+    ruleset_fields: fields.ReverseRelation[RulesetField[JsonParsable]]
     """The fields assigned to the format's ruleset"""

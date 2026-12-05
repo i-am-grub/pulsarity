@@ -1,7 +1,9 @@
 """Abstract definition of database classes."""
 
+from __future__ import annotations
+
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Self, TypeVar
+from typing import TYPE_CHECKING, Self
 
 from tortoise import fields
 from tortoise.models import Model
@@ -12,7 +14,6 @@ if TYPE_CHECKING:
     from google.protobuf.message import Message
 
 JsonParsable = bool | str | int | float | None
-ATTRIBUTE = TypeVar("ATTRIBUTE", bound=JsonParsable)
 
 
 class PulsarityBase(Model):
@@ -42,14 +43,18 @@ class PulsarityMessageBase(PulsarityBase):
         """Convert to protocol buffer structure."""
 
 
-class PulsarityRaceBase(PulsarityMessageBase):
+class PulsarityRaceBase[T: PulsarityMessageBase, U: Message](PulsarityMessageBase):
     """An ABC Extention of `PulsarityMessageBase`.
 
     It includes the ability to preload object attributes and convert
     iterables to protocol buffer messages.
+
+    WARNING: Tortoise's metaclass shadows __class_getitem__ which prevents the ability
+    to use define specific types for the generic parameters of `PulsarityRaceBase`
+    when subclassing.
     """
 
-    attributes: fields.ReverseRelation
+    attributes: fields.ReverseRelation[T]
 
     @classmethod
     async def get_by_id_with_attributes(cls, id_: int) -> Self | None:
@@ -65,5 +70,5 @@ class PulsarityRaceBase(PulsarityMessageBase):
 
     @classmethod
     @abstractmethod
-    def iterable_to_message(cls, iterable: Iterable[Self]) -> Message:
+    def iterable_to_message(cls, iterable: Iterable[Self]) -> U:
         """Convert iterable to protocol buffer structure."""

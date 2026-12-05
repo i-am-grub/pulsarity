@@ -40,10 +40,10 @@ jobs:
     - name: Install the project
       run: uv sync --group dev
     
-    - name: Type checking with basedpyright
-      id: pyright
+    - name: Type checking with ty
+      id: ty
       continue-on-error: true
-      run: uv run basedpyright
+      run: uv run ty check
 
     - name: Run Ruff formatter check
       id: ruff-format

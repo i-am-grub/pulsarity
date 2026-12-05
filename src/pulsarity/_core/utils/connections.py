@@ -1,7 +1,11 @@
 """Utilities for managing connections."""
 
 import asyncio
-from typing import final
+from types import TracebackType
+from typing import TYPE_CHECKING, Self, final
+
+if TYPE_CHECKING:
+    from types import TracebackType
 
 
 @final
@@ -15,11 +19,17 @@ class WebsocketConnTracker:
         self._evt.set()
         self._num_conn = 0
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self._num_conn += 1
         self._evt.clear()
+        return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> bool | None:
         self._num_conn -= 1
         if not self._num_conn:
             self._evt.set()

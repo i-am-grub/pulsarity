@@ -4,18 +4,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tortoise import fields
+from tortoise import Model, fields
 
+from pulsarity._core.database._base import JsonParsable
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
+from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 
 if TYPE_CHECKING:
     from pulsarity._core.database.slot import Slot
 
 
-class LapAttribute[T](_PulsarityBase):
+class LapAttribute[T: JsonParsable](_PulsarityMessageBase):
     """Unique and stored individually stored values for each event."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -33,7 +35,7 @@ class LapAttribute[T](_PulsarityBase):
 class Lap(_PulsarityBase):
     """Database content for race laps."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -46,5 +48,3 @@ class Lap(_PulsarityBase):
     """The time delta from race start"""
     timer_index = fields.IntField()
     """The index of the timer the lap was recorded from"""
-    attributes: fields.ReverseRelation[LapAttribute]
-    """The attributes assigned to the event"""

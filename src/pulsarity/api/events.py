@@ -1,7 +1,7 @@
 """Event callbacks."""
 
 import functools
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ParamSpec
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
@@ -20,7 +20,7 @@ __all__ = (
 
 
 def register_event_callback(
-    callback: Callable,
+    callback: Callable[..., None],
     event: EventID,
     *,
     priority: EvtPriority = EvtPriority.LOWEST,
@@ -43,7 +43,7 @@ register_event_callback.__doc__ = EventBroker.register_event_callback.__doc__
 
 
 def unregister_event_callback(
-    callback: Callable,
+    callback: Callable[..., None],
     event: EventID,
 ) -> None:
     """Unregister an event callback.
@@ -57,13 +57,15 @@ def unregister_event_callback(
 
 unregister_event_callback.__doc__ = EventBroker.unregister_event_callback.__doc__
 
+_P = ParamSpec("_P")
+
 
 def register_as_callback(
     event: EventID,
     *,
     priority: EvtPriority = EvtPriority.LOWEST,
     default_kwargs: dict[str, Any] | None = None,
-):
+) -> Callable[[Callable[_P, None]], Callable[_P, None]]:
     """Decorator for registing a callback function for an event on module import.
 
     Args:
@@ -72,11 +74,11 @@ def register_as_callback(
         default_kwargs: Default key word arguments to use and/or include
 
     Returns:
-        _description_
+        The registered function.
     """
 
     @functools.wraps
-    def inner(func):
+    def inner(func: Callable[_P, None]) -> Callable[_P, None]:
         EventBroker.register_event_callback(
             func,
             event,

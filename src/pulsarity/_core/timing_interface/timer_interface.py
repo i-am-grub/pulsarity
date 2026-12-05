@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     from asyncio import Queue
     from collections.abc import Callable, Sequence
 
+SettingType = int | str | bool | Enum
+
 
 class BasicSignalData(NamedTuple):
     """Tuple for passing timer signal data to other parts of the system."""
@@ -39,7 +41,7 @@ class BasicLapData(NamedTuple):
 
 
 @dataclass(frozen=True, slots=True)
-class TimerSetting[T: int | str | bool | Enum]:
+class TimerSetting[T: SettingType]:
     """Interface settings."""
 
     id_: str
@@ -65,7 +67,7 @@ class NodeInterface(Protocol):
 
     index: int
     """Index of the node"""
-    settings: Sequence[TimerSetting]
+    settings: Sequence[TimerSetting[SettingType]]
     """Individual node settings"""
 
 
@@ -80,7 +82,7 @@ class TimerInterface(ABC):
     """Node associated with the timer"""
     num_nodes: int
     """Number of nodes set on the interface"""
-    settings: Sequence[TimerSetting]
+    settings: Sequence[TimerSetting[SettingType]]
     """Interface settings"""
     actions: Sequence[Action]
     """Interface actions"""

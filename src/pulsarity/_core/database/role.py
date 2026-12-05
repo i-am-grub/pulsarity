@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tortoise import fields
+from tortoise.models import Model
 
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
 from pulsarity._core.database.permission import Permission, SystemDefaultPerms
@@ -16,7 +17,7 @@ if TYPE_CHECKING:
 class Role(_PulsarityBase):
     """Role for the application."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "system"
@@ -43,7 +44,7 @@ class Role(_PulsarityBase):
         Returns:
             The set of permissions
         """
-        return set(await self.permissions.all().values_list("value", flat=True))  # pyright: ignore[reportReturnType]
+        return set(await self.permissions.all().values_list("value", flat=True))  # ty: ignore[invalid-explicit-return]
 
     async def add_permissions(self, *permissions: Permission) -> None:
         """Set the permissions for a role. Overwrites any previous values.

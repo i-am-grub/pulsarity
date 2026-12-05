@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Self, override
 
 from tortoise import fields
+from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
+from pulsarity._core.database._base import JsonParsable
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
 
@@ -14,10 +16,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 
-class PilotAttribute[T](_PulsarityMessageBase):
+class PilotAttribute[T: JsonParsable](_PulsarityMessageBase):
     """Unique and stored individually stored values for each pilot."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -31,14 +33,15 @@ class PilotAttribute[T](_PulsarityMessageBase):
     )
     value = fields.JSONField[T]()
 
+    @override
     def to_message(self) -> database_pb2.Attribute:
         return database_pb2.Attribute(name=self.name)
 
 
-class Pilot(_PulsarityRaceBase):
+class Pilot(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """Database content for event participants."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -53,9 +56,10 @@ class Pilot(_PulsarityRaceBase):
     used_frequencies = fields.CharField(max_length=80, null=True)
     """Serialized list of frequencies this pilot has been assigned when
     starting a race ordered by recency"""
-    attributes: fields.ReverseRelation[PilotAttribute]
+    attributes: fields.ReverseRelation[PilotAttribute[JsonParsable]]
     """PilotAttributes for this pilot. Access through awaitable attributes."""
 
+    @override
     def __repr__(self):
         return f"<Pilot {self.id}>"
 
@@ -69,7 +73,7 @@ class Pilot(_PulsarityRaceBase):
         if self.callsign:
             return self.callsign
 
-        if self.name:
+        if self.name is not None:
             return self.name
 
         return f"Pilot {self.id}"
@@ -81,7 +85,7 @@ class Pilot(_PulsarityRaceBase):
         Returns:
             The user's display name
         """
-        if self.name:
+        if self.name is not None:
             return self.name
 
         if self.callsign:
@@ -96,17 +100,18 @@ class Pilot(_PulsarityRaceBase):
         Returns:
             The user's spoken callsign
         """
-        if self.phonetic:
+        if self.phonetic is not None:
             return self.phonetic
 
         if self.callsign:
             return self.callsign
 
-        if self.name:
+        if self.name is not None:
             return self.name
 
         return f"Pilot {self.id}"
 
+    @override
     def to_message(self) -> database_pb2.Pilot:
         attrs = (attribute.to_message() for attribute in self.attributes)
         return database_pb2.Pilot(
@@ -116,6 +121,7 @@ class Pilot(_PulsarityRaceBase):
             attributes=attrs,
         )
 
+    @override
     @classmethod
     def iterable_to_message(cls, iterable: Iterable[Self]):
         pilots = (pilot.to_message() for pilot in iterable)

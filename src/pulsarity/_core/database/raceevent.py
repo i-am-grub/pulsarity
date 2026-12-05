@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Self, override
 
 from google.protobuf import timestamp_pb2
 from tortoise import fields
 from tortoise.functions import Max
+from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
+from pulsarity._core.database._base import JsonParsable
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
 
@@ -18,10 +20,10 @@ if TYPE_CHECKING:
     from pulsarity._core.database.raceclass import RaceClass
 
 
-class RaceEventAttribute[T](_PulsarityMessageBase):
+class RaceEventAttribute[T: JsonParsable](_PulsarityMessageBase):
     """Unique and stored individually stored values for each event."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -35,26 +37,27 @@ class RaceEventAttribute[T](_PulsarityMessageBase):
     )
     value = fields.JSONField[T]()
 
+    @override
     def to_message(self) -> database_pb2.Attribute:
         return database_pb2.Attribute(name=self.name)
 
 
-class RaceEvent(_PulsarityRaceBase):
+class RaceEvent(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """Database content for race events."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
         table = "raceevent"
 
-    name_ = fields.CharField(max_length=120)
+    name_ = fields.CharField(max_length=120, null=True)
     """The name of the event"""
     date = fields.DatetimeField(auto_now_add=True)
     """The date of the event"""
     raceclasses: fields.ReverseRelation[RaceClass]
     """The race classes assigned to the event"""
-    attributes: fields.ReverseRelation[RaceEventAttribute]
+    attributes: fields.ReverseRelation[RaceEventAttribute[JsonParsable]]
     """The attributes assigned to the event"""
 
     @property
@@ -74,7 +77,7 @@ class RaceEvent(_PulsarityRaceBase):
         value = await self.raceclasses.all().annotate(max=Max("raceclass_num")).first()
 
         if value is not None:
-            return value.max  # pyright: ignore[reportAttributeAccessIssue]
+            return value.max  # ty: ignore[missing-attribute, unsound-return]
 
         return None
 
@@ -95,6 +98,7 @@ class RaceEvent(_PulsarityRaceBase):
         """Less than comparsion operator. Enables sorting by dates."""
         return self.date < obj.date
 
+    @override
     def to_message(self) -> database_pb2.RaceEvent:
         attrs = (attribute.to_message() for attribute in self.attributes)
         date = timestamp_pb2.Timestamp()
@@ -106,8 +110,9 @@ class RaceEvent(_PulsarityRaceBase):
             attributes=attrs,
         )
 
+    @override
     @classmethod
-    def iterable_to_message(cls, iterable: Iterable[Self]) -> database_pb2.RaceEvents:
+    def iterable_to_message(cls, iterable: Iterable[Self]):
         """Convert iterable to protocol buffer structure."""
         evts = (evt.to_message() for evt in iterable)
         return database_pb2.RaceEvents(events=evts)

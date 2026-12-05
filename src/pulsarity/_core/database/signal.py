@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Self, final
+from typing import TYPE_CHECKING, Any, Self, final, override
 
 from google.protobuf.message import Message
 from tortoise import Model, fields
@@ -43,25 +43,27 @@ class ProtobufField[T: Message](fields.Field[T]):
         super().__init__(**kwargs)
         self.message_type = message_type
 
+    @override
     def to_db_value(
         self,
         value: T | bytes,
-        instance: type[Model] | Model,  # noqa: ARG002
+        instance: type[Model] | Model,
     ) -> bytes:
         if isinstance(value, bytes):
             return value
         return value.SerializeToString()
 
+    @override
     def to_python_value(self, value: T | bytes) -> T:
         if isinstance(value, Message):
-            return value
+            return value  # ty: ignore[invalid-explicit-return]
         return self.message_type.FromString(value)
 
 
 class SignalHistory(_PulsarityBase):
     """Time series context for slot."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"

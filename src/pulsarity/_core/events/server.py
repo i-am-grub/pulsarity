@@ -13,6 +13,8 @@ from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events._base import EvtPriority, ServerEventData, server_event
 
 if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
     from pulsarity._core.user_interface.elements import UIElement
 
 
@@ -69,8 +71,9 @@ class UIElementUpdate(ServerEventData):
     priority = EvtPriority.LOW
     permission = SystemDefaultPerms.READ_WEBSOCKET
 
-    ui_element: UIElement
+    ui_element: UIElement[Message]
 
+    @override
     def serialize_message(self) -> bytes:
         update_data = self.ui_element.to_element_update_message()
         return WebsocketEvent(

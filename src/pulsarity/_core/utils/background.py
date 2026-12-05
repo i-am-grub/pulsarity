@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-_tasks: set[asyncio.Task] = set()
+_tasks: set[asyncio.Task[Any]] = set()
 
 
 def add_background_task[T](
@@ -48,7 +48,7 @@ def add_background_task[T](
     return task
 
 
-def add_pregenerated_task(task: asyncio.Task):
+def add_pregenerated_task(task: asyncio.Task[Any]) -> None:
     """Adds a pre-generated task.
 
     Typically used to make sure tasks are shutdown with the server.

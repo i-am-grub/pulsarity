@@ -3,7 +3,7 @@
 from collections import defaultdict
 from dataclasses import dataclass, field
 from itertools import count
-from typing import final
+from typing import TYPE_CHECKING, final, override
 
 from pulsarity.api.ruleset import (
     CombinedMetrics,
@@ -11,10 +11,16 @@ from pulsarity.api.ruleset import (
     RaceRuleset,
     RulesetCustomFields,
     RulesetMeta,
+    SafeRaceFormat,
     SlotResult,
     SoloResultData,
     register_ruleset,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from pulsarity._core.timing_interface.timer_manager import FullLapData
 
 
 @final
@@ -28,11 +34,13 @@ class _MostLapsManager(LapsManager):
         self._score = None
         self._metrics = None
 
-    def add_lap_cb(self, *_) -> None:
+    @override
+    def add_lap_cb(self, *_) -> None:  # ty: ignore[incompatible-method-override]
         self._score = None
         self._metrics = None
 
-    def remove_lap_cb(self, *_) -> None:
+    @override
+    def remove_lap_cb(self, *_) -> None:  # ty: ignore[incompatible-method-override]
         self._score = None
         self._metrics = None
 
@@ -54,6 +62,7 @@ class _MostLapsManager(LapsManager):
             self._metrics = self.get_combined_metrics(holeshot, consec_laps)
         return self._metrics
 
+    @override
     def get_score(self):
         """Return from cache or build slot score.
 
@@ -109,14 +118,15 @@ class MostLapsRuleset(RaceRuleset[_MostLapsFields, SoloResultData]):
 
     __meta__ = RulesetMeta(uid="most_laps", fields=_MostLapsFields)
 
-    def __init__(self, race_format) -> None:
+    def __init__(self, race_format: SafeRaceFormat[_MostLapsFields]) -> None:
         self._format = race_format
         self._lap_data: dict[int, _MostLapsManager] = defaultdict(_MostLapsManager)
         self._cache: dict[int, SlotResult[SoloResultData]] = {}
         self._count = count()
         self._race_time_millis = self._format.race_time_sec * 1000
 
-    def add_lap_record(self, slot, record):
+    @override
+    def add_lap_record(self, slot: int, record: FullLapData):
         if self._format.overtime_sec == 0 and record.millis >= self._race_time_millis:
             return None
 
@@ -125,17 +135,20 @@ class MostLapsRuleset(RaceRuleset[_MostLapsFields, SoloResultData]):
         self._cache.clear()
         return id_
 
-    def remove_lap_record(self, slot, key) -> None:
+    @override
+    def remove_lap_record(self, slot: int, key: int) -> None:
         self._lap_data[slot].remove_lap(key)
         self._cache.clear()
 
-    def is_slot_done(self, slot_num):
+    @override
+    def is_slot_done(self, slot_num: int):
         slot_data = self._lap_data[slot_num]
         last_lap = slot_data.get_last_primary_lap()
         if last_lap is not None:
             return last_lap.millis > self._race_time_millis
         return False
 
+    @override
     def all_slots_finished(self):
         return all(self.is_slot_done(slot) for slot in self._lap_data)
 
@@ -166,23 +179,26 @@ class MostLapsRuleset(RaceRuleset[_MostLapsFields, SoloResultData]):
                 self._format.fields.holeshot, self._format.fields.consecutive
             )
 
-            result: SlotResult[SoloResultData]
             if metrics:
-                result = SlotResult(pos, (slot_id,), SoloResultData(*metrics))
+                self._cache[slot_id] = SlotResult(
+                    pos, (slot_id,), SoloResultData(*metrics)
+                )
             else:
-                result = SlotResult(pos, (slot_id,), None)
+                self._cache[slot_id] = SlotResult(pos, (slot_id,), None)
 
-            self._cache[slot_id] = result
             prev_manager = manager
 
         return self._cache
 
+    @override
     def get_race_results(self):
         return tuple(self._get_cache().values())
 
-    def get_slot_result(self, slot_num):
+    @override
+    def get_slot_result(self, slot_num: int):
         return self._get_cache().get(slot_num, None)
 
-    def get_laps_iterable(self):
+    @override
+    def get_laps_iterable(self) -> Iterable[FullLapData]:
         for slot in self._lap_data.values():
             yield from slot.get_all_laps_iterable()

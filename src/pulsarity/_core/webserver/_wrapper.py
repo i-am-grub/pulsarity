@@ -13,6 +13,7 @@ from typing import (
     Self,
     dataclass_transform,
     final,
+    override,
 )
 
 from google.protobuf.message import DecodeError, Message
@@ -26,8 +27,9 @@ from pulsarity._core.webserver._auth import PulsarityRequest, requires
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
+    from collections.abc import Callable, Coroutine, Mapping
 
+    from starlette.background import BackgroundTask
     from starlette.requests import Request
 
 
@@ -45,13 +47,14 @@ class ProtobufResponse(Response):
     def __init__(
         self,
         content: Message,
-        status_code=HTTPStatusCodes.OK,
-        headers=None,
-        media_type=None,
-        background=None,
+        status_code: int = HTTPStatusCodes.OK,
+        headers: Mapping[str, str] | None = None,
+        media_type: str | None = None,
+        background: BackgroundTask | None = None,
     ):
         super().__init__(content, status_code, headers, media_type, background)
 
+    @override
     def render(self, content: Message) -> bytes:
         return content.SerializeToString()
 
@@ -68,7 +71,7 @@ class _HttpModel:
 @dataclass_transform(frozen_default=True)
 def http_route_dataclass[T: _HttpModel](cls: type[T]) -> type[T]:
     """Decorator for generating dataclasses for http requests."""
-    return dataclass(cls, frozen=True, slots=True)
+    return dataclass(cls, frozen=True, slots=True)  # ty: ignore[unsound-return]
 
 
 @http_route_dataclass
@@ -103,7 +106,10 @@ def endpoint(
     request_model: type[RequestModelType] | None = None,
     query_model: type[QueryDataModelType] | None = None,
     path_model: type[PathDataModelType] | None = None,
-):
+) -> Callable[
+    [Callable[..., Coroutine[None, None, Response]]],
+    Callable[..., Coroutine[None, None, Response]],
+]:
     """Decorator for validating request data, user permissions, and response data.
 
     Args:
@@ -122,15 +128,10 @@ def endpoint(
 
         if not function_kwargs.issubset(base_kwargs):
             msg = (
-                f"{func.__name__} uses incompatible argument names. "
+                f"{func} uses incompatible argument names. "
                 f"Arguments must be limited to {base_kwargs}"
             )
             raise KeyError(msg)
-
-        for perm in permissions:
-            if not isinstance(perm, UserPermission):
-                msg = f"{perm} is not a valid {UserPermission.__name__}"
-                raise TypeError(msg)
 
         _validate_compatibility(func, request_model, function_kwargs, "request")
         _validate_compatibility(func, query_model, function_kwargs, "query")
@@ -177,7 +178,7 @@ def endpoint(
 
 
 def _validate_compatibility(
-    func: Callable,
+    func: Callable[..., Coroutine[None, None, Response]],
     model: type[_HttpModel] | None,
     used_kwargs: set[str],
     arg_id: str,
@@ -192,7 +193,7 @@ def _validate_compatibility(
             raise KeyError(msg)
 
         if not issubclass(model, _HttpModel):
-            msg = f"{func.__name__} query is not a subclass of {_HttpModel.__name__}"
+            msg = f"{func} query is not a subclass of {_HttpModel.__name__}"
             raise ValueError(msg)
 
     elif arg_id in used_kwargs:
@@ -204,7 +205,7 @@ def _validate_compatibility(
 
 
 async def _process_request(  # noqa: C901
-    func: Callable,
+    func: Callable[..., Coroutine[None, None, Response]],
     request: Request,
     val_models: _ValModels,
 ) -> Response:

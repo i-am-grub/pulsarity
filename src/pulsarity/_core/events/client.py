@@ -1,9 +1,10 @@
 """Client event handler definitions."""
 
+from typing import override
 from uuid import UUID
 
 from pulsarity._core import ctx
-from pulsarity._core._protobuf.websocket_pb2 import EventID
+from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
 from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events._base import ClientEventData, client_event
 from pulsarity._core.events.server import SystemHeartBeat
@@ -16,11 +17,13 @@ class ClientHeartbeat(ClientEventData):
     event_id = EventID.EVENT_HEARTBEAT
     permission = SystemDefaultPerms.WRITE_WEBSOCKET
 
+    @override
     @classmethod
-    def from_ws_event(cls, msg):
+    def from_ws_event(cls, msg: WebsocketEvent):
         uuid = UUID(bytes=msg.uuid)
         return cls(uuid)
 
+    @override
     async def process(self):
         websocket = ctx.websocket_ctx.get()
         response = SystemHeartBeat(uuid=self.uuid).message_dump_protobuf()
@@ -34,11 +37,13 @@ class ClientServerShutdown(ClientEventData):
     event_id = EventID.EVENT_SHUTDOWN
     permission = SystemDefaultPerms.SYSTEM_CONTROL
 
+    @override
     @classmethod
-    def from_ws_event(cls, msg):
+    def from_ws_event(cls, msg: WebsocketEvent):
         uuid = UUID(bytes=msg.uuid)
         return cls(uuid)
 
+    @override
     async def process(self):
         ctx.shutdown_app.set()
 
@@ -50,11 +55,13 @@ class ClientServerRestart(ClientEventData):
     event_id = EventID.EVENT_RESTART
     permission = SystemDefaultPerms.SYSTEM_CONTROL
 
+    @override
     @classmethod
-    def from_ws_event(cls, msg):
+    def from_ws_event(cls, msg: WebsocketEvent):
         uuid = UUID(bytes=msg.uuid)
         return cls(uuid)
 
+    @override
     async def process(self):
         ctx.restart_app = True
         ctx.shutdown_app.set()
@@ -67,12 +74,14 @@ class ClientScheduleRace(ClientEventData):
     event_id = EventID.EVENT_RACE_SCHEDULE
     permission = SystemDefaultPerms.RACE_CONTROL
 
+    @override
     @classmethod
-    def from_ws_event(cls, msg):
+    def from_ws_event(cls, msg: WebsocketEvent):
         uuid = UUID(bytes=msg.uuid)
         return cls(uuid)
 
-    async def process(self):
+    @override
+    async def process(self) -> None:
         raise NotImplementedError
 
 
@@ -83,12 +92,14 @@ class ClientStopRace(ClientEventData):
     event_id = EventID.EVENT_RACE_STOP
     permission = SystemDefaultPerms.RACE_CONTROL
 
+    @override
     @classmethod
-    def from_ws_event(cls, msg):
+    def from_ws_event(cls, msg: WebsocketEvent):
         uuid = UUID(bytes=msg.uuid)
         return cls(uuid)
 
-    async def process(self):
+    @override
+    async def process(self) -> None:
         ctx.race_manager.stop_race()
 
 
@@ -101,12 +112,14 @@ class ClientPilotAdd(ClientEventData):
 
     pilot_id: int
 
+    @override
     @classmethod
-    def from_ws_event(cls, msg):
+    def from_ws_event(cls, msg: WebsocketEvent):
         uuid = UUID(bytes=msg.uuid)
         return cls(uuid, msg.pilot_add.pilot_id)
 
-    async def process(self):
+    @override
+    async def process(self) -> None:
         raise NotImplementedError
 
 
@@ -119,12 +132,14 @@ class ClientPilotAlter(ClientEventData):
 
     pilot_id: int
 
+    @override
     @classmethod
-    def from_ws_event(cls, msg):
+    def from_ws_event(cls, msg: WebsocketEvent):
         uuid = UUID(bytes=msg.uuid)
         return cls(uuid, msg.pilot_alter.pilot_id)
 
-    async def process(self):
+    @override
+    async def process(self) -> None:
         raise NotImplementedError
 
 
@@ -137,10 +152,12 @@ class ClientPilotDelete(ClientEventData):
 
     pilot_id: int
 
+    @override
     @classmethod
-    def from_ws_event(cls, msg):
+    def from_ws_event(cls, msg: WebsocketEvent):
         uuid = UUID(bytes=msg.uuid)
         return cls(uuid, msg.pilot_delete.pilot_id)
 
-    async def process(self):
+    @override
+    async def process(self) -> None:
         raise NotImplementedError

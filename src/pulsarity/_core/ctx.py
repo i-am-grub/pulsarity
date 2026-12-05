@@ -30,7 +30,7 @@ timer_manager: TimerInterfaceManager
 
 # Shared aux application variables
 env = EnvironmentType.get_env_type()
-restart_app = False
+restart_app: bool = False
 shutdown_app = asyncio.Event()
 ws_conn_tracker = WebsocketConnTracker()
 

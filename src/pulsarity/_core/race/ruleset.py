@@ -92,9 +92,9 @@ class SafeRaceFormat[T: RulesetCustomFields](NamedTuple):
         definition of the format's custom fields. This prevent issues in the
         event fields saved in the database no longer reflect the defined field(s)
         """
-        ruleset: RaceRuleset[T, Any] = RaceRulesetManager.get_ruleset(  # pyright: ignore[reportAssignmentType]
+        ruleset: RaceRuleset[T, Any] = RaceRulesetManager.get_ruleset(
             format_.ruleset_id
-        )
+        )  # ty: ignore[invalid-assignment]
         fmt_fields = ruleset.__meta__.fields
         keys_types = {field.name: field.type for field in fields(fmt_fields)}
 
@@ -216,11 +216,16 @@ class RaceRulesetManager:
     """Manages the race rulesets."""
 
     _registered_ruleset: ClassVar[
-        dict[str | Callable[[RaceRuleset], str], type[RaceRuleset]],
+        dict[
+            str | Callable[[RaceRuleset[RulesetCustomFields, Any]], str],
+            type[RaceRuleset[RulesetCustomFields, Any]],
+        ],
     ] = {}
 
     @classmethod
-    def register(cls, ruleset_class: type[RaceRuleset]) -> type[RaceRuleset]:
+    def register(
+        cls, ruleset_class: type[RaceRuleset[RulesetCustomFields, Any]]
+    ) -> type[RaceRuleset[RulesetCustomFields, Any]]:
         """Registers a rulesets type . Can be used as a decorator.
 
         Args:
@@ -239,7 +244,7 @@ class RaceRulesetManager:
                 msg = "Attempted to register an abstract race ruleset"
                 raise TypeError(msg)
 
-            uid = ruleset_class.__meta__.uid  # pyright: ignore[reportGeneralTypeIssues]
+            uid = ruleset_class.__meta__.uid
             if uid in cls._registered_ruleset:
                 msg = "Interface type with matching identifier already registered"
                 raise RuntimeError(msg)
@@ -252,7 +257,9 @@ class RaceRulesetManager:
         raise TypeError(msg)
 
     @classmethod
-    def get_ruleset(cls, ruleset_uid: str) -> type[RaceRuleset]:
+    def get_ruleset(
+        cls, ruleset_uid: str
+    ) -> type[RaceRuleset[RulesetCustomFields, Any]]:
         """Gets the ruleset for the provided uid.
 
         Args:
@@ -276,7 +283,9 @@ class RaceRulesetManager:
         cls._registered_ruleset.clear()
 
 
-def register_ruleset(interface_class: type[RaceRuleset]) -> type[RaceRuleset]:
+def register_ruleset(
+    interface_class: type[RaceRuleset[RulesetCustomFields, Any]],
+) -> type[RaceRuleset[RulesetCustomFields, Any]]:
     """Decorator used for registering :py:class:`~pulsarity.api.ruleset.RaceRuleset`.
 
     Args:
