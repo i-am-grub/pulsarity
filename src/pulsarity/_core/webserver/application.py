@@ -6,6 +6,7 @@ import itertools
 import logging
 from importlib.resources import files
 from pathlib import Path
+from typing import override
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -32,7 +33,8 @@ class SPAStaticFiles(StaticFiles):
     Wraps the base `lookup_path` to fallback to the root `index.html`.
     """
 
-    def lookup_path(self, path):
+    @override
+    def lookup_path(self, path: str):
         full_path, stat_result = super().lookup_path(path)
         if stat_result is None:
             return super().lookup_path("./index.html")
@@ -82,7 +84,7 @@ def generate_pulsarity_application() -> Starlette:
 
     try:
         spa_app = SPAStaticFiles(
-            directory=Path(files("pulsarity") / "frontend"),  # pyright: ignore[reportArgumentType]
+            directory=Path(files("pulsarity") / "frontend"),  # ty: ignore[invalid-argument-type]
             html=True,
         )
 

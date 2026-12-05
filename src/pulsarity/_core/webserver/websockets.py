@@ -43,9 +43,6 @@ async def send_event_data() -> None:
     permissions = ctx.user_permsissions_ctx.get()
 
     async for event in ctx.event_broker.subscribe():
-        if permissions is None:
-            continue
-
         if event.permission in permissions:
             serialized_message = event.message_dump_protobuf()
             await websocket.send_bytes(serialized_message)
@@ -153,7 +150,7 @@ async def ws_connection(
         raise
 
     finally:
-        await websocket.close(*close_info)
+        await websocket.close(*close_info)  # ty: ignore[invalid-argument-type]
         ctx.websocket_ctx.reset(websocket_token)
         ctx.user_permsissions_ctx.reset(permission_token)
 
@@ -166,7 +163,7 @@ async def simplex_ws(websocket: PulsarityWebsocket):
     if the server is signalled to shut down.
     """
     if ctx.shutdown_app.is_set():
-        await websocket.close(*_WebsocketClosure.GOING_AWAY)
+        await websocket.close(*_WebsocketClosure.GOING_AWAY)  # ty: ignore[invalid-argument-type]
         return
 
     logger.debug(
@@ -185,7 +182,7 @@ async def duplex_ws(websocket: PulsarityWebsocket):
     if the server is signalled to shut down.
     """
     if ctx.shutdown_app.is_set():
-        await websocket.close(*_WebsocketClosure.GOING_AWAY)
+        await websocket.close(*_WebsocketClosure.GOING_AWAY)  # ty: ignore[invalid-argument-type]
         return
 
     logger.debug(

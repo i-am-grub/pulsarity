@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import datetime as dt
-import itertools
 import logging
 from abc import ABC, abstractmethod
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import InitVar, dataclass, field
 from functools import partial
+from itertools import count
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
+from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 
 from pulsarity._core import ctx
@@ -21,8 +22,6 @@ from pulsarity._core.events.server import UIElementUpdate
 from pulsarity._core.user_interface.pages import UIPage
 
 if TYPE_CHECKING:
-    from google.protobuf.message import Message
-
     from pulsarity._core.database.permission import SystemDefaultPerms
 
 logger = logging.getLogger(__name__)
@@ -33,9 +32,9 @@ class UIElement[T: Message](ABC):
     """User interface element abstract base class."""
 
     element_type_id: ClassVar[ui_pb2.UIElementType]
-    _store: ClassVar[dict[int, UIElement]]
+    _store: ClassVar[dict[int, UIElement[T]]]  # ty: ignore[invalid-type-form]
 
-    _counter: ClassVar = itertools.count()
+    _counter: ClassVar = count()
     uid: int = field(default_factory=partial(next, _counter), init=False)
 
     visible: bool = field(default=True, init=False)
@@ -77,7 +76,7 @@ class UIElement[T: Message](ABC):
         Passes `None` as a default to prevent issues with fields
         being updated before the context is valid
         """
-        evt = UIElementUpdate(ui_element=self)
+        evt = UIElementUpdate(ui_element=self)  # ty: ignore[invalid-argument-type]
         ctx.event_broker.publish(evt)
 
     @abstractmethod
@@ -126,7 +125,7 @@ class UIElement[T: Message](ABC):
 
 
 @dataclass(frozen=True, slots=True)
-class UIETree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement]):
+class UIETree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Message]]):
     """User interface element tree."""
 
     element_type_id: ClassVar = UIElementType.ELEMENT_TYPE_ETREE
@@ -134,9 +133,9 @@ class UIETree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement]):
 
     _mapping_store: ClassVar[dict[str, list[UIETree]]] = defaultdict(list)
 
-    _elements: list[UIElement] = field(default_factory=list, init=False)
+    _elements: list[UIElement[Message]] = field(default_factory=list, init=False)
 
-    def add_element(self, element: UIElement) -> None:
+    def add_element(self, element: UIElement[Message]) -> None:
         """Adds an element to the element tree."""
         if not self.registered:
             logger.warning("Adding an element to an unregisterd UIETree (%s)", self)
@@ -146,10 +145,11 @@ class UIETree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement]):
 
         self._elements.append(element)
 
-    def remove_element(self, element: UIElement) -> None:
+    def remove_element(self, element: UIElement[Message]) -> None:
         """Removes an element from the element tree."""
         self._elements.remove(element)
 
+    @override
     def __iter__(self):
         yield from self._elements
 
@@ -165,12 +165,14 @@ class UIETree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement]):
             if elem.permission is None or elem.permission in scopes
         )
 
+    @override
     def element_to_message(self):
         """Convert the element data to message."""
         return ui_pb2.UIElementTree(
             element_id=self.uid, visible=self.visible, elements=self._convert_entries()
         )
 
+    @override
     def to_element_update_message(self):
         """Convert the UI element data to a ui element update message."""
         etree = self.element_to_message()
@@ -178,6 +180,7 @@ class UIETree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement]):
             element_type=self.element_type_id, element_id=self.uid, etree=etree
         )
 
+    @override
     @classmethod
     def store_to_message(cls):
         """Convert the store data to message."""
@@ -227,6 +230,7 @@ class UIMarkdownField(UIElement[ui_pb2.UIMarkdownField]):
 
     text: str
 
+    @override
     def to_element_update_message(self):
         """Convert the UI element data to a ui element update message."""
         markdown = self.element_to_message()
@@ -234,12 +238,14 @@ class UIMarkdownField(UIElement[ui_pb2.UIMarkdownField]):
             element_type=self.element_type_id, element_id=self.uid, markdown=markdown
         )
 
+    @override
     def element_to_message(self):
         """Convert the element data to message."""
         return ui_pb2.UIMarkdownField(
             element_id=self.uid, visible=self.visible, text=self.text
         )
 
+    @override
     @classmethod
     def store_to_message(cls):
         """Convert the store data to message."""
@@ -256,6 +262,7 @@ class UIButtonField(UIElement[ui_pb2.UIButtonField]):
     text: str
     callback: Callable[[], None]
 
+    @override
     def to_element_update_message(self):
         """Convert the UI element data to a ui element update message."""
         button = self.element_to_message()
@@ -263,12 +270,14 @@ class UIButtonField(UIElement[ui_pb2.UIButtonField]):
             element_type=self.element_type_id, element_id=self.uid, button=button
         )
 
+    @override
     def element_to_message(self):
         """Convert the element data to message."""
         return ui_pb2.UIButtonField(
             element_id=self.uid, visible=self.visible, text=self.text
         )
 
+    @override
     @classmethod
     def store_to_message(cls):
         """Convert the store data to message."""
@@ -306,8 +315,9 @@ class UIValueField[T](UIElement[ui_pb2.UIValueField], ABC):
             self._validate_value(val)
             object.__setattr__(self, "_value", val)
 
-    def _validate_value(self, value: T) -> None: ...  # pyright: ignore[reportUnusedParameter]
+    def _validate_value(self, value: T) -> None: ...
 
+    @override
     def to_element_update_message(self):
         """Convert the UI element data to a ui element update message."""
         value = self.element_to_message()
@@ -315,6 +325,7 @@ class UIValueField[T](UIElement[ui_pb2.UIValueField], ABC):
             element_type=self.element_type_id, element_id=self.uid, value=value
         )
 
+    @override
     @classmethod
     def store_to_message(cls):
         """Convert the store data to message."""
@@ -333,6 +344,7 @@ class UITextValueField(UIValueField[str]):
             msg = "Value is not a string"
             raise TypeError(msg)
 
+    @override
     def element_to_message(self):
         """Convert the element data to message."""
         return ui_pb2.UIValueField(
@@ -403,6 +415,7 @@ class UINumberValueField(UIValueField[float]):
         if self.step is not None and value % self.step:
             raise ValueError(msg)
 
+    @override
     def element_to_message(self):
         """Convert the element data to message."""
         number = ui_pb2.NumberFieldData(
@@ -443,6 +456,7 @@ class UICheckboxValueField(UIValueField[bool]):
         """The value of the field."""
         return self._value
 
+    @override
     @value.setter
     def value(self, val: bool) -> None:
         if val != self._value:
@@ -455,6 +469,7 @@ class UICheckboxValueField(UIValueField[bool]):
             msg = "Value is not a boolean"
             raise TypeError(msg)
 
+    @override
     def element_to_message(self):
         """Convert the element data to message."""
         return ui_pb2.UIValueField(
@@ -478,6 +493,7 @@ class UIDatetimeValueField(UIValueField[dt.datetime]):
             msg = "Value is not a datetime"
             raise TypeError(msg)
 
+    @override
     def element_to_message(self):
         """Convert the element data to message."""
         if self._value is not None:
@@ -507,6 +523,7 @@ class UIDateValueField(UIValueField[dt.date]):
             msg = "Value is not a date"
             raise TypeError(msg)
 
+    @override
     def element_to_message(self):
         """Convert the element data to message."""
         if self._value is not None:
@@ -542,6 +559,7 @@ class UITimeValueField(UIValueField[dt.time]):
             msg = "Value is not a time"
             raise TypeError(msg)
 
+    @override
     def element_to_message(self):
         """Convert the element data to message."""
         if self._value is not None:
@@ -577,7 +595,7 @@ class UISelectValueField[T](UIValueField[int]):
 
     field_type: ClassVar = FieldType.FIELD_TYPE_SELECT
 
-    _opt_counter: itertools.count = field(default_factory=itertools.count, init=False)
+    _opt_counter: count[int] = field(default_factory=count, init=False)
     _options: dict[int, _SelectOption[T]] = field(default_factory=dict, init=False)
 
     @property
@@ -639,6 +657,7 @@ class UISelectValueField[T](UIValueField[int]):
             object.__setattr__(self, "_value", first_key)
         self.publish_update_event()
 
+    @override
     def element_to_message(self):
         """Convert the element data to message."""
         select = ui_pb2.SelectFieldData(

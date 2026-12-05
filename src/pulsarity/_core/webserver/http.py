@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import secrets
+from typing import override
 from uuid import UUID
 
 import async_lru
@@ -75,8 +76,9 @@ class _LoginRequest(RequestModelType):
     username: str
     password: str
 
+    @override
     @classmethod
-    def from_protobuf(cls, data):
+    def from_protobuf(cls, data: bytes):
         message = http_pb2.LoginRequest.FromString(data)
         return cls(message.username, message.password)
 
@@ -143,8 +145,9 @@ class _ResetPasswordRequest(RequestModelType):
     old_password: str
     new_password: str
 
+    @override
     @classmethod
-    def from_protobuf(cls, data):
+    def from_protobuf(cls, data: bytes):
         message = http_pb2.ResetPasswordRequest.FromString(data)
         return cls(message.old_password, message.new_password)
 

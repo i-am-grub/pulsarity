@@ -46,7 +46,7 @@ def server_event[T: ServerEventData](cls: type[T]) -> type[T]:
 
     if issubclass(cls, ServerEventData):
         server_evt_registry.add(cls.event_id)
-        return dataclass(cls, frozen=True, slots=True)
+        return dataclass(cls, frozen=True, slots=True)  # ty: ignore[unsound-return]
 
     msg = f"{cls.__name__} is not a subclass of {ServerEventData.__name__}"
     raise TypeError(msg)
@@ -68,7 +68,7 @@ class ServerEventData(ABC):
 
     _id: int = field(default_factory=partial(next, _counter), init=False)
     """ID of the event data"""
-    uuid: uuid.UUID = field(default_factory=uuid.uuid4)
+    uuid: UUID = field(default_factory=uuid.uuid4)
     """Unique instance identifier"""
     _cached_message: bytes | None = field(default=None, init=False)
     """Serialized message cache"""
@@ -89,9 +89,9 @@ class ServerEventData(ABC):
         if self._cached_message is None:
             serialized_message = self.serialize_message()
             object.__setattr__(self, "_cached_message", serialized_message)
-        return self._cached_message  # pyright: ignore[reportReturnType]
+        return self._cached_message  # ty: ignore[invalid-explicit-return]
 
-    def __lt__(self, other: Self) -> bool:
+    def __lt__(self, other: ServerEventData):
         return (self.priority, self._id) < (other.priority, other._id)
 
 
@@ -105,7 +105,7 @@ def client_event[T: ClientEventData](cls: type[T]) -> type[T]:
     if issubclass(cls, ClientEventData):
         data_cls = dataclass(cls, frozen=True, slots=True)
         client_evt_registry[cls.event_id] = data_cls
-        return data_cls
+        return data_cls  # ty: ignore[unsound-return]
 
     msg = f"{cls.__name__} is not a subclass of {ClientEventData.__name__}"
     raise TypeError(msg)
@@ -133,5 +133,5 @@ class ClientEventData(ABC):
         """
 
     @abstractmethod
-    async def process(self):
+    async def process(self) -> None:
         """Process the client event."""

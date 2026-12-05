@@ -3,7 +3,8 @@
 import asyncio
 import inspect
 import logging
-from typing import TYPE_CHECKING
+from collections.abc import Sized
+from typing import TYPE_CHECKING, Any
 
 from pulsarity._core import ctx
 
@@ -14,7 +15,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def ensure_async[**P, T](func: Callable[P, T], *args, **kwargs) -> Awaitable[T]:
+def ensure_async[**P, T](
+    func: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -> Awaitable[T]:
     """Ensures that the provided function is ran asynchronously.
 
     Args:
@@ -31,7 +34,7 @@ def ensure_async[**P, T](func: Callable[P, T], *args, **kwargs) -> Awaitable[T]:
     return ctx.evt_loop.run_in_executor(None, func, *args, **kwargs)
 
 
-def run_coroutine_from_thread(coro: Coroutine) -> Future:
+def run_coroutine_from_thread[T](coro: Coroutine[None, None, T]) -> Future[T]:
     """Schedules a coroutine to run in the set event loop.
 
     Threadsafe when scheduling coroutines from other threads.
@@ -46,7 +49,7 @@ def run_coroutine_from_thread(coro: Coroutine) -> Future:
 
 
 async def wait_task_cancellation(
-    tasks: Iterable[asyncio.Task],
+    tasks: Iterable[asyncio.Task[Any]],
     exc_message: str,
     *,
     timeout: float | None = None,  # noqa: ASYNC109
@@ -55,12 +58,19 @@ async def wait_task_cancellation(
 
     If not completed within the timeout duration, cancel the pending tasks.
 
+    As this function uses `asyncio.wait` internally, the tasks iterable can
+    not be empty when passed to the internal function. A check is performed
+    to see if the iterable subclasses the `Sized` ABC before passing to the
+    `asyncio.wait`. While this will catch most cases, an issue may arise if
+    a class that doesn't inherit from it (such as a Generator) doesn't have
+    items to iterate over.
+
     Args:
         tasks: The tasks to wait for
         exc_message: The exception to log as an error
         timeout: The timeout duration. Defaults to None.
     """
-    if not tasks:
+    if isinstance(tasks, Sized) and not len(tasks):
         return
 
     _, pending = await asyncio.wait(tasks, timeout=timeout)

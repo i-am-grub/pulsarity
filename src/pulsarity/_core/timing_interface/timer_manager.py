@@ -6,7 +6,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from enum import Enum, auto, unique
-from typing import ClassVar, NamedTuple, final
+from typing import TYPE_CHECKING, ClassVar, NamedTuple, final
 
 from pulsarity._core import ctx
 from pulsarity._core.timing_interface.timer_interface import (
@@ -16,6 +16,9 @@ from pulsarity._core.timing_interface.timer_interface import (
 )
 from pulsarity._core.utils import background
 from pulsarity._core.utils.asyncio import wait_task_cancellation
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +106,9 @@ class TimerInterfaceManager:
         self._lap_queue: asyncio.Queue[BasicLapData] = asyncio.Queue()
         self._signal_queue: asyncio.Queue[BasicSignalData] = asyncio.Queue()
 
-        self._tasks: tuple[asyncio.Task, asyncio.Task] | None = None
+        self._tasks: (
+            tuple[asyncio.Task[Awaitable[None]], asyncio.Task[Awaitable[None]]] | None
+        ) = None
 
     def start(self) -> None:
         """Start the interface processing tasks."""
@@ -121,7 +126,7 @@ class TimerInterfaceManager:
         for interface in self._active_interfaces.values():
             interface.interface.subscribe(self._lap_queue, self._signal_queue)
 
-    async def _process_lap_data(self):
+    async def _process_lap_data(self) -> None:
         """Adds interface data to the timer data and passes it to the next stage."""
         while not self._shutdown_evt.is_set():
             recieved = await self._lap_queue.get()
@@ -133,7 +138,7 @@ class TimerInterfaceManager:
 
             ctx.race_manager.status_aware_lap_record(recieved.node_index, outgoing)
 
-    async def _process_signal_data(self):
+    async def _process_signal_data(self) -> None:
         """Adds interface data to the signal data and passes it to the next stage."""
         while not self._shutdown_evt.is_set():
             recieved = await self._signal_queue.get()

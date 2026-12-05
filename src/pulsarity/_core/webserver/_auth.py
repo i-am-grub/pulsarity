@@ -13,7 +13,7 @@ from starlette.authentication import (
     BaseUser,
 )
 from starlette.exceptions import HTTPException
-from starlette.requests import HTTPConnection, Request
+from starlette.requests import HTTPConnection, Request, StateT
 from starlette.responses import RedirectResponse
 from starlette.websockets import WebSocket
 
@@ -23,6 +23,8 @@ from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
+
+    from starlette.datastructures import State
 
 
 _P = ParamSpec("_P")
@@ -38,12 +40,12 @@ class PulsarityCredentials(AuthCredentials):
         self.scopes: set[str] = set() if scopes is None else scopes
 
 
-def has_required_scope(conn: HTTPConnection, scopes: Iterable[str]) -> bool:
+def has_required_scope(conn: HTTPConnection[StateT], scopes: Iterable[str]) -> bool:
     """Reimplementation of starlette's `has_required_scope`.
 
     Assumes that the connection scope container is set based.
     """
-    auth: PulsarityCredentials = conn.auth
+    auth: PulsarityCredentials = conn.auth  # ty: ignore[unsound-assignment]
     return auth.scopes.issuperset(scopes)
 
 
@@ -152,18 +154,22 @@ class PulsarityAuthenticatedUser(PulsarityUser):
         self._username = db_user.username
         self._display_name = db_user.display_name
 
+    @override
     @property
     def is_authenticated(self) -> bool:
         return True
 
+    @override
     @property
     def display_name(self) -> str:
         return self._display_name
 
+    @override
     @property
     def identity(self) -> str:
         return self._auth_id
 
+    @override
     @property
     def username(self) -> str:
         return self._username
@@ -175,18 +181,22 @@ class PulsarityUnauthenticatedUser(PulsarityUser):
 
     __slots__ = ()
 
+    @override
     @property
     def is_authenticated(self) -> bool:
         return False
 
+    @override
     @property
     def display_name(self) -> str:
         return ""
 
+    @override
     @property
     def identity(self) -> str:
         return ""
 
+    @override
     @property
     def username(self) -> str:
         return ""
@@ -198,13 +208,16 @@ class PulsarityAuthBackend(AuthenticationBackend):
 
     __slots__ = ()
 
-    async def authenticate(self, conn) -> tuple[AuthCredentials, BaseUser]:
+    @override
+    async def authenticate(
+        self, conn: HTTPConnection[State]
+    ) -> tuple[AuthCredentials, BaseUser]:
         """Checks session info to verify if the user is authenticated or not."""
         if (uuid_hex := conn.session.get("auth_id")) is not None:
             user_uuid = UUID(hex=uuid_hex)
             user: User | None = await User.get_authentication_by_uuid(user_uuid)
 
-            if user is not None:
+            if user is not None:  # ty: ignore[redundant-condition-strict]
                 return PulsarityCredentials(
                     user.permissions,
                 ), PulsarityAuthenticatedUser(user)

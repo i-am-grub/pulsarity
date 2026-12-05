@@ -3,16 +3,22 @@
 import asyncio
 from collections import defaultdict
 from dataclasses import dataclass, field
-from functools import partial
-from typing import TYPE_CHECKING, NamedTuple, final
+from typing import TYPE_CHECKING, Any, NamedTuple, final
 
 from pulsarity._core._protobuf import database_pb2
 from pulsarity._core.database.lap import Lap
 from pulsarity._core.database.signal import SignalHistory
 from pulsarity._core.race._state import RaceStateManager, RaceStatus
-from pulsarity._core.race.ruleset import RaceRuleset, RaceRulesetManager, SafeRaceFormat
+from pulsarity._core.race.ruleset import (
+    RaceRuleset,
+    RaceRulesetManager,
+    RulesetCustomFields,
+    SafeRaceFormat,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from pulsarity._core.database.raceformat import RaceFormat
     from pulsarity._core.timing_interface.timer_manager import (
         FullLapData,
@@ -52,11 +58,11 @@ class RaceManager:
         """The underlying race state manager"""
         self._save_lock = asyncio.Lock()
         """Save in progress lock"""
-        self._signal_data: dict[int, SlotData] = defaultdict(
-            partial(defaultdict, _SignalHistory)
+        self._signal_data: dict[int, dict[tuple[int, str], _SignalHistory]] = (
+            defaultdict(lambda: defaultdict(_SignalHistory))
         )
         """Race signal data storage"""
-        self._ruleset: RaceRuleset | None = None
+        self._ruleset: RaceRuleset[RulesetCustomFields, Any] | None = None
         """The ruleset used for processing race data"""
 
     @property
@@ -92,7 +98,7 @@ class RaceManager:
         """
         return self._state.get_race_stop_time()
 
-    def schedule_race(self, format_: RaceFormat, assigned_start: float):
+    def schedule_race(self, format_: RaceFormat, assigned_start: float) -> None:
         """Schedule the sequence of events for the race.
 
         Args:
@@ -107,7 +113,9 @@ class RaceManager:
             raise RuntimeError(msg)
 
         ruleset = RaceRulesetManager.get_ruleset(format_.ruleset_id)
-        safe_format = SafeRaceFormat.from_format(format_)
+        safe_format: SafeRaceFormat[RulesetCustomFields] = SafeRaceFormat.from_format(
+            format_
+        )
         self._ruleset = ruleset(safe_format)
         self._state.schedule_race(safe_format, assigned_start)
 
@@ -222,7 +230,9 @@ class RaceManager:
         Each history is lazily processed before it is written to the database.
         """
 
-        def generate_slot_history(slot: int, slot_data: SlotData):
+        def generate_slot_history(
+            slot: int, slot_data: SlotData
+        ) -> Generator[SignalHistory]:
             for (idx, ident), history in slot_data.items():
                 sorted_history = _sort_history(history)
                 yield SignalHistory(
@@ -234,7 +244,7 @@ class RaceManager:
                     ),
                 )
 
-        def generate_slot_data():
+        def generate_slot_data() -> Generator[SignalHistory]:
             for slot, slot_data in self._signal_data.items():
                 yield from generate_slot_history(slot, slot_data)
 

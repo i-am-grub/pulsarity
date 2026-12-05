@@ -29,10 +29,10 @@ class _EvtCallbackData:
     """Dataclass used for containing event callback data."""
 
     priority: EvtPriority
-    func: Callable
+    func: Callable[..., None]
     default_data: dict[str, Any]
 
-    _counter: ClassVar[itertools.count] = itertools.count()
+    _counter: ClassVar[itertools.count[int]] = itertools.count()
     _id: int = field(default_factory=functools.partial(next, _counter))
 
     def __lt__(self, other: Self):
@@ -103,14 +103,14 @@ class EventBroker:
             except BaseException:
                 logger.exception(
                     "Encountered error running %s as an event callback",
-                    callback.func.__name__,
+                    callback.func,
                 )
                 continue
 
     @classmethod
     def register_event_callback(
         cls,
-        callback: Callable,
+        callback: Callable[..., None],
         event: EventID,
         *,
         priority: EvtPriority = EvtPriority.LOWEST,
@@ -133,7 +133,7 @@ class EventBroker:
     @classmethod
     def unregister_event_callback(
         cls,
-        callback: Callable,
+        callback: Callable[..., None],
         event: EventID,
     ) -> None:
         """Unregister an event callback.
@@ -167,7 +167,7 @@ class EventBroker:
         Yields:
             System event data
         """
-        connection: asyncio.PriorityQueue = asyncio.PriorityQueue()
+        connection: asyncio.PriorityQueue[ServerEventData] = asyncio.PriorityQueue()
         self._connections.add(connection)
         try:
             while True:

@@ -1,18 +1,20 @@
 """Custom logging configs."""
 
 import logging.handlers
-from typing import Literal
+from typing import Any, Literal
 
 
 class AutoQueueListener(logging.handlers.QueueListener):
     """Auto starting Queue listener."""
 
-    def __init__(self, queue, *handlers, respect_handler_level=True):
+    def __init__(self, queue, *handlers, respect_handler_level: bool = True):
         super().__init__(queue, *handlers, respect_handler_level=respect_handler_level)
         self.start()
 
 
-def generate_default_config(level: Literal["INFO", "DEBUG"] = "INFO") -> dict:
+def generate_default_config(
+    level: Literal["INFO", "DEBUG"] = "INFO",
+) -> dict[str, Any]:
     """Generates the default logging config for the server.
 
     Args:

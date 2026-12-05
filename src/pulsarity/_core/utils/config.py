@@ -20,8 +20,8 @@ DEFAULT_CONFIG_FILE = Path("config.json")
 logger = logging.getLogger(__name__)
 
 
-def _parse_types(params: list[tuple[str, Any]]):
-    vals = {}
+def _parse_types(params: list[tuple[str, Any]]) -> dict[str, Any]:
+    vals: dict[str, Any] = {}
 
     for key, val in params:
         if key.startswith("_"):
@@ -155,7 +155,7 @@ class PulsarityConfig:
                 )
 
 
-def get_sqlite_config() -> dict:
+def get_sqlite_config() -> dict[str, Any]:
     """Get the default database config for sqlite connections."""
     return {
         "system_db": {
@@ -169,7 +169,7 @@ def get_sqlite_config() -> dict:
     }
 
 
-def generate_logging_config(debug: bool) -> dict:
+def generate_logging_config(debug: bool) -> dict[str, Any]:
     """Generate the logging configuration."""
     if debug:
         return plogging.generate_default_config("DEBUG")

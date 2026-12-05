@@ -4,7 +4,7 @@ import asyncio
 import datetime as dt
 import logging
 from functools import cached_property
-from typing import Self
+from typing import TYPE_CHECKING, Self
 from uuid import UUID, uuid4
 
 import async_lru
@@ -16,10 +16,14 @@ from argon2.exceptions import (
     VerifyMismatchError,
 )
 from tortoise import fields
+from tortoise.models import Model
 
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
 from pulsarity._core.database.role import Role
 from pulsarity._core.utils import config
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +98,7 @@ async def _check_password_rehash(pw_hash: str) -> bool:
 class User(_PulsarityBase):
     """User for the application."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "system"
@@ -108,7 +112,7 @@ class User(_PulsarityBase):
     """First name of user"""
     last_name = fields.CharField(max_length=32, null=True)
     """Last name of user"""
-    _password_hash = fields.TextField(null=True)
+    _password_hash = fields.CharField(max_length=255, null=True)
     """Hash of the user's password"""
     roles: fields.ManyToManyRelation[Role] = fields.ManyToManyField(
         "system.Role",
@@ -147,7 +151,7 @@ class User(_PulsarityBase):
             The set of permissions
         """
 
-        def perm_generator():
+        def perm_generator() -> Generator[str]:
             for role in self.roles:
                 yield from (perm.value for perm in role.permissions)
 
@@ -155,7 +159,7 @@ class User(_PulsarityBase):
 
     async def verify_password(self, password: str) -> bool:
         """Checks a hash of the provided password against the stored hash for a user."""
-        if not self._password_hash:
+        if self._password_hash is None:
             return False
 
         return await _verify_password(self._password_hash, password, self.auth_id)
@@ -168,7 +172,7 @@ class User(_PulsarityBase):
         """
         user = await cls.get_or_none(auth_id=uuid).only("_password_hash")
 
-        if user is None:
+        if user is None or user._password_hash is None:
             return False
 
         return await _verify_password(user._password_hash, password, uuid)

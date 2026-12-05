@@ -70,7 +70,7 @@ async def test_past_schedule(
     safe_format = schedule_to_safe(limited_schedule)
 
     with pytest.raises(ValueError):
-        race_manager.schedule_race(safe_format, assigned_start=now)  # pyright: ignore[reportArgumentType]
+        race_manager.schedule_race(safe_format, assigned_start=now)
 
     assert race_manager.status == RaceStatus.READY
 

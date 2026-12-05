@@ -11,7 +11,7 @@ from pulsarity._core import ctx
 if TYPE_CHECKING:
     from asyncio import TimerHandle
 
-    from pulsarity._core.race.ruleset import SafeRaceFormat
+    from pulsarity._core.race.ruleset import RulesetCustomFields, SafeRaceFormat
 
 logger = logging.getLogger(__name__)
 rng = secrets.SystemRandom()
@@ -73,7 +73,7 @@ class RaceStateManager:
         """The handle for managine the race sequence"""
         self._status: RaceStatus = RaceStatus.READY
         """Internal status of the race"""
-        self._format: SafeRaceFormat | None = None
+        self._format: SafeRaceFormat[RulesetCustomFields] | None = None
         """The current race format"""
 
     @property
@@ -188,7 +188,9 @@ class RaceStateManager:
         self._race_records.append(_RaceEventRecord(status, ctx.evt_loop.time()))
         self._duration_cache = 0.0
 
-    def schedule_race(self, format_: SafeRaceFormat, assigned_start: float) -> None:
+    def schedule_race(
+        self, format_: SafeRaceFormat[RulesetCustomFields], assigned_start: float
+    ) -> None:
         """Schedule the sequence of events for the race.
 
         Args:

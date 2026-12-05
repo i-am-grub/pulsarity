@@ -22,14 +22,14 @@ from pulsarity._core.database.permission import SystemDefaultPerms
 
 @server_event
 class LowPriorityEvent(ServerEventData):
-    event_id = -1  # pyright: ignore[reportAssignmentType]
+    event_id = -1
     priority = EvtPriority.LOW
     permission = SystemDefaultPerms.WRITE_WEBSOCKET
 
 
 @server_event
 class HighPriorityEvent(ServerEventData):
-    event_id = -2  # pyright: ignore[reportAssignmentType]
+    event_id = -2
     priority = EvtPriority.HIGH
     permission = SystemDefaultPerms.WRITE_WEBSOCKET
 

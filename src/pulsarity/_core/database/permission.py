@@ -6,6 +6,7 @@ from enum import StrEnum, auto, unique
 from typing import TYPE_CHECKING
 
 from tortoise import fields
+from tortoise.models import Model
 
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
 
@@ -16,7 +17,7 @@ if TYPE_CHECKING:
 class Permission(_PulsarityBase):
     """Role for the application."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "system"
@@ -40,9 +41,9 @@ class Permission(_PulsarityBase):
                     if e not in permissions:
                         yield Permission(value=e, persistent=persistent)
 
-        permissions: set[str] = set(await cls.all().values_list("value", flat=True))  # pyright: ignore[reportAssignmentType]
+        permissions: set[str] = set(await cls.all().values_list("value", flat=True))  # ty: ignore[invalid-assignment]
 
-        await cls.bulk_create(generate_permissions())  # pyright: ignore[reportArgumentType]
+        await cls.bulk_create(generate_permissions())
 
 
 class UserPermission(StrEnum):

@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tortoise import fields
+from tortoise.models import Model
 
+from pulsarity._core.database._base import JsonParsable
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
 
 if TYPE_CHECKING:
@@ -15,10 +17,10 @@ if TYPE_CHECKING:
     from pulsarity._core.database.signal import SignalHistory
 
 
-class SlotAttribute[T](_PulsarityBase):
+class SlotAttribute[T: JsonParsable](_PulsarityBase):
     """Unique and stored individually stored values for each round."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -36,7 +38,7 @@ class SlotAttribute[T](_PulsarityBase):
 class Slot(_PulsarityBase):
     """Database content for slots."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -56,5 +58,5 @@ class Slot(_PulsarityBase):
     """The laps assigned to the slot"""
     history: fields.ReverseRelation[SignalHistory]
     """The slot's time series values for the race"""
-    attributes: fields.ReverseRelation[SlotAttribute]
+    attributes: fields.ReverseRelation[SlotAttribute[JsonParsable]]
     """The custom attributes of the slot"""

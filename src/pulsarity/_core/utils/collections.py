@@ -9,7 +9,7 @@ from collections.abc import (
     Sequence,
     ValuesView,
 )
-from typing import TYPE_CHECKING, final, overload, override
+from typing import TYPE_CHECKING, Any, final, overload, override
 
 if TYPE_CHECKING:
     from _typeshed import SupportsRichComparison
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 class SortedKeysView[U: Hashable](KeysView[U], Sequence[U]):
     """Sorted keys view of `ValueSortedDict`."""
 
-    def __init__(self, mapping: ValueSortedDict):
+    def __init__(self, mapping: ValueSortedDict[Hashable, SupportsRichComparison]):
         super().__init__(mapping)
         self._mapping = mapping
 
@@ -26,6 +26,7 @@ class SortedKeysView[U: Hashable](KeysView[U], Sequence[U]):
     def __getitem__(self, i: int) -> U: ...
     @overload
     def __getitem__(self, i: slice) -> list[U]: ...
+    @override
     def __getitem__(self, i):
         return self._mapping.list[i]
 
@@ -33,14 +34,15 @@ class SortedKeysView[U: Hashable](KeysView[U], Sequence[U]):
 class SortedValuesView[V: "SupportsRichComparison"](ValuesView[V], Sequence[V]):
     """Sorted values view of `ValueSortedDict`."""
 
-    def __init__(self, mapping: ValueSortedDict):
-        super().__init__(mapping)
+    def __init__(self, mapping: ValueSortedDict[Hashable, SupportsRichComparison]):
+        super().__init__(mapping)  # ty: ignore[invalid-argument-type]
         self._mapping = mapping
 
     @overload
     def __getitem__(self, i: int) -> V: ...
     @overload
     def __getitem__(self, i: slice) -> list[V]: ...
+    @override
     def __getitem__(self, i):
         if isinstance(i, slice):
             keys = self._mapping.list[i]
@@ -53,8 +55,8 @@ class SortedValuesView[V: "SupportsRichComparison"](ValuesView[V], Sequence[V]):
 class SortedItemsView[U: Hashable, V: "SupportsRichComparison"](ItemsView[U, V]):
     """Sorted values view of `ValueSortedDict`."""
 
-    def __init__(self, mapping: ValueSortedDict):
-        super().__init__(mapping)
+    def __init__(self, mapping: ValueSortedDict[Hashable, SupportsRichComparison]):
+        super().__init__(mapping)  # ty: ignore[invalid-argument-type]
         self._mapping = mapping
 
     @overload
@@ -85,19 +87,19 @@ class ValueSortedDict[U: Hashable, V: "SupportsRichComparison"](dict[U, V]):
         return self[key]
 
     @override
-    def __setitem__(self, key, item):
+    def __setitem__(self, key: U, item: V):
         if key in self:
             self.list.remove(key)
 
         super().__setitem__(key, item)
 
-        if not self.list or item >= self[self.list[-1]]:
+        if not self.list or item >= self[self.list[-1]]:  # ty: ignore[unsupported-operator]
             self.list.append(key)
         else:
             bisect.insort_right(self.list, key, key=self._by_value_key)
 
     @override
-    def __delitem__(self, key):
+    def __delitem__(self, key: U):
         super().__delitem__(key)
         self.list.remove(key)
 
@@ -107,19 +109,23 @@ class ValueSortedDict[U: Hashable, V: "SupportsRichComparison"](dict[U, V]):
         self.list.clear()
 
     @override
-    def keys(self) -> SortedKeysView[U]:
-        return SortedKeysView(self)
+    def keys(self) -> SortedKeysView[U]:  # ty: ignore[incompatible-method-override]
+        return SortedKeysView(self)  # ty: ignore[invalid-argument-type, unsound-return]
 
     @override
-    def values(self) -> SortedValuesView[V]:
-        return SortedValuesView(self)
+    def values(self) -> SortedValuesView[V]:  # ty: ignore[incompatible-method-override]
+        return SortedValuesView(self)  # ty: ignore[invalid-argument-type]
 
     @override
-    def items(self) -> SortedItemsView[U, V]:
-        return SortedItemsView(self)
+    def items(self) -> SortedItemsView[U, V]:  # ty: ignore[incompatible-method-override]
+        return SortedItemsView(self)  # ty: ignore[invalid-argument-type]
 
+    @overload
+    def pop(self, key: U) -> V: ...
+    @overload
+    def pop[T: Any](self, key: U, default: T) -> V | T: ...
     @override
-    def pop(self, key, default=__marker):
+    def pop(self, key, default=__marker):  # ty: ignore[incompatible-method-override]
         marker = self.__marker
         result = super().pop(key, marker)
         if result is not marker:

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Self, override
 
-from tortoise import fields
+from tortoise import Model, fields
 
 from pulsarity._core._protobuf import database_pb2
+from pulsarity._core.database._base import JsonParsable
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
 
@@ -18,10 +19,10 @@ if TYPE_CHECKING:
     from pulsarity._core.database.slot import Slot
 
 
-class HeatAttribute[T](_PulsarityMessageBase):
+class HeatAttribute[T: JsonParsable](_PulsarityMessageBase):
     """Unique and stored individually stored values for each heat."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -35,14 +36,15 @@ class HeatAttribute[T](_PulsarityMessageBase):
     )
     value = fields.JSONField[T]()
 
+    @override
     def to_message(self) -> database_pb2.Attribute:
         return database_pb2.Attribute(name=self.name)
 
 
-class Heat(_PulsarityRaceBase):
+class Heat(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """Database content for race heats."""
 
-    class Meta:
+    class Meta(Model.Meta):
         """Tortoise ORM metadata."""
 
         app = "event"
@@ -63,13 +65,15 @@ class Heat(_PulsarityRaceBase):
     """The slots assigned to the heat"""
     completed = fields.BooleanField(default=False)
     """Whether the heat has been completed or not"""
-    attributes: fields.ReverseRelation[HeatAttribute]
+    attributes: fields.ReverseRelation[HeatAttribute[JsonParsable]]
     """The attributes assigned to the heat"""
 
+    @override
     def to_message(self) -> database_pb2.Heat:
         attrs = (attr.to_message() for attr in self.attributes)
         return database_pb2.Heat(id=self.id, heat_num=self.heat_num, attributes=attrs)
 
+    @override
     @classmethod
     def iterable_to_message(cls, iterable: Iterable[Self]):
         heats = (heat.to_message() for heat in iterable)
