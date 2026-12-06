@@ -83,6 +83,7 @@ class LapsManager(ABC):
             self._primary_laps,
             self._split_laps,
         )
+        self._metrics_cache: dict[tuple[bool, int], CombinedMetrics | None] = {}
 
     def __len__(self) -> int:
         """The number of **primary** laps registered to the manager.
@@ -103,6 +104,8 @@ class LapsManager(ABC):
         else:
             self._split_laps[key] = lap
 
+        self._metrics_cache.clear()
+
     def remove_lap(self, key: int) -> None:
         """Removes a saved lap.
 
@@ -121,6 +124,8 @@ class LapsManager(ABC):
         else:
             msg = "Key not stored in manager"
             raise KeyError(msg)
+
+        self._metrics_cache.clear()
 
     def get_all_laps(self) -> Sequence[FullLapData]:
         """Gets all lap data.
@@ -224,8 +229,11 @@ class LapsManager(ABC):
         self,
         holeshot: bool = False,
         consec_laps: int = 3,
-    ) -> metrics.CombinedMetrics | None:
+    ) -> CombinedMetrics | None:
         """Generate multiple metrics at once.
+
+        This function will cache metrics until a lap is added or
+        removed from the manager.
 
         Includes the following:
         - number of laps completed
@@ -242,9 +250,16 @@ class LapsManager(ABC):
         Returns:
             The calculated metrics
         """
-        return metrics.calculate_combined_metrics(
+        key = (holeshot, consec_laps)
+
+        if key in self._metrics_cache:
+            return self._metrics_cache[key]
+
+        self._metrics_cache[key] = metrics.calculate_combined_metrics(
             self._primary_laps.values(), holeshot, consec_laps
         )
+
+        return self._metrics_cache[key]
 
     @abstractmethod
     def get_score(self) -> SupportsAllComparisons:
@@ -326,6 +341,19 @@ class SoloRuleset[T: SoloRulsetFields, U: LapsManager](
     def remove_lap_record(self, slot: int, key: int) -> None:
         self._lap_data[slot].remove_lap(key)
         self._cache.clear()
+
+    @override
+    def is_slot_done(self, slot_num: int):
+        """Checks if a slot is done.
+
+        Currently checks to see if the last primary laps is greater
+        than the race time (overtime condition logic).
+        """
+        slot_data = self._lap_data[slot_num]
+        last_lap = slot_data.get_last_primary_lap()
+        if last_lap is not None:
+            return last_lap.millis > self._race_time_millis
+        return False
 
     @override
     def all_slots_finished(self):
