@@ -2,6 +2,8 @@
 
 from abc import ABC, abstractmethod
 from collections import ChainMap
+from dataclasses import dataclass, field
+from itertools import count
 from typing import TYPE_CHECKING, NamedTuple, Self, override
 
 from pulsarity._core.race import metrics
@@ -42,6 +44,7 @@ __all__ = (
     "SafeRaceFormat",
     "SlotResult",
     "SoloResultData",
+    "SoloRulsetFields",
     "calculate_average_lap_time_ms",
     "calculate_combined_metrics",
     "calculate_fastest_consecutive_metric",
@@ -99,7 +102,6 @@ class LapsManager(ABC):
             self._primary_laps[key] = lap
         else:
             self._split_laps[key] = lap
-        self.add_lap_cb(key, lap)
 
     def remove_lap(self, key: int) -> None:
         """Removes a saved lap.
@@ -112,15 +114,13 @@ class LapsManager(ABC):
         """
         for map_ in self._all_laps.maps:
             try:
-                lap = map_.pop(key)
+                map_.pop(key)
             except KeyError:
                 continue
             break
         else:
             msg = "Key not stored in manager"
             raise KeyError(msg)
-
-        self.remove_lap_cb(key, lap)
 
     def get_all_laps(self) -> Sequence[FullLapData]:
         """Gets all lap data.
@@ -247,24 +247,6 @@ class LapsManager(ABC):
         )
 
     @abstractmethod
-    def add_lap_cb(self, key: int, lap: FullLapData) -> None:
-        """Callback for a lap being added to the manager.
-
-        Args:
-            key: The key for the lap
-            lap: The added lap
-        """
-
-    @abstractmethod
-    def remove_lap_cb(self, key: int, lap: FullLapData) -> None:
-        """Callback for a lap being removed from the manager.
-
-        Args:
-            key: The key for the lap
-            lap: The removed lap
-        """
-
-    @abstractmethod
     def get_score(self) -> SupportsAllComparisons:
         """Get the score of the manager based on the currently stored lap data.
 
@@ -304,3 +286,102 @@ class LapsManager(ABC):
     @override
     def __hash__(self):
         return object.__hash__(self)
+
+
+@dataclass(frozen=True, slots=True)
+class SoloRulsetFields(RulesetCustomFields):
+    """Basic fields for solo racing."""
+
+    holeshot: bool = field(default=False, metadata={"display_name": "Holeshot"})
+    consecutive: int = field(default=3, metadata={"display_name": "Consecutive Laps"})
+
+
+class SoloRuleset[T: SoloRulsetFields, U: LapsManager](
+    RaceRuleset[T, SoloResultData], ABC
+):
+    """Abstract ruleset provided a baseline for solo race results.
+
+    This ABC builds in automatic caching of calculated race results.
+    """
+
+    _lap_data: dict[int, U]
+
+    def __init__(self, race_format: SafeRaceFormat[T]) -> None:
+        self._format = race_format
+        self._cache: dict[int, SlotResult[SoloResultData]] = {}
+        self._count = count()
+        self._race_time_millis = self._format.race_time_sec * 1000
+
+    @override
+    def add_lap_record(self, slot: int, record: FullLapData):
+        if self._format.overtime_sec == 0 and record.millis >= self._race_time_millis:
+            return None
+
+        id_ = next(self._count)
+        self._lap_data[slot].add_lap(id_, record)
+        self._cache.clear()
+        return id_
+
+    @override
+    def remove_lap_record(self, slot: int, key: int) -> None:
+        self._lap_data[slot].remove_lap(key)
+        self._cache.clear()
+
+    @override
+    def all_slots_finished(self):
+        return all(self.is_slot_done(slot) for slot in self._lap_data)
+
+    def _build_cache(self) -> None:
+        """Builds the results cache.
+
+        Makes use of the `_MostLapsManager`'s ability to be sorted
+        against itself by each instance's current score.
+        """
+        sorted_slots = sorted(
+            self._lap_data.items(), key=lambda pair: pair[1], reverse=True
+        )
+
+        pos, step = 0, 1
+        prev_manager: U | None = None
+
+        for slot_id, manager in sorted_slots:
+            if manager == prev_manager:
+                step += 1
+            else:
+                pos += step
+                step = 1
+
+            metrics = manager.get_combined_metrics(
+                self._format.fields.holeshot, self._format.fields.consecutive
+            )
+
+            if metrics is None:
+                self._cache[slot_id] = SlotResult(pos, (slot_id,), None)
+            else:
+                self._cache[slot_id] = SlotResult(
+                    pos, (slot_id,), SoloResultData(*metrics)
+                )
+
+            prev_manager = manager
+
+    def get_built_results(self) -> dict[int, SlotResult[SoloResultData]]:
+        """Gets the results from the cache. If it doesn't exist, build it first."""
+        if self._cache:
+            return self._cache
+
+        self._build_cache()
+
+        return self._cache
+
+    @override
+    def get_race_results(self):
+        return tuple(self.get_built_results().values())
+
+    @override
+    def get_slot_result(self, slot_num: int):
+        return self.get_built_results().get(slot_num, None)
+
+    @override
+    def get_laps_iterable(self) -> Iterable[FullLapData]:
+        for slot in self._lap_data.values():
+            yield from slot.get_all_laps_iterable()

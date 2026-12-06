@@ -17,10 +17,6 @@ from pulsarity.api.ruleset import LapsManager, RulesetCustomFields
 class _TestManager(LapsManager):
     def get_score(self): ...
 
-    def add_lap_cb(self, *_) -> None: ...
-
-    def remove_lap_cb(self, *_) -> None: ...
-
 
 class Badruleset(RaceRuleset):
     """

@@ -1,4 +1,4 @@
-from pulsarity._native.rulesets.most_laps import _MostLapsFields, MostLapsRuleset
+from pulsarity._native.rulesets.most_laps import MostLapsRuleset, SoloRulsetFields
 from pulsarity._core.timing_interface.timer_manager import FullLapData
 from pulsarity._core.race.ruleset import SafeRaceFormat
 
@@ -13,7 +13,7 @@ def test_most_laps_ruleset():
     overtime_sec = -1
 
     race_format = SafeRaceFormat(
-        0, 0, False, race_time_sec, overtime_sec, _MostLapsFields()
+        0, 0, False, race_time_sec, overtime_sec, SoloRulsetFields()
     )
     ruleset = MostLapsRuleset(race_format)
 
