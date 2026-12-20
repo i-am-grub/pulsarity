@@ -73,7 +73,7 @@ source = "versioningit"
 [tool.versioningit.vcs]
 method = "git"
 match = ["v*"]
-default-tag = "0.0.0"
+default-tag = "5.0.0-dev.0"
 
 [tool.versioningit.next-version]
 method = "minor-release"
