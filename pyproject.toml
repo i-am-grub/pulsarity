@@ -18,19 +18,19 @@ dependencies = [
     # Main dependencies
     "starlette==1.10.0",
     "starsessions==2.2.1",
-    "granian==2.8.8",
+    "granian==2.8.10",
     "cryptography==50.0.2",
     "argon2-cffi==25.1.0",
     "tortoise-orm==1.1.9",
     "anyio==4.16.0",
-    "protobuf==7.36.2",
-    "async-lru==2.4.0",
-    "packaging==26.3",
+    "protobuf==7.37.0",
+    "async-lru==2.5.0",
+    "packaging==26.4",
     "httpx2[http2,ws]==2.18.1",
     "serialx==1.15.1",
     "pulsarity-localization",   # Added repo as source until an offical release is made
     # Upstream Dependencies
-    "idna==3.20",                            # anyio, httpx2
+    "idna==3.22",                            # anyio, httpx2
     "typing-extensions==4.16.0",             # anyio, serialx
     "cffi==2.1.1",                           # argon, cryptography
     "argon2-cffi-bindings==26.2.0",          # argon
@@ -51,7 +51,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-uv = ["uv==0.13.9"]
+uv = ["uv==0.13.15"]
 
 [project.urls]
 repository = "https://github.com/i-am-grub/pulsarity"
