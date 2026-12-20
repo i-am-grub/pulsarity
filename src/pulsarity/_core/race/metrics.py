@@ -9,12 +9,15 @@ if TYPE_CHECKING:
     from pulsarity._core.timing_interface.timer_manager import FullLapData
 
 
-def calculate_num_laps(lap_data: Sequence[FullLapData], holeshot: bool = False) -> int:
+def calculate_num_laps(lap_data: Sequence[FullLapData], holeshot: bool) -> int:
     """Get number of laps completed.
+
+    Note:
+        This function is not lap timestamp aware.
 
     Args:
         lap_data: A sequence of lap data
-        holeshot: Holeshot active. Defaults to False.
+        holeshot: Holeshot active.
 
     Returns:
         The number of laps completed
@@ -28,13 +31,16 @@ def calculate_num_laps(lap_data: Sequence[FullLapData], holeshot: bool = False) 
 
 
 def calculate_total_time_ms(
-    sorted_lap_data: Sequence[FullLapData], holeshot: bool = False
+    sorted_lap_data: Sequence[FullLapData], holeshot: bool
 ) -> int:
     """Get the total time.
 
+    Note:
+        This function is not lap timestamp aware.
+
     Args:
         sorted_lap_data: A sequence of sorted lap data
-        holeshot: Holeshot active. Defaults to False.
+        holeshot: Holeshot active.
 
     Returns:
         The total time in milliseconds
@@ -53,13 +59,16 @@ def calculate_total_time_ms(
 
 
 def calculate_average_lap_time_ms(
-    sorted_lap_data: Sequence[FullLapData], holeshot: bool = False
+    sorted_lap_data: Sequence[FullLapData], holeshot: bool
 ) -> int | None:
     """Get the average lap time.
 
+    Note:
+        This function is not lap timestamp aware.
+
     Args:
         sorted_lap_data: A sequence of sorted lap data
-        holeshot: Holeshot active. Defaults to False.
+        holeshot: Holeshot active.
 
     Returns:
         The average time in milliseconds
@@ -74,13 +83,16 @@ def calculate_average_lap_time_ms(
 
 
 def calculate_fastest_time_ms(
-    sorted_lap_data: Iterable[FullLapData], holeshot: bool = False
+    sorted_lap_data: Iterable[FullLapData], holeshot: bool
 ) -> int | None:
     """Get the fastest lap time.
 
+    Note:
+        This function is not lap timestamp aware.
+
     Args:
         sorted_lap_data: An iterable of sorted lap data
-        holeshot: Holeshot active. Defaults to False.
+        holeshot: Holeshot active.
 
     Returns:
         The time associated with the fastest lap
@@ -115,15 +127,18 @@ class ConsecutiveMetric(NamedTuple):
 
 def calculate_fastest_consecutive_metric(
     sorted_lap_data: Iterable[FullLapData],
-    holeshot: bool = False,
-    max_laps: int = 3,
+    holeshot: bool,
+    max_laps: int,
 ) -> ConsecutiveMetric | None:
     """Get the fastest consecutive lap times.
 
+    Note:
+        This function is not lap timestamp aware.
+
     Args:
         sorted_lap_data: An iterable of sorted lap data
-        holeshot: Holeshot active. Defaults to False.
-        max_laps: The max consecutive laps. Defaults to 3.
+        holeshot: Holeshot active.
+        max_laps: The max consecutive laps.
 
     Returns:
         A tuple of number of laps and the time associated with the laps
@@ -150,8 +165,8 @@ class CombinedMetrics(NamedTuple):
 
 def calculate_combined_metrics(
     sorted_lap_data: Iterable[FullLapData],
-    holeshot: bool = False,
-    consec_laps: int = 3,
+    holeshot: bool,
+    consec_laps: int,
 ) -> CombinedMetrics | None:
     """Generate multiple metrics at once.
 
@@ -160,13 +175,14 @@ def calculate_combined_metrics(
     - total time
     - average lap time
     - fastest lap time
-    - consecutive lap base
-    - fastest consecutive lap time
+
+    Note:
+        This function is not lap timestamp aware.
 
     Args:
         sorted_lap_data: An iterable of sorted lap data
-        holeshot: Holeshot active. Defaults to False.
-        consec_laps: The max consecutive laps. Defaults to 3.
+        holeshot: Holeshot active.
+        consec_laps: The max consecutive laps.
 
     Returns:
         The generated metrics

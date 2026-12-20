@@ -84,6 +84,11 @@ class SafeRaceFormat[T: RulesetCustomFields](NamedTuple):
     overtime_sec: int
     fields: T
 
+    @property
+    def overtime_enabled(self) -> bool:
+        """Overtime is enabled in format."""
+        return bool(self.race_time_sec)
+
     @classmethod
     def from_format(cls, format_: RaceFormat) -> Self:
         """Builds an immutable from a database race format and ruleset default values.

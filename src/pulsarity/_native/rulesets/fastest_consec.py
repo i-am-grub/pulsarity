@@ -1,12 +1,12 @@
-"""Most laps implementation."""
+"""Fastest Consecutive ruleset implementation."""
 
 from collections import defaultdict
 from typing import final, override
 
 from pulsarity.api.ruleset import (
-    LapsManager,
     RulesetMeta,
     SafeRaceFormat,
+    SoloLapsManager,
     SoloRuleset,
     SoloRulsetFields,
     register_ruleset,
@@ -14,52 +14,36 @@ from pulsarity.api.ruleset import (
 
 
 @final
-class _FastestConsecLapsManager(LapsManager):
+class _FastestConsecLapsManager(SoloLapsManager):
     """Lap data manager with scoring based on fastest concecutive laps.
 
     This manager makes use of caching for calculated scores.
     """
 
     __slots__ = (
-        "_all_laps",
         "_consec_laps",
         "_holeshot",
+        "_laps",
         "_metrics_cache",
-        "_primary_laps",
+        "_overtime_enabled",
+        "_race_time_millis",
         "_score",
-        "_split_laps",
     )
 
-    def __init__(self, holeshot: bool = False, consec_laps: int = 3):
-        super().__init__()
-        self._score = None
-        self._holeshot = holeshot
-        self._consec_laps = consec_laps
+    def __init__(self, format_: SafeRaceFormat[SoloRulsetFields]):
+        super().__init__(format_)
+        self._holeshot = format_.fields.holeshot
+        self._consec_laps = format_.fields.consecutive
 
     @override
-    def add_lap(self, key, lap) -> None:
-        super().add_lap(key, lap)
-        self._score = None
-
-    @override
-    def remove_lap(self, key) -> None:
-        super().remove_lap(key)
-        self._score = None
-
-    @override
-    def get_score(self):
-        """Return from cache or build slot score.
+    def build_score(self):
+        """Build the score for the fastest consecutive ruleset.
 
         The score is based on the following order:
-        - The number of number of consecutive laps scored against
-        - The consecutive lap time (inverted to make smaller timestamps ranked higher)
-
-        Returns:
-            The tuple containing the score
+        - The calculated consecutive base.
+        - The time of the fastest consecutive laps.
+        (inverted to make smaller timestamps ranked higher).
         """
-        if self._score is not None:
-            return self._score
-
         consec_base = 0
         consec_time = float("inf")
 
@@ -68,9 +52,7 @@ class _FastestConsecLapsManager(LapsManager):
             consec_base = metrics.fastest_consec_base
             consec_time = metrics.fastest_consec_time_ms
 
-        self._score = (consec_base, -consec_time)
-
-        return self._score
+        return (consec_base, -consec_time)
 
 
 @register_ruleset
@@ -78,12 +60,12 @@ class _FastestConsecLapsManager(LapsManager):
 class FastestConsecRuleset(SoloRuleset[SoloRulsetFields, _FastestConsecLapsManager]):
     """Ruleset to enforce the fastest consecutive ruleset."""
 
-    __slots__ = ("_cache", "_count", "_format", "_lap_data", "_race_time_millis")
+    __slots__ = ("_cache", "_count", "_format", "_lap_data")
 
-    __meta__ = RulesetMeta(uid="most_laps", fields=SoloRulsetFields)
+    __meta__ = RulesetMeta(uid="fastest_consec", fields=SoloRulsetFields)
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulsetFields]) -> None:
         self._lap_data: dict[int, _FastestConsecLapsManager] = defaultdict(
-            _FastestConsecLapsManager
+            lambda: _FastestConsecLapsManager(race_format)
         )
         super().__init__(race_format)

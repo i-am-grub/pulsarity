@@ -1,12 +1,12 @@
-"""Most laps implementation."""
+"""Most Progress ruleset implementation."""
 
 from collections import defaultdict
 from typing import final, override
 
 from pulsarity.api.ruleset import (
-    LapsManager,
     RulesetMeta,
     SafeRaceFormat,
+    SoloLapsManager,
     SoloRuleset,
     SoloRulsetFields,
     register_ruleset,
@@ -14,37 +14,23 @@ from pulsarity.api.ruleset import (
 
 
 @final
-class _MostProgressManager(LapsManager):
+class _MostProgressManager(SoloLapsManager):
     """Lap data manager with scoring based on laps completed in fastest time.
 
     This manager makes use of caching for calculated scores.
     """
 
     __slots__ = (
-        "_all_laps",
+        "_laps",
         "_metrics_cache",
-        "_primary_laps",
+        "_overtime_enabled",
+        "_race_time_millis",
         "_score",
-        "_split_laps",
     )
 
-    def __init__(self):
-        super().__init__()
-        self._score = None
-
     @override
-    def add_lap(self, key, lap) -> None:
-        super().add_lap(key, lap)
-        self._score = None
-
-    @override
-    def remove_lap(self, key) -> None:
-        super().remove_lap(key)
-        self._score = None
-
-    @override
-    def get_score(self):
-        """Return from cache or build slot score.
+    def build_score(self):
+        """Build the score for the most progress ruleset.
 
         The score is based on the following order:
         - Primary laps completed
@@ -52,32 +38,17 @@ class _MostProgressManager(LapsManager):
         the last recorded primary lap
         - The timestamp of the last recorded lap
         (inverted to make smaller timestamps ranked higher).
-
-        Returns:
-            The tuple containing the score
         """
-        if self._score is not None:
-            return self._score
-
-        primary_laps = 0
+        primary_laps = self.get_num_laps(False)
         last_index = 0
         last_timestamp = float("inf")
 
-        if self._primary_laps:
-            primary_laps = len(self._primary_laps)
-            last_lap = self._primary_laps.values()[-1]
-            last_timestamp = last_lap.millis
+        last_record = self.get_last_record()
+        if last_record is not None:
+            last_index = last_record.timer_index
+            last_timestamp = last_record.millis
 
-        if self._split_laps:
-            last_split = self._split_laps.values()[-1]
-
-            if last_split.millis > last_timestamp:
-                last_index = last_split.timer_index
-                last_timestamp = last_split.millis
-
-        self._score = (primary_laps, last_index, -last_timestamp)
-
-        return self._score
+        return (primary_laps, last_index, -last_timestamp)
 
 
 @register_ruleset
@@ -85,12 +56,12 @@ class _MostProgressManager(LapsManager):
 class MostProgressRuleset(SoloRuleset[SoloRulsetFields, _MostProgressManager]):
     """Ruleset to enforce the most laps in fastest time ruleset."""
 
-    __slots__ = ("_cache", "_count", "_format", "_lap_data", "_race_time_millis")
+    __slots__ = ("_cache", "_count", "_format", "_lap_data")
 
-    __meta__ = RulesetMeta(uid="most_laps_in_time", fields=SoloRulsetFields)
+    __meta__ = RulesetMeta(uid="most_progress", fields=SoloRulsetFields)
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulsetFields]) -> None:
         self._lap_data: dict[int, _MostProgressManager] = defaultdict(
-            _MostProgressManager
+            lambda: _MostProgressManager(race_format)
         )
         super().__init__(race_format)
