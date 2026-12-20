@@ -11,11 +11,11 @@ from pulsarity._core.race.ruleset import (
     RulesetMeta,
     SlotResult,
 )
-from pulsarity.api.ruleset import LapsManager, RulesetCustomFields
+from pulsarity.api.ruleset import SoloLapsManager, RulesetCustomFields
 
 
-class _TestManager(LapsManager):
-    def get_score(self): ...
+class _TestManager(SoloLapsManager):
+    def build_score(self): ...
 
 
 class Badruleset(RaceRuleset):

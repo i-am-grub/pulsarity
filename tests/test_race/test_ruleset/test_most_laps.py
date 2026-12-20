@@ -15,7 +15,7 @@ def test_most_laps_ruleset():
     race_format = SafeRaceFormat(
         0, 0, False, race_time_sec, overtime_sec, SoloRulsetFields()
     )
-    ruleset = MostLapsRuleset(race_format)
+    ruleset = MostProgressRuleset(race_format)
 
     # Test adding 1 lap
     lap1 = FullLapData(1000, 0, "foo", 0)

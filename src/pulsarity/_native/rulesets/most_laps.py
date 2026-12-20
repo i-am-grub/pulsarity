@@ -14,7 +14,7 @@ from pulsarity.api.ruleset import (
 
 
 @final
-class _MostProgressManager(SoloLapsManager):
+class _MostLapsManager(SoloLapsManager):
     """Lap data manager with scoring based on number of laps completed.
 
     This manager makes use of caching for calculated scores.
@@ -42,7 +42,7 @@ class _MostProgressManager(SoloLapsManager):
 
 @register_ruleset
 @final
-class MostProgressRuleset(SoloRuleset[SoloRulsetFields, _MostProgressManager]):
+class MostLapsRuleset(SoloRuleset[SoloRulsetFields, _MostLapsManager]):
     """Ruleset to enforce the most laps."""
 
     __slots__ = ("_cache", "_count", "_format", "_lap_data")
@@ -50,7 +50,7 @@ class MostProgressRuleset(SoloRuleset[SoloRulsetFields, _MostProgressManager]):
     __meta__ = RulesetMeta(uid="most_laps", fields=SoloRulsetFields)
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulsetFields]) -> None:
-        self._lap_data: dict[int, _MostProgressManager] = defaultdict(
-            lambda: _MostProgressManager(race_format)
+        self._lap_data: dict[int, _MostLapsManager] = defaultdict(
+            lambda: _MostLapsManager(race_format)
         )
         super().__init__(race_format)
