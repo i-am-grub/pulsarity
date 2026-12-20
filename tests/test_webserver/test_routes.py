@@ -3,7 +3,7 @@ HTTP route tests
 """
 
 import pytest
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 
 from pulsarity._core._protobuf import http_pb2, database_pb2
 from pulsarity._core._protobuf.ui_pb2 import (

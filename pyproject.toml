@@ -26,18 +26,28 @@ dependencies = [
     "protobuf==7.36.2",
     "async-lru==2.4.0",
     "packaging==26.3",
-    "pulsarity-localization", # Added repo as source until an offical release is made
+    "httpx2[http2,ws]==2.18.1",
+    "serialx==1.15.1",
+    "pulsarity-localization",   # Added repo as source until an offical release is made
     # Upstream Dependencies
-    "idna==3.20",                                         # anyio
-    "typing-extensions==4.16.0; python_version < '3.15'", # anyio
-    "cffi==2.1.1",                                        # argon, cryptography
-    "argon2-cffi-bindings==26.2.0",                       # argon
-    "pycparser==3.12",                                    # cffi
-    "click==8.5.1",                                       # granian
-    "itsdangerous==2.2.0",                                # star-sessions
-    "aiosqlite==0.22.1",                                  # tortoise-orm
-    "iso8601==2.1.0",                                     # tortoise-orm
-    "pypika-tortoise==0.6.5",                             # tortoise-orm
+    "idna==3.20",                            # anyio, httpx2
+    "typing-extensions==4.16.0",             # anyio, serialx
+    "cffi==2.1.1",                           # argon, cryptography
+    "argon2-cffi-bindings==26.2.0",          # argon
+    "pycparser==3.12",                       # cffi
+    "click==8.5.1",                          # granian
+    "itsdangerous==2.2.0",                   # star-sessions
+    "aiosqlite==0.22.1",                     # tortoise-orm
+    "iso8601==2.1.0",                        # tortoise-orm
+    "pypika-tortoise==0.6.5",                # tortoise-orm
+    "httpcore2==2.18.1",                     # httpx2
+    "truststore==0.10.5",                    # httpx2
+    "h11==v0.16.0",                          # httpx2
+    "h2==4.4.1",                             # httpx2
+    "hpack==4.2.0",                          # httpx2
+    "hyperframe==6.1.0",                     # httpx2
+    "wsproto==1.3.2",                        # httpx2
+    "pywin32; platform_system == 'Windows'", # serialx
 ]
 
 [project.optional-dependencies]
@@ -76,8 +86,6 @@ distance-dirty = "{next_version}-dev.{distance}+{vcs}{rev}.dirty"
 [dependency-groups]
 dev = [
     # Unit testing
-    "httpx==0.28.1",
-    "httpx-ws==0.10.0",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",

@@ -3,7 +3,7 @@ Test authenticating to the server
 """
 
 import pytest
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 
 from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.database import Permission, Role, SystemDefaultPerms, User
