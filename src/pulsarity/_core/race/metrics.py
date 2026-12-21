@@ -103,14 +103,11 @@ def calculate_fastest_time_ms(
 
     start = 0 if holeshot else 1
     for lap_num, lap_data in enumerate(sorted_lap_data, start):
-        if not lap_num:
-            prev_time = lap_data.millis
-            continue
+        if lap_num:
+            time_diff = lap_data.millis - prev_time
+            fastest_time = min(fastest_time, time_diff)
 
-        time_diff = lap_data.millis - prev_time
         prev_time = lap_data.millis
-
-        fastest_time = min(fastest_time, time_diff)
 
     if not lap_num:
         return None

@@ -63,13 +63,13 @@ class _FirstToLapManager(SoloLapsManager):
 
             if len(self._laps.primary_main) >= count_needed:
                 lap_index = count_needed - 1
-                target_lap = self._laps.primary_main[lap_index]
+                target_lap = self._laps.primary_main.values()[lap_index]
             else:
-                target_lap = self._laps.primary_over[0]
+                target_lap = self._laps.primary_over.values()[0]
 
             return (laps_needed, -target_lap.millis)
 
-        last_record = self.get_last_record()
+        last_record = self.get_last_valid_record()
         if last_record is not None:
             last_timestamp = last_record.millis
 

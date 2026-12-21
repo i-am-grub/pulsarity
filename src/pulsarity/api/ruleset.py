@@ -223,27 +223,45 @@ class SoloLapsManager(Sized, ABC):
         """
         yield from self._laps.primary_main.values()
         if self._overtime_enabled and self._laps.primary_over:
-            yield self._laps.primary_over[0]
+            yield self._laps.primary_over.values()[0]
 
     def get_last_primary_lap(self) -> FullLapData | None:
-        """Get the lap data from the last primary lap.
+        """Get the lap data for the last primary lap.
+
+        Note:
+            This function will return overtime laps even if
+            overtime is not enabled.
+
+        Returns:
+            The lap data
+        """
+        if self._laps.primary_over:
+            return self._laps.primary_over.values()[-1]
+
+        if self._laps.primary_main:
+            return self._laps.primary_main.values()[-1]
+
+        return None
+
+    def get_last_valid_primary_lap(self) -> FullLapData | None:
+        """Get the lap data for the last valid primary lap.
 
         Note:
             If multiple overtime laps are entered, only the first overtime
-            lap is considered.
+            lap is considered if overtime is enabled.
 
         Returns:
             The lap data
         """
         if self._overtime_enabled and self._laps.primary_over:
-            return self._laps.primary_over[0]
+            return self._laps.primary_over.values()[0]
 
         if self._laps.primary_main:
-            return self._laps.primary_main[-1]
+            return self._laps.primary_main.values()[-1]
 
         return None
 
-    def get_last_record(self) -> FullLapData | None:
+    def get_last_valid_record(self) -> FullLapData | None:
         """Gets the last lap record (primary or split) recorded.
 
         Note:
@@ -254,16 +272,16 @@ class SoloLapsManager(Sized, ABC):
         """
         if self._overtime_enabled:
             if self._laps.primary_over:
-                return self._laps.primary_over[0]
+                return self._laps.primary_over.values()[0]
 
             if self._laps.split_over:
-                return self._laps.split_over[-1]
+                return self._laps.split_over.values()[-1]
 
         if self._laps.primary_main:
-            last_primary = self._laps.primary_main[-1]
+            last_primary = self._laps.primary_main.values()[-1]
 
             if self._laps.split_main:
-                last_split = self._laps.split_main[-1]
+                last_split = self._laps.split_main.values()[-1]
                 return max(last_primary, last_split)
 
             return last_primary
@@ -296,13 +314,13 @@ class SoloLapsManager(Sized, ABC):
         Returns:
             The total time
         """
-        last_lap = self.get_last_primary_lap()
+        last_lap = self.get_last_valid_primary_lap()
 
         if last_lap is not None:
             last_time = last_lap.millis
 
             if holeshot:
-                first_lap = self._laps.primary_main[0]
+                first_lap = self._laps.primary_main.values()[0]
                 return last_time - first_lap.millis
 
             return last_time

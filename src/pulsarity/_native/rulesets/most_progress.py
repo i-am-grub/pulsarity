@@ -43,7 +43,7 @@ class _MostProgressManager(SoloLapsManager):
         last_index = 0
         last_timestamp = float("inf")
 
-        last_record = self.get_last_record()
+        last_record = self.get_last_valid_record()
         if last_record is not None:
             last_index = last_record.timer_index
             last_timestamp = last_record.millis
