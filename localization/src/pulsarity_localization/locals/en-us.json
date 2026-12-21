@@ -1,0 +1,19 @@
+{
+    "messages": {
+        "overview": "overview",
+        "current_race": "current race",
+        "results": "results",
+        "username": "username",
+        "password": "password",
+        "start": "start",
+        "stop": "stop",
+        "save": "save",
+        "discard": "discard",
+        "event_description": "event description",
+        "registered_pilots": "registered pilots",
+        "heats_and_classes": "heats and classes"
+    },
+    "pluralization": {
+        "pilot": "no pilots | one pilot | {n} pilots"
+    }
+}
