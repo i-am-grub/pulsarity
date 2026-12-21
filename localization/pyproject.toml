@@ -5,7 +5,7 @@ readme = "README.md"
 license = "MIT"
 authors = [{ name = "Bryce Gruber" }]
 requires-python = ">=3.14"
-dependencies = ["anyio>=4.14.0", "semver>=3.1.0"]
+dependencies = ["anyio", "semver"]
 dynamic = ["version"]
 
 [build-system]

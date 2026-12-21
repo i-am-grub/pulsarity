@@ -28,7 +28,7 @@ dependencies = [
     "packaging==26.4",
     "httpx2[http2,ws]==2.18.1",
     "serialx==1.15.1",
-    "pulsarity-localization",   # Added repo as source until an offical release is made
+    "pulsarity-localization",
     # Upstream Dependencies
     "idna==3.22",                            # anyio, httpx2
     "typing-extensions==4.16.0",             # anyio, serialx

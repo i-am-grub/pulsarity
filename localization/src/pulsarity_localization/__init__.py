@@ -1,6 +1,4 @@
-"""
-Pulsarity Language Pack
-"""
+"""Pulsarity Localization packs."""
 
 import importlib.metadata
 import json
@@ -24,22 +22,21 @@ _LANGUAGES.sort()
 
 
 class LocalizationData(TypedDict):
-    """
-    Parsed localization data
-    """
+    """Parsed localization data."""
 
     messages: dict[str, str]
     pluralization: dict[str, str]
 
 
 def load_language_pack_sync(key: str) -> LocalizationData | None:
-    """
-    Loads the language pack synchronously
+    """Loads the language pack synchronously.
 
-    :param key: The language pack key
-    :return: The language pack data
-    """
+    Arguments:
+        key: The language pack key
 
+    Returns:
+        The language pack data
+    """
     if key in _LANGUAGES:
         path = _LOCALS_PATH / f"{key}.json"
         with path.open(encoding="utf-8") as f:
@@ -53,13 +50,14 @@ def load_language_pack_sync(key: str) -> LocalizationData | None:
 
 
 async def load_language_pack_async(key: str) -> LocalizationData | None:
-    """
-    Loads the language pack asynchronously
+    """Loads the language pack asynchronously.
 
-    :param key: The language pack key
-    :return: The language pack data
-    """
+    Arguments:
+        key: The language pack key
 
+    Returns:
+        The language pack data
+    """
     if key in _LANGUAGES:
         path = _LOCALS_PATH / f"{key}.json"
         async with await anyio.open_file(path, encoding="utf-8") as f:
@@ -74,10 +72,9 @@ async def load_language_pack_async(key: str) -> LocalizationData | None:
 
 
 def get_language_packs() -> Sequence[str]:
-    """
-    Get the keys of all the avalible language packs the system
-    is able to load
+    """Get the keys of all the avalible language packs the system is able to load.
 
-    :return: The sequence of language packs
+    Returns:
+        The sequence of language packs
     """
     return _LANGUAGES
