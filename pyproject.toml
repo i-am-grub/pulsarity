@@ -114,8 +114,8 @@ pulsarity-localization = { workspace = true }
 members = ["localization"]
 
 [tool.ty.src]
-include = ["src"]
-exclude = ["src/pulsarity/_core/_protobuf"]
+include = ["backend"]
+exclude = ["backend/pulsarity/_core/_protobuf"]
 
 [tool.ty.rules]
 all = "error"
@@ -126,7 +126,7 @@ exclude = [
     "docs/*",
     ".mypy_cache",
     "env",
-    "src/pulsarity/_core/_protobuf/*",
+    "backend/pulsarity/_core/_protobuf/*",
 ]
 select = [
     "A",     # don't shadow builtins
