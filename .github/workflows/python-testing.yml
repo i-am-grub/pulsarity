@@ -10,14 +10,14 @@ on:
   push:
     branches: [main]
     paths: [
-      'src/pulsarity/**',
+      'backend/pulsarity/**',
       'tests/**',
       'pyproject.toml',
       '.github/workflows/python-testing.yml'
     ]
   pull_request:
     paths: [
-      'src/pulsarity/**',
+      'backend/pulsarity/**',
       'tests/**',
       'pyproject.toml',
       '.github/workflows/python-testing.yml'
