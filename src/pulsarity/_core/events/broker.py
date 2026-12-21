@@ -59,7 +59,10 @@ class EventBroker:
             data: The data to publish
         """
         for connection in self._connections:
-            connection.put_nowait(data)
+            try:
+                connection.put_nowait(data)
+            except asyncio.QueueFull:
+                logger.warning("Websocket client queue full.")
 
     async def trigger(self, data: ServerEventData) -> None:
         """Publishes data to all subscribed clients and triggers registered callbacks.
@@ -167,7 +170,9 @@ class EventBroker:
         Yields:
             System event data
         """
-        connection: asyncio.PriorityQueue[ServerEventData] = asyncio.PriorityQueue()
+        connection: asyncio.PriorityQueue[ServerEventData] = asyncio.PriorityQueue(
+            maxsize=1000
+        )
         self._connections.add(connection)
         try:
             while True:

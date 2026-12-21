@@ -2,12 +2,13 @@
 
 import asyncio
 import logging
+from contextlib import aclosing, suppress
 from enum import Enum
 from typing import TYPE_CHECKING, NamedTuple
 
 from google.protobuf.message import DecodeError
 from starlette.routing import BaseRoute, WebSocketRoute
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from pulsarity._core import ctx, events
 from pulsarity._core._protobuf import websocket_pb2
@@ -42,10 +43,11 @@ async def send_event_data() -> None:
     websocket = ctx.websocket_ctx.get()
     permissions = ctx.user_permsissions_ctx.get()
 
-    async for event in ctx.event_broker.subscribe():
-        if event.permission in permissions:
-            serialized_message = event.message_dump_protobuf()
-            await websocket.send_bytes(serialized_message)
+    async with aclosing(ctx.event_broker.subscribe()) as stream:
+        async for event in stream:
+            if event.permission in permissions:
+                serialized_message = event.message_dump_protobuf()
+                await websocket.send_bytes(serialized_message)
 
 
 async def simplex_recieve_event_data() -> None:
@@ -74,7 +76,11 @@ async def duplex_recieve_event_data() -> None:
     user = websocket.user
 
     while True:
-        data = await websocket.receive_bytes()
+        try:
+            data = await websocket.receive_bytes()
+        except KeyError:
+            logger.debug("Client sent a text frame instead of bytes.")
+            continue
 
         try:
             event = websocket_pb2.WebsocketEvent.FromString(data)
@@ -120,8 +126,6 @@ async def ws_connection(
         websocket: The client websocket connection
         rev_coro_func: The coroutine function to use for handling incoming data
     """
-    close_info = _WebsocketClosure.NORMAL_CLOSURE
-
     await websocket.accept(headers=[(b"Content-Type", b"application/x-protobuf")])
 
     websocket_token = ctx.websocket_ctx.set(websocket)
@@ -137,20 +141,26 @@ async def ws_connection(
             recv_task.cancel()
             send_task.cancel()
 
-        close_info = _WebsocketClosure.GOING_AWAY
+        if websocket.application_state is not WebSocketState.DISCONNECTED:
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await websocket.close(*_WebsocketClosure.GOING_AWAY)  # ty: ignore[invalid-argument-type]
 
     except* WebSocketDisconnect:
         logger.debug(
             "Client disconnected from websocket (id=%s)",
             websocket.user.identity,
         )
+        if websocket.application_state != WebSocketState.DISCONNECTED:
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await websocket.close(*_WebsocketClosure.NORMAL_CLOSURE)  # ty: ignore[invalid-argument-type]
 
-    except* BaseException:
-        close_info = _WebsocketClosure.INTERNAL_ERROR
+    except* Exception:
+        if websocket.application_state is not WebSocketState.DISCONNECTED:
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await websocket.close(*_WebsocketClosure.INTERNAL_ERROR)  # ty: ignore[invalid-argument-type]
         raise
 
     finally:
-        await websocket.close(*close_info)  # ty: ignore[invalid-argument-type]
         ctx.websocket_ctx.reset(websocket_token)
         ctx.user_permsissions_ctx.reset(permission_token)
 
