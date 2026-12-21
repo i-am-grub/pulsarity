@@ -124,14 +124,15 @@ class ClientEventData(ABC):
     """Unique identifier"""
 
     @classmethod
-    @abstractmethod
     def from_ws_event(cls, msg: WebsocketEvent) -> Self:
         """Parse event from websocket data.
 
         Any additiional validation for the parsed data should run here.
-        It is safe to raise TypeError or ValueError in non-abstract implementations.
+        It is safe to raise TypeError or ValueError.
         """
+        uuid = UUID(bytes=msg.uuid)
+        return cls(uuid)
 
     @abstractmethod
-    async def process(self) -> None:
-        """Process the client event."""
+    async def execute(self) -> None:
+        """Execute the client event."""

@@ -18,13 +18,7 @@ class ClientHeartbeat(ClientEventData):
     permission = SystemDefaultPerms.WRITE_WEBSOCKET
 
     @override
-    @classmethod
-    def from_ws_event(cls, msg: WebsocketEvent):
-        uuid = UUID(bytes=msg.uuid)
-        return cls(uuid)
-
-    @override
-    async def process(self):
+    async def execute(self):
         websocket = ctx.websocket_ctx.get()
         response = SystemHeartBeat(uuid=self.uuid).message_dump_protobuf()
         await websocket.send_bytes(response)
@@ -38,13 +32,7 @@ class ClientServerShutdown(ClientEventData):
     permission = SystemDefaultPerms.SYSTEM_CONTROL
 
     @override
-    @classmethod
-    def from_ws_event(cls, msg: WebsocketEvent):
-        uuid = UUID(bytes=msg.uuid)
-        return cls(uuid)
-
-    @override
-    async def process(self):
+    async def execute(self):
         ctx.shutdown_app.set()
 
 
@@ -56,13 +44,7 @@ class ClientServerRestart(ClientEventData):
     permission = SystemDefaultPerms.SYSTEM_CONTROL
 
     @override
-    @classmethod
-    def from_ws_event(cls, msg: WebsocketEvent):
-        uuid = UUID(bytes=msg.uuid)
-        return cls(uuid)
-
-    @override
-    async def process(self):
+    async def execute(self):
         ctx.restart_app = True
         ctx.shutdown_app.set()
 
@@ -75,13 +57,7 @@ class ClientScheduleRace(ClientEventData):
     permission = SystemDefaultPerms.RACE_CONTROL
 
     @override
-    @classmethod
-    def from_ws_event(cls, msg: WebsocketEvent):
-        uuid = UUID(bytes=msg.uuid)
-        return cls(uuid)
-
-    @override
-    async def process(self) -> None:
+    async def execute(self) -> None:
         raise NotImplementedError
 
 
@@ -93,13 +69,7 @@ class ClientStopRace(ClientEventData):
     permission = SystemDefaultPerms.RACE_CONTROL
 
     @override
-    @classmethod
-    def from_ws_event(cls, msg: WebsocketEvent):
-        uuid = UUID(bytes=msg.uuid)
-        return cls(uuid)
-
-    @override
-    async def process(self) -> None:
+    async def execute(self) -> None:
         ctx.race_manager.stop_race()
 
 
@@ -119,7 +89,7 @@ class ClientPilotAdd(ClientEventData):
         return cls(uuid, msg.pilot_add.pilot_id)
 
     @override
-    async def process(self) -> None:
+    async def execute(self) -> None:
         raise NotImplementedError
 
 
@@ -139,7 +109,7 @@ class ClientPilotAlter(ClientEventData):
         return cls(uuid, msg.pilot_alter.pilot_id)
 
     @override
-    async def process(self) -> None:
+    async def execute(self) -> None:
         raise NotImplementedError
 
 
@@ -159,5 +129,5 @@ class ClientPilotDelete(ClientEventData):
         return cls(uuid, msg.pilot_delete.pilot_id)
 
     @override
-    async def process(self) -> None:
+    async def execute(self) -> None:
         raise NotImplementedError

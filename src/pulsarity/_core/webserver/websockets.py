@@ -107,7 +107,7 @@ async def duplex_recieve_event_data() -> None:
             logger.debug("Error validating websocket data: %s", event)
             continue
 
-        background.add_background_task(validated_evt.process)
+        background.add_background_task(validated_evt.execute)
 
 
 async def ws_connection(
