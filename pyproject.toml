@@ -182,7 +182,7 @@ ignore = ["COM812"]
 
 [tool.ruff.format]
 docstring-code-format = true
-exclude = ["src/pulsarity/_core/_protobuf/*"]
+exclude = ["backend/pulsarity/_core/_protobuf/*"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
