@@ -65,7 +65,7 @@ requires = ["hatchling==1.33.0", "versioningit==3.3.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pulsarity"]
+packages = ["backend/pulsarity"]
 exclude = [".gitignore"]
 
 [tool.hatch.version]
