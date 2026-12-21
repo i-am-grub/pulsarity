@@ -1,0 +1,32 @@
+[project]
+name = "pulsarity-localization"
+description = "Localization for the pulsarity project"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Bryce Gruber" }]
+requires-python = ">=3.14"
+dependencies = ["anyio>=4.14.0", "semver>=3.1.0"]
+dynamic = ["version"]
+
+[build-system]
+requires = ["hatchling", "versioningit"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pulsarity_localization"]
+
+[tool.hatch.version]
+source = "versioningit"
+
+[tool.versioningit.vcs]
+method = "git"
+match = ["localization-v*"]
+default-tag = "0.0.0-dev.0"
+
+[tool.versioningit.next-version]
+method = "minor-release"
+
+[tool.versioningit.format]
+distance = "{next_version}-dev.{distance}+{vcs}{rev}"
+dirty = "{version}+dirty"
+distance-dirty = "{next_version}-dev.{distance}+{vcs}{rev}.dirty"

@@ -1,7 +1,7 @@
 [project]
 name = "pulsarity"
 description = "A demonstrator project for a RotorHazard variant"
-authors = [{ name = "Bryce Gruber", email = "dev@brycegruber.com" }]
+authors = [{ name = "Bryce Gruber" }]
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.14,<3.16"
@@ -53,6 +53,7 @@ dependencies = [
 [project.optional-dependencies]
 uv = ["uv==0.13.15"]
 
+
 [project.urls]
 repository = "https://github.com/i-am-grub/pulsarity"
 
@@ -72,7 +73,7 @@ source = "versioningit"
 
 [tool.versioningit.vcs]
 method = "git"
-match = ["v*"]
+match = ["pulsarity-v*"]
 default-tag = "5.0.0-dev.0"
 
 [tool.versioningit.next-version]
@@ -107,7 +108,10 @@ docs = [
 profile = ["viztracer==1.1.1", "memray==1.21.0"]
 
 [tool.uv.sources]
-pulsarity-localization = { git = "https://github.com/i-am-grub/pulsarity-localization", branch = 'master' }
+pulsarity-localization = { workspace = true }
+
+[tool.uv.workspace]
+members = ["localization"]
 
 [tool.ty.src]
 include = ["src"]
