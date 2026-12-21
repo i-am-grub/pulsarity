@@ -37,6 +37,12 @@ class _SignalHistoryTuple(NamedTuple):
     value: tuple[float, ...]
 
 
+class _SignalKey(NamedTuple):
+    node_index: int
+    timer_index: int
+    timer_ident: str
+
+
 def _sort_history(history: _SignalHistory) -> _SignalHistoryTuple:
     """Sort the history based on the millis."""
     return _SignalHistoryTuple(
@@ -58,10 +64,10 @@ class RaceManager:
         """The underlying race state manager"""
         self._save_lock = asyncio.Lock()
         """Save in progress lock"""
-        self._signal_data: dict[int, dict[tuple[int, str], _SignalHistory]] = (
-            defaultdict(lambda: defaultdict(_SignalHistory))
+        self._signal_data: dict[_SignalKey, _SignalHistory] = defaultdict(
+            _SignalHistory
         )
-        """Race signal data storage"""
+        """Race signal data storage. Key = (node_index, timer_index, timer_ident)"""
         self._ruleset: RaceRuleset[RulesetCustomFields, Any] | None = None
         """The ruleset used for processing race data"""
 
@@ -172,8 +178,8 @@ class RaceManager:
         Args:
             record: The signal record to store
         """
-        key = (record.timer_index, record.timer_identifier)
-        a = self._signal_data[record.node_index][key]
+        key = _SignalKey(record.node_index, record.timer_index, record.timer_identifier)
+        a = self._signal_data[key]
         a.millis.append(record.millis)
         a.value.append(record.value)
 
@@ -230,10 +236,8 @@ class RaceManager:
         Each history is lazily processed before it is written to the database.
         """
 
-        def generate_slot_history(
-            slot: int, slot_data: SlotData
-        ) -> Generator[SignalHistory]:
-            for (idx, ident), history in slot_data.items():
+        def generate_slot_history() -> Generator[SignalHistory]:
+            for (slot, idx, ident), history in self._signal_data.items():
                 sorted_history = _sort_history(history)
                 yield SignalHistory(
                     slot_id=slot,
@@ -244,11 +248,7 @@ class RaceManager:
                     ),
                 )
 
-        def generate_slot_data() -> Generator[SignalHistory]:
-            for slot, slot_data in self._signal_data.items():
-                yield from generate_slot_history(slot, slot_data)
-
-        await SignalHistory.bulk_create(generate_slot_data(), batch_size=5)
+        await SignalHistory.bulk_create(generate_slot_history(), batch_size=5)
 
     async def save_race_data(self) -> None:
         """Saves the race data to the database."""

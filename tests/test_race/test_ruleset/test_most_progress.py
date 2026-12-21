@@ -1,21 +1,24 @@
-from pulsarity._native.rulesets.most_laps import _MostLapsFields, MostLapsRuleset
+from pulsarity._native.rulesets.most_progress import (
+    MostProgressRuleset,
+    SoloRulsetFields,
+)
 from pulsarity._core.timing_interface.timer_manager import FullLapData
 from pulsarity._core.race.ruleset import SafeRaceFormat
 
 
-def test_most_laps_ruleset():
+def test_most_laps_ruleset_overtime():
     """
     Test the basics of the most laps ruleset
 
     Does not currently test the split lap scoring
     """
     race_time_sec = 4
-    overtime_sec = -1
+    overtime_sec = 1
 
     race_format = SafeRaceFormat(
-        0, 0, False, race_time_sec, overtime_sec, _MostLapsFields()
+        0, 0, False, race_time_sec, overtime_sec, SoloRulsetFields()
     )
-    ruleset = MostLapsRuleset(race_format)
+    ruleset = MostProgressRuleset(race_format)
 
     # Test adding 1 lap
     lap1 = FullLapData(1000, 0, "foo", 0)
@@ -42,7 +45,7 @@ def test_most_laps_ruleset():
     assert ruleset.is_slot_done(1) is False
 
     # Test adding additional lap for second slot (slot not finished)
-    lap5 = FullLapData(4000, 1, "foo", 0)
+    lap5 = FullLapData(3000, 1, "foo", 0)
     id_ = ruleset.add_lap_record(1, lap5)
     assert id_ == 4
     assert ruleset.is_slot_done(1) is False

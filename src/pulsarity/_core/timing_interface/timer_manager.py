@@ -56,7 +56,12 @@ class FullSignalData(NamedTuple):
 
 
 class FullLapData(NamedTuple):
-    """Tuple for passing timer lap data to other parts of the system."""
+    """Tuple for passing timer lap data to other parts of the system.
+
+    Note:
+        Ordering of instance variables matter due to sorting with other
+        instances.
+    """
 
     millis: int
     """The time of processing the value"""

@@ -1,0 +1,63 @@
+"""Fastest Lap ruleset implementation."""
+
+from collections import defaultdict
+from typing import final, override
+
+from pulsarity.api.ruleset import (
+    RulesetMeta,
+    SafeRaceFormat,
+    SoloLapsManager,
+    SoloRuleset,
+    SoloRulsetFields,
+    register_ruleset,
+)
+
+
+@final
+class _FastestLapManager(SoloLapsManager):
+    """Lap data manager with scoring based on number of laps completed.
+
+    This manager makes use of caching for calculated scores.
+    """
+
+    __slots__ = (
+        "_holeshot",
+        "_laps",
+        "_metrics_cache",
+        "_overtime_enabled",
+        "_race_time_millis",
+        "_score",
+    )
+
+    def __init__(self, format_: SafeRaceFormat[SoloRulsetFields]):
+        super().__init__(format_)
+        self._holeshot = format_.fields.holeshot
+
+    @override
+    def build_score(self):
+        """Build the score for the fastest lap ruleset.
+
+        The score is based on the following order:
+        - The lap fastest lap time
+        (inverted to make smaller timestamps ranked higher).
+        """
+        lap_time = self.get_fastest_time(self._holeshot)
+        if lap_time is None:
+            lap_time = float("inf")
+        return -lap_time
+
+
+@register_ruleset
+@final
+class FastestLapRuleset(SoloRuleset[SoloRulsetFields, _FastestLapManager]):
+    """Ruleset to enforce first to lap ranking."""
+
+    __slots__ = ("_cache", "_count", "_format", "_lap_data")
+
+    __meta__ = RulesetMeta(uid="first_to_lap", fields=SoloRulsetFields)
+
+    def __init__(self, race_format: SafeRaceFormat[SoloRulsetFields]) -> None:
+        self._lap_data: dict[int, _FastestLapManager] = defaultdict(
+            lambda: _FastestLapManager(race_format)
+        )
+        super().__init__(race_format)
