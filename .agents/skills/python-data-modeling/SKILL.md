@@ -38,6 +38,7 @@ constraints of your data:
 | `TypedDict` | Unparsed JSON/dict boundaries, external payloads | Validate/convert at the boundary into `dataclass` |
 | `@unique class ...(Enum)` / `Flag` | Finite states, modes, composite bitmask states | Composite aliases on `Flag` (e.g., `ACTIVE = RUNNING \| GRACE`) |
 | `dict` / `set` / `tuple` | Lookups, registries, deduplication, immutable sequences | Prefer `Sequence[T]` / `Mapping[K, V]` in function signatures |
+| Generators (`Iterator[T]` / `Iterable[T]`) | Single-pass streams, lazy filtering/mapping, read-only views | Use `yield` / `yield from` / generator expressions to conserve memory |
 
 For detailed examples, see
 [Data Modeling Patterns](./references/data-modeling.md).
@@ -56,6 +57,12 @@ For detailed examples, see
     state (e.g., a cache, connection tracker, or state machine), declare
     `__slots__`, keep the mutable surface small, and store history or entries
     using immutable records.
+-   **Stream with generators to conserve memory:** Use `yield`, `yield from`,
+    and generator expressions for single-pass pipelines and read-only collection
+    views instead of allocating intermediate `list`s or `tuple`s. Accept
+    `Iterable[T]` when a function only needs one forward pass, `Sequence[T]` when
+    it needs `len()`, indexing, or multiple passes, and return `tuple[T, ...]`
+    when callers must reuse, index, or cache the result.
 
 For detailed examples and testing patterns, see
 [Pure vs. Impure Function Design](./references/pure-vs-impure.md).
@@ -104,7 +111,8 @@ Before finalizing Python code, verify:
 1.  Are domain records modeled with `dataclass(frozen=True, slots=True)`,
     `NamedTuple`, `TypedDict`, or `Enum`/`Flag`?
 2.  Are stateless calculations written as pure functions over
-    `Sequence`/`Iterable`/`Mapping` without hidden mutation or I/O?
+    `Sequence`/`Iterable`/`Mapping` without hidden mutation or I/O, using
+    generators for single-pass streams where memory conservation matters?
 3.  Are multi-branch `if/elif` blocks replaced by lookup/dispatch tables or
     registries where appropriate?
 4.  Do stateful classes define `__slots__` and keep their mutable surface

@@ -136,10 +136,22 @@ class ResizeImage(BaseCommand):
     height: int
 ```
 
-## 4. Pure Transformation Functions Over Sequences
+## 4. Pure Transformation Functions & Lazy Generator Pipelines
 
 Keep calculations independent of classes and mutable state by accepting
-`Sequence[T]` or `Iterable[T]` and returning plain values or `NamedTuple`s:
+`Sequence[T]` or `Iterable[T]` and returning plain values, `NamedTuple`s, or
+lazy generators:
+
+-   **Accept `Iterable[T]`** when a function only needs a single forward pass
+    (`for` loop, `sum`, `min`, `max`, `any`, `all`).
+-   **Accept `Sequence[T]`** when a function needs `len()`, indexing, slicing,
+    or multiple passes.
+-   **Return a generator (`Iterator[T]` / `Iterable[T]`)** with `yield` or
+    `yield from` for single-pass filtering, chaining, or read-only views to
+    avoid allocating intermediate `list`s or `tuple`s.
+-   **Return `tuple[T, ...]`** instead of a generator when callers need to
+    iterate multiple times, index into results, check `len()`, or cache the
+    output.
 
 ```python
 from collections import deque
@@ -183,4 +195,15 @@ def best_consecutive_average(
 def total_positive(values: Iterable[float]) -> float:
     """Sum positive values from any iterable without mutating inputs."""
     return sum(v for v in values if v > 0.0)
+
+
+def iter_valid_samples(
+    primary: Iterable[Sample],
+    secondary: Iterable[Sample],
+    *,
+    min_value: float = 0.0,
+) -> Iterable[Sample]:
+    """Lazily yield valid samples across sources without intermediate copies."""
+    yield from (s for s in primary if s.value >= min_value)
+    yield from (s for s in secondary if s.value >= min_value)
 ```
