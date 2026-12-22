@@ -46,7 +46,7 @@ html_theme = "sphinx_book_theme"
 html_static_path = ["_static"]
 
 html_theme_options = {
-    "repository_url": "https://github.com/i-am-grub/Pulsarity",
+    "repository_url": "https://github.com/i-am-grub/pulsarity",
     "path_to_docs": "docs",
     "use_repository_button": True,
     "use_edit_page_button": True,
@@ -76,8 +76,11 @@ autodoc_default_options = {
 # https://myst-parser.readthedocs.io/en/stable/syntax/optional.html#syntax-extensions
 
 myst_enable_extensions = ["alert"]
+myst_fence_as_directive = ["mermaid"]
 
 
 # -- Napoleon  ---------------------------------------
 napoleon_google_docstring = True
 napoleon_numpy_docstring = False
+
+suppress_warnings = ["sphinx_autodoc_typehints.forward_reference"]

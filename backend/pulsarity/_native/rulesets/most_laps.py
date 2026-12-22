@@ -8,7 +8,7 @@ from pulsarity.api.ruleset import (
     SafeRaceFormat,
     SoloLapsManager,
     SoloRuleset,
-    SoloRulsetFields,
+    SoloRulesetFields,
     register_ruleset,
 )
 
@@ -42,14 +42,14 @@ class _MostLapsManager(SoloLapsManager):
 
 @register_ruleset
 @final
-class MostLapsRuleset(SoloRuleset[SoloRulsetFields, _MostLapsManager]):
+class MostLapsRuleset(SoloRuleset[SoloRulesetFields, _MostLapsManager]):
     """Ruleset to enforce the most laps."""
 
     __slots__ = ("_cache", "_count", "_format", "_lap_data")
 
-    __meta__ = RulesetMeta(uid="most_laps", fields=SoloRulsetFields)
+    __meta__ = RulesetMeta(uid="most_laps", fields=SoloRulesetFields)
 
-    def __init__(self, race_format: SafeRaceFormat[SoloRulsetFields]) -> None:
+    def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:
         self._lap_data: dict[int, _MostLapsManager] = defaultdict(
             lambda: _MostLapsManager(race_format)
         )

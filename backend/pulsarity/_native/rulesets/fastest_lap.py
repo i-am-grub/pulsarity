@@ -8,7 +8,7 @@ from pulsarity.api.ruleset import (
     SafeRaceFormat,
     SoloLapsManager,
     SoloRuleset,
-    SoloRulsetFields,
+    SoloRulesetFields,
     register_ruleset,
 )
 
@@ -29,7 +29,7 @@ class _FastestLapManager(SoloLapsManager):
         "_score",
     )
 
-    def __init__(self, format_: SafeRaceFormat[SoloRulsetFields]):
+    def __init__(self, format_: SafeRaceFormat[SoloRulesetFields]):
         super().__init__(format_)
         self._holeshot = format_.fields.holeshot
 
@@ -49,14 +49,14 @@ class _FastestLapManager(SoloLapsManager):
 
 @register_ruleset
 @final
-class FastestLapRuleset(SoloRuleset[SoloRulsetFields, _FastestLapManager]):
+class FastestLapRuleset(SoloRuleset[SoloRulesetFields, _FastestLapManager]):
     """Ruleset to enforce first to lap ranking."""
 
     __slots__ = ("_cache", "_count", "_format", "_lap_data")
 
-    __meta__ = RulesetMeta(uid="first_to_lap", fields=SoloRulsetFields)
+    __meta__ = RulesetMeta(uid="first_to_lap", fields=SoloRulesetFields)
 
-    def __init__(self, race_format: SafeRaceFormat[SoloRulsetFields]) -> None:
+    def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:
         self._lap_data: dict[int, _FastestLapManager] = defaultdict(
             lambda: _FastestLapManager(race_format)
         )

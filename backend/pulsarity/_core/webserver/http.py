@@ -54,7 +54,7 @@ async def check_auth() -> Response:
     :return: The user's authentication status
     """
     request = ctx.request_ctx.get()
-    user_perms = ctx.user_permsissions_ctx.get()
+    user_perms = ctx.user_permissions_ctx.get()
     auth_user = request.user
 
     user_info = http_pb2.UserInfo(

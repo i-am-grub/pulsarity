@@ -45,7 +45,7 @@ __all__ = (
     "SlotResult",
     "SoloLapsManager",
     "SoloResultData",
-    "SoloRulsetFields",
+    "SoloRulesetFields",
     "calculate_average_lap_time_ms",
     "calculate_combined_metrics",
     "calculate_fastest_consecutive_metric",
@@ -460,14 +460,14 @@ class SoloLapsManager(Sized, ABC):
 
 
 @dataclass(frozen=True, slots=True)
-class SoloRulsetFields(RulesetCustomFields):
+class SoloRulesetFields(RulesetCustomFields):
     """Basic fields for solo racing."""
 
     holeshot: bool = field(default=False, metadata={"display_name": "Holeshot"})
     consecutive: int = field(default=3, metadata={"display_name": "Consecutive Laps"})
 
 
-class SoloRuleset[T: SoloRulsetFields, U: SoloLapsManager](
+class SoloRuleset[T: SoloRulesetFields, U: SoloLapsManager](
     RaceRuleset[T, SoloResultData], ABC
 ):
     """Abstract ruleset provided a baseline for solo race results.

@@ -125,7 +125,7 @@ class ConsecutiveMetric(NamedTuple):
 def calculate_fastest_consecutive_metric(
     sorted_lap_data: Iterable[FullLapData],
     holeshot: bool,
-    max_laps: int,
+    consec_laps: int,
 ) -> ConsecutiveMetric | None:
     """Get the fastest consecutive lap times.
 
@@ -135,12 +135,12 @@ def calculate_fastest_consecutive_metric(
     Args:
         sorted_lap_data: An iterable of sorted lap data
         holeshot: Holeshot active.
-        max_laps: The max consecutive laps.
+        consec_laps: The number of consecutive laps.
 
     Returns:
         A tuple of number of laps and the time associated with the laps
     """
-    metrics = calculate_combined_metrics(sorted_lap_data, holeshot, max_laps)
+    metrics = calculate_combined_metrics(sorted_lap_data, holeshot, consec_laps)
     if metrics is None:
         return None
     return ConsecutiveMetric(
@@ -179,7 +179,7 @@ def calculate_combined_metrics(
     Args:
         sorted_lap_data: An iterable of sorted lap data
         holeshot: Holeshot active.
-        consec_laps: The max consecutive laps.
+        consec_laps: The number of consecutive laps.
 
     Returns:
         The generated metrics

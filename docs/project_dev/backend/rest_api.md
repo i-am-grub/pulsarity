@@ -1,0 +1,188 @@
+# REST API & Protobuf Handler Mapping
+
+Pulsarity's HTTP REST API is built on **Starlette** and uses **Protocol
+Buffers** (`application/x-protobuf`) for structured request and response
+payloads. All REST endpoints live in `backend/pulsarity/_core/webserver/http.py`
+and are wrapped by a declarative `@endpoint` decorator in
+`backend/pulsarity/_core/webserver/_wrapper.py` that handles authentication,
+permission checks, request decoding/validation, and context binding.
+
+## Application Mounting & Middleware
+
+`generate_pulsarity_application()`
+(`backend/pulsarity/_core/webserver/application.py`) mounts
+`generate_api_application()` at `/api` (alongside optional SPA static files at
+`/`). Inside `generate_api_application()`, `http.ROUTES + websockets.ROUTES` are
+served behind three Starlette middleware layers (outermost to innermost):
+
+1.  **`SessionMiddleware`** (`starsessions`, `CookieStore`): Rolling 30-minute
+    cookie sessions (`cookie_same_site="strict"`, `cookie_https_only` from
+    `config_manager.webserver.using_ssl`).
+2.  **`SessionAutoloadMiddleware`**: Automatically loads session data for
+    incoming requests.
+3.  **`AuthenticationMiddleware`** (`PulsarityAuthBackend` in `_auth.py`): Reads
+    `conn.session.get("auth_id")`, loads the cached `User` via
+    `User.get_authentication_by_uuid()`, and attaches
+    `PulsarityCredentials(user.permissions)` and
+    `PulsarityAuthenticatedUser(user)`. If unauthenticated (or invalid UUID), it
+    falls back to the `UNAUTHENTICATED` role's permissions and
+    `PulsarityUnauthenticatedUser`.
+
+> **Note:** Routes in `http.ROUTES` are defined relative to the API
+> sub-application (e.g., `/login`, `/pilots/{id:int}`), so they are exposed at
+> `/api/login`, `/api/pilots/{id:int}`, etc., in the full application.
+
+---
+
+## Request Lifecycle & Protobuf Mapping
+
+The `@endpoint` decorator (`backend/pulsarity/_core/webserver/_wrapper.py`)
+bridges Starlette `Request` objects, Protobuf bytes, immutable dataclass models,
+and internal handlers.
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant MW as Session & Auth Middleware
+    participant Ep as "@endpoint wrapper"
+    participant Model as "Request / Query / Path Model"
+    participant Handler as "Internal Handler (http.py)"
+
+    Client->>MW: HTTP Request (session cookie + optional Protobuf body)
+    MW->>Ep: PulsarityRequest (user + auth.scopes)
+    Ep->>Ep: Check AUTHENTICATED (401) & permissions (403) if requires_auth=True
+    Ep->>Ep: Set ctx.request_ctx & ctx.user_permissions_ctx
+    alt request_model configured
+        Ep->>Ep: Verify Content-Type == application/x-protobuf (else 415)
+        Ep->>Model: from_protobuf(await request.body())
+        Note right of Model: DecodeError -> 400 / ValueError -> 422
+    end
+    alt query_model / path_model configured
+        Ep->>Model: model(**request.query_params / **request.path_params)
+        Note right of Model: TypeError -> 400 / ValueError -> 422
+    end
+    Ep->>Handler: await ensure_async(func, **validated_kwargs)
+    Handler-->>Ep: ProtobufResponse(pb_msg) or Response(status_code)
+    Ep->>Ep: Reset ContextVars in finally block
+    Ep-->>Client: HTTP Response (application/x-protobuf bytes)
+```
+
+### Signature & Model Validation (`_wrapper.py`)
+
+At decoration time, `@endpoint(...)` inspects the handler's signature:
+
+-   Handler parameter names must be a subset of `{"request", "query", "path"}`
+    (raises `KeyError` otherwise).
+-   Each parameter name may appear **if and only if** its corresponding model
+    argument (`request_model`, `query_model`, `path_model`) is provided, and
+    each model must subclass `_HttpModel`.
+
+All route models use `@http_route_dataclass` (`frozen=True, slots=True`
+dataclasses) and inherit from one of three base classes:
+
+| Base Class | Source | Construction | Validation Errors |
+| :--- | :--- | :--- | :--- |
+| `RequestModelType` | Raw request body (`bytes`) | Abstract `@classmethod from_protobuf(cls, data: bytes) -> Self` parses `*_pb2.<Msg>.FromString(data)` | `DecodeError` → `400`; `ValueError` → `422` |
+| `QueryDataModelType` | `request.query_params` | `model(**request.query_params)` | `TypeError` → `400`; `ValueError` → `422` |
+| `PathDataModelType` | `request.path_params` | `model(**request.path_params)` | `TypeError` → `400`; `ValueError` → `422` |
+
+Handlers can also read the active `PulsarityRequest` and `set[str]` permission
+scopes via `ctx.request_ctx.get()` and `ctx.user_permissions_ctx.get()`
+(`backend/pulsarity/_core/ctx.py`).
+
+### Response Serialization (`ProtobufResponse`)
+
+`ProtobufResponse` (`_wrapper.py`) subclasses `starlette.responses.Response`
+with `media_type = "application/x-protobuf"`. Its `render()` method calls
+`content.SerializeToString()` on any `google.protobuf.message.Message`. Handlers
+may also attach Starlette `BackgroundTask` / `BackgroundTasks` (for example,
+`login` updates last-login time and checks password rehashing in the
+background).
+
+### Status Codes (`_status_codes.py`)
+
+| Status Code | `HTTPStatusCodes` Member | When Returned |
+| :--- | :--- | :--- |
+| `200` | `OK` | Successful `ProtobufResponse` or empty `Response`. |
+| `204` | `NO_CONTENT` | Entity lookup by ID or localization pack key not found. |
+| `400` | `BAD_REQUEST` | Protobuf `DecodeError`, `TypeError` in query/path model, or invalid password reset input. |
+| `401` | `UNAUTHORIZED` | Missing authentication (`requires_auth=True`) or invalid login/reset credentials. |
+| `403` | `FORBIDDEN` | Authenticated user lacks one or more required `UserPermission` scopes. |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | `request_model` is configured, but `Content-Type` is not `application/x-protobuf`. |
+| `422` | `UNPROCESSABLE_CONTENT` | `ValueError` raised during `from_protobuf()` or dataclass `__post_init__` validation. |
+| `500` | `INTERNAL_SERVER_ERROR` | `ValueError` raised inside the endpoint handler itself. |
+
+---
+
+## Route & Protobuf Mapping Reference
+
+All HTTP routes are registered in `ROUTES`
+(`backend/pulsarity/_core/webserver/http.py`). Routes without an explicit
+`methods` argument default to `GET`.
+
+### Authentication & System (`protobuf/http.proto` → `http_pb2`)
+
+| Method & Path | Handler | Auth / Perms | Request / Path Model | Response Payload |
+| :--- | :--- | :--- | :--- | :--- |
+| `POST /login` | `login` | `requires_auth=False` | `_LoginRequest` (`http_pb2.LoginRequest`) | `http_pb2.LoginResponse` (sets session `auth_id`), or `401` |
+| `GET /logout` | `logout` | Authenticated | — | `200 OK` (clears session) |
+| `GET /auth-check` | `check_auth` | `requires_auth=False` | — | `http_pb2.AuthenticatedResponse` |
+| `POST /reset-password` | `reset_password` | Authenticated | `_ResetPasswordRequest` (`http_pb2.ResetPasswordRequest`) | `200 OK`, `400`, or `401` |
+| `GET /server-info` | `get_server_info` | `requires_auth=False` | — | `http_pb2.ServerData` |
+| `GET /localization-pack/{key:str}` | `get_localization_pack` | `requires_auth=False` | `_LocalizationPack` (`key: str`) | `http_pb2.LocalizationData` (cached via `alru_cache`), or `204` |
+
+### Race Domain Entities (`protobuf/database.proto` → `database_pb2`)
+
+Single-record endpoints use `_LookupParams` (`id: int > 0`) and
+`Model.get_by_id_with_attributes(path.id)` → `to_message()` (or
+`204 NO_CONTENT`). List endpoints use `_PaginationParams` (`cursor: int = 0`,
+`limit: int = 10`) and `Model.iterable_to_message(...)`.
+
+| Method & Path | Handler | Permission (`SystemDefaultPerms`) | Params Model | Response Message (`database_pb2`) |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET /pilots/{id:int}` | `get_pilot` | `READ_PILOTS` | `_LookupParams` | `Pilot` (or `204`) |
+| `GET /pilots` | `get_pilots` | `READ_PILOTS` | `_PaginationParams` | `Pilots` |
+| `GET /events/{id:int}` | `get_event` | `READ_EVENTS` | `_LookupParams` | `RaceEvent` (or `204`) |
+| `GET /events` | `get_events` | `READ_EVENTS` | `_PaginationParams` | `RaceEvents` |
+| `GET /events/{id:int}/raceclasses` | `get_raceclasses_for_event` | `READ_RACECLASS` | `_LookupParams`, `_PaginationParams` | `RaceClasses` |
+| `GET /raceclasses/{id:int}` | `get_raceclass` | `READ_RACECLASS` | `_LookupParams` | `RaceClass` (or `204`) |
+| `GET /raceclasses/{id:int}/rounds` | `get_rounds_for_raceclass` | `READ_ROUND` | `_LookupParams`, `_PaginationParams` | `Rounds` |
+| `GET /rounds/{id:int}` | `get_round` | `READ_ROUND` | `_LookupParams` | `Round` (or `204`) |
+| `GET /rounds/{id:int}/heats` | `get_heats_for_round` | `READ_HEAT` | `_LookupParams`, `_PaginationParams` | `Heats` |
+| `GET /heats/{id:int}` | `get_heat` | `READ_HEAT` | `_LookupParams` | `Heat` (or `204`) |
+
+### UI Configuration (`protobuf/ui.proto` → `ui_pb2`)
+
+All UI endpoints require authentication (`requires_auth=True`) and filter
+returned elements by the caller's permissions via `ctx.user_permissions_ctx`.
+
+| Method & Path | Handler | Internal Source | Response Message (`ui_pb2`) |
+| :--- | :--- | :--- | :--- |
+| `GET /ui-pages` | `get_pages` | `UIPage.store_to_message()` | `UIPages` |
+| `GET /etree-mappings` | `get_etree_mappings` | `UIETree.mappings_to_message()` | `UIETreeMapping` |
+| `GET /etrees` | `get_etrees` | `UIETree.store_to_message()` | `UIElementTrees` |
+| `GET /markdown-fields` | `get_markdown_fields` | `UIMarkdownField.store_to_message()` | `UIMarkdownFields` |
+| `GET /button-fields` | `get_button_fields` | `UIButtonField.store_to_message()` | `UIButtonFields` |
+| `GET /value-fields` | `get_value_fields` | `UIValueField.store_to_message()` | `UIValueFields` |
+| `GET /all-elements` | `get_all_elements` | Aggregates `UIETree`, `UIMarkdownField`, `UIButtonField`, `UIValueField` | `UIData` |
+
+---
+
+## Adding a New REST Endpoint
+
+1.  **Define or reuse Protobuf messages** in `protobuf/` (`http.proto`,
+    `database.proto`, or `ui.proto`). If you modify `.proto` files, regenerate
+    bindings per `protobuf/README.md`.
+2.  **Define route models** in `backend/pulsarity/_core/webserver/http.py`
+    decorated with `@http_route_dataclass` (inheriting from `RequestModelType`,
+    `QueryDataModelType`, or `PathDataModelType`), raising `ValueError` in
+    `__post_init__` for validation failures.
+3.  **Implement the handler** with `@endpoint(...)`, specifying required
+    `SystemDefaultPerms` / `UserPermission` scopes, `requires_auth`, and
+    matching `request` / `query` / `path` arguments. Return
+    `ProtobufResponse(message)` or `Response(status_code=...)`.
+4.  **Register the `Route`** in `ROUTES` in `http.py` (specifying
+    `methods=[...]` for non-`GET` routes).
+5.  **Add tests** in `tests/test_webserver/test_routes.py` using
+    `Content-Type: application/x-protobuf` headers and serialized Protobuf
+    payloads.
