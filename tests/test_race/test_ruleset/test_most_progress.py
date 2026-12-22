@@ -1,6 +1,6 @@
 from pulsarity._native.rulesets.most_progress import (
     MostProgressRuleset,
-    SoloRulsetFields,
+    SoloRulesetFields,
 )
 from pulsarity._core.timing_interface.timer_manager import FullLapData
 from pulsarity._core.race.ruleset import SafeRaceFormat
@@ -16,7 +16,7 @@ def test_most_laps_ruleset_overtime():
     overtime_sec = 1
 
     race_format = SafeRaceFormat(
-        0, 0, False, race_time_sec, overtime_sec, SoloRulsetFields()
+        0, 0, False, race_time_sec, overtime_sec, SoloRulesetFields()
     )
     ruleset = MostProgressRuleset(race_format)
 

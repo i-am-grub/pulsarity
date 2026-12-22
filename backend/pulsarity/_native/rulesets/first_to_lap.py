@@ -9,14 +9,14 @@ from pulsarity.api.ruleset import (
     SafeRaceFormat,
     SoloLapsManager,
     SoloRuleset,
-    SoloRulsetFields,
+    SoloRulesetFields,
     register_ruleset,
 )
 
 
 @final
 @dataclass(frozen=True, slots=True)
-class _FirstToLapFields(SoloRulsetFields):
+class _FirstToLapFields(SoloRulesetFields):
     """Fields for first to lap ruleset."""
 
     goal_lap_count: int = field(default=3, metadata={"display_name": "Lap Number"})

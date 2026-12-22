@@ -90,7 +90,7 @@ class UIElement[T: Message](ABC):
     @classmethod
     def store_element_message(cls) -> Iterable[T]:
         """Generate element messages from the store."""
-        scopes = ctx.user_permsissions_ctx.get()
+        scopes = ctx.user_permissions_ctx.get()
         return (
             i.element_to_message()
             for i in cls._store.values()
@@ -158,7 +158,7 @@ class UIETree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Message]]):
 
     def _convert_entries(self) -> Iterable[ui_pb2.UIElementTreeEntry]:
         """Convert element tree entries to protocol buffer messages."""
-        scopes = ctx.user_permsissions_ctx.get()
+        scopes = ctx.user_permissions_ctx.get()
         return (
             ui_pb2.UIElementTreeEntry(type=elem.element_type_id, element_id=elem.uid)
             for elem in self._elements

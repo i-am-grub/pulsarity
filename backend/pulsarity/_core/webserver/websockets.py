@@ -41,7 +41,7 @@ class _WebsocketClosure(_WebsocketClosureInfo, Enum):
 async def send_event_data() -> None:
     """Handles writing event data over the websocket."""
     websocket = ctx.websocket_ctx.get()
-    permissions = ctx.user_permsissions_ctx.get()
+    permissions = ctx.user_permissions_ctx.get()
 
     async with aclosing(ctx.event_broker.subscribe()) as stream:
         async for event in stream:
@@ -72,7 +72,7 @@ async def duplex_recieve_event_data() -> None:
     - Schedule the event to run as a background task
     """
     websocket = ctx.websocket_ctx.get()
-    permissions = ctx.user_permsissions_ctx.get()
+    permissions = ctx.user_permissions_ctx.get()
     user = websocket.user
 
     while True:
@@ -129,7 +129,7 @@ async def ws_connection(
     await websocket.accept(headers=[(b"Content-Type", b"application/x-protobuf")])
 
     websocket_token = ctx.websocket_ctx.set(websocket)
-    permission_token = ctx.user_permsissions_ctx.set(websocket.auth.scopes)
+    permission_token = ctx.user_permissions_ctx.set(websocket.auth.scopes)
 
     try:
         async with asyncio.TaskGroup() as tg:
@@ -162,7 +162,7 @@ async def ws_connection(
 
     finally:
         ctx.websocket_ctx.reset(websocket_token)
-        ctx.user_permsissions_ctx.reset(permission_token)
+        ctx.user_permissions_ctx.reset(permission_token)
 
 
 @requires(SystemDefaultPerms.READ_WEBSOCKET)

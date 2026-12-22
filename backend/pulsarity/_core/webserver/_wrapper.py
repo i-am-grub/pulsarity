@@ -149,28 +149,28 @@ def endpoint(
             @requires(permissions, status_code=HTTPStatusCodes.FORBIDDEN)
             async def auth_wrapper(request: PulsarityRequest) -> Response:
                 request_token = ctx.request_ctx.set(request)
-                perm_token = ctx.user_permsissions_ctx.set(request.auth.scopes)
+                perm_token = ctx.user_permissions_ctx.set(request.auth.scopes)
 
                 try:
                     return await _process_request(func, request, models)
 
                 finally:
                     ctx.request_ctx.reset(request_token)
-                    ctx.user_permsissions_ctx.reset(perm_token)
+                    ctx.user_permissions_ctx.reset(perm_token)
 
             return auth_wrapper
 
         @functools.wraps(func)
         async def no_auth_wrapper(request: PulsarityRequest) -> Response:
             request_token = ctx.request_ctx.set(request)
-            perm_token = ctx.user_permsissions_ctx.set(request.auth.scopes)
+            perm_token = ctx.user_permissions_ctx.set(request.auth.scopes)
 
             try:
                 return await _process_request(func, request, models)
 
             finally:
                 ctx.request_ctx.reset(request_token)
-                ctx.user_permsissions_ctx.reset(perm_token)
+                ctx.user_permissions_ctx.reset(perm_token)
 
         return no_auth_wrapper
 

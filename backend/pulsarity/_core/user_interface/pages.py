@@ -110,7 +110,7 @@ class UIPage(ABC):
     @classmethod
     def store_to_message(cls) -> ui_pb2.UIPages:
         """Convert the store data to message."""
-        scopes = ctx.user_permsissions_ctx.get()
+        scopes = ctx.user_permissions_ctx.get()
         pages = (
             ui_pb2.UIPage(
                 element_id=page.uid, parent_name=page.parent_name, name=page.name

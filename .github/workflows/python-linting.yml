@@ -63,7 +63,7 @@ jobs:
     - name: Check Outcome
       if: |
         always() && 
-        steps.pyright.outcome == 'failure' || 
+        steps.ty.outcome == 'failure' || 
         steps.ruff-format.outcome == 'failure' || 
         steps.ruff-imports.outcome == 'failure' || 
         steps.ruff-lint.outcome == 'failure'
