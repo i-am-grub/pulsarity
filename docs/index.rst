@@ -10,3 +10,4 @@
    plugin_install
    plugin_dev/index
    development/index
+   project_dev/index

@@ -128,7 +128,7 @@ can be linked to a route in the following example:
     # Create a new page in the admin menu
     custom_page = UIPage("my-plugin-page", parent="admin", auto_register=True)
 
-    # Create a new tree that is automatically registed upon creation
+    # Create a new tree that is automatically registered upon creation
     page_tree = UIETree(auto_register=True)
 
     # Map the tree to be attached to the custom page

@@ -13,4 +13,4 @@ of the project::
 
     uv run sphinx-build -b html docs docs/_build
 
-The html docs will now be avaliable in ``docs/_build``
+The html docs will now be available in ``docs/_build``
