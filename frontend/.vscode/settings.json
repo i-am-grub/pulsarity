@@ -1,0 +1,27 @@
+{
+	"editor.insertSpaces": false,
+	"editor.detectIndentation": false,
+	"prettier.vueIndentScriptAndStyle": true,
+	"[javascript]": {
+		"editor.formatOnSave": true,
+	},
+	"[typescript]": {
+		"editor.formatOnSave": true,
+	},
+	"[html]": {
+		"editor.formatOnSave": true,
+	},
+	"[css]": {
+		"editor.formatOnSave": true,
+	},
+	"[vue]": {
+		"editor.formatOnSave": true,
+	},
+	"[json]": {
+		"editor.formatOnSave": true,
+	},
+	"prettier.useTabs": true,
+	"prettier.insertPragma": true,
+	"editor.defaultFormatter": "esbenp.prettier-vscode",
+	"js/ts.tsdk.path": "./node_modules/typescript/lib"
+}
