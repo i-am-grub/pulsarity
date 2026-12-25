@@ -1,63 +1,87 @@
-<!-- Component for rendering different types of value field components -->
+<!-- Presentational dispatcher for UIValueField controls -->
 
 <script setup lang="ts">
-	import { type Component, type ComputedRef } from "vue";
-	import { useUIElementStore } from "@/stores/ui_elements";
 	import { computed } from "vue";
 	import { pulsarity } from "@/protobuf/pulsarity_pb";
-	import TextField from "./value_fields/TextField.vue";
+	import CheckboxField from "./value_fields/CheckboxField.vue";
+	import DateField from "./value_fields/DateField.vue";
+	import DatetimeField from "./value_fields/DatetimeField.vue";
 	import NumberField from "./value_fields/NumberField.vue";
-	import HiddenField from "./value_fields/HiddenField.vue";
 	import RangeField from "./value_fields/RangeField.vue";
 	import SelectField from "./value_fields/SelectField.vue";
-	import CheckboxField from "./value_fields/CheckboxField.vue";
-	import PasswordField from "./value_fields/PasswordField.vue";
-	import DatetimeField from "./value_fields/DatetimeField.vue";
-	import DateField from "./value_fields/DateField.vue";
+	import TextInputField from "./value_fields/TextInputField.vue";
 	import TimeField from "./value_fields/TimeField.vue";
-	import EmailField from "./value_fields/EmailField.vue";
-	import TelField from "./value_fields/TelField.vue";
-	import UrlField from "./value_fields/UrlField.vue";
+	import type { TextInputType } from "./types";
 
-	const uiStore = useUIElementStore();
-
-	const props = defineProps<{
-		id: number;
-		depth: number;
+	const { field, disabled } = defineProps<{
+		field: pulsarity.ui.UIValueField;
+		disabled?: boolean;
 	}>();
 
-	const fieldTypes: Record<pulsarity.ui.FieldType, Component> = {
-		[pulsarity.ui.FieldType.FIELD_TYPE_UNKNOWN]: HiddenField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_TEXT]: TextField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_NUMBER]: NumberField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_RANGE]: RangeField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_SELECT]: SelectField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_CHECKBOX]: CheckboxField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_PASSWORD]: PasswordField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_DATETIME]: DatetimeField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_DATE]: DateField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_TIME]: TimeField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_EMAIL]: EmailField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_TEL]: TelField,
-		[pulsarity.ui.FieldType.FIELD_TYPE_URL]: UrlField,
-	};
+	const TEXT_INPUT_TYPES = {
+		[pulsarity.ui.FieldType.FIELD_TYPE_TEXT]: "text",
+		[pulsarity.ui.FieldType.FIELD_TYPE_EMAIL]: "email",
+		[pulsarity.ui.FieldType.FIELD_TYPE_PASSWORD]: "password",
+		[pulsarity.ui.FieldType.FIELD_TYPE_TEL]: "tel",
+		[pulsarity.ui.FieldType.FIELD_TYPE_URL]: "url",
+	} as const satisfies Partial<Record<pulsarity.ui.FieldType, TextInputType>>;
 
-	const fieldData: ComputedRef<pulsarity.ui.UIValueField | undefined> =
-		computed(() => uiStore.valueFields.get(props.id));
-
-	const valueType: ComputedRef<pulsarity.ui.FieldType> = computed(
-		() =>
-			fieldData.value?.fieldType ?? pulsarity.ui.FieldType.FIELD_TYPE_UNKNOWN,
-	);
+	const textInputType = computed<TextInputType | undefined>(() => {
+		switch (field.fieldType) {
+			case pulsarity.ui.FieldType.FIELD_TYPE_TEXT:
+			case pulsarity.ui.FieldType.FIELD_TYPE_EMAIL:
+			case pulsarity.ui.FieldType.FIELD_TYPE_PASSWORD:
+			case pulsarity.ui.FieldType.FIELD_TYPE_TEL:
+			case pulsarity.ui.FieldType.FIELD_TYPE_URL:
+				return TEXT_INPUT_TYPES[field.fieldType];
+			default:
+				return undefined;
+		}
+	});
 </script>
 
 <template>
-	<component
-		:is="fieldTypes[valueType]"
-		v-if="
-			valueType !== pulsarity.ui.FieldType.FIELD_TYPE_UNKNOWN &&
-			(fieldData?.visible ?? false)
-		"
-		:id="props.id"
-	/>
+	<template v-if="field.visible">
+		<TextInputField
+			v-if="textInputType !== undefined"
+			:field="field"
+			:input-type="textInputType"
+			:disabled="disabled"
+		/>
+		<NumberField
+			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_NUMBER"
+			:field="field"
+			:disabled="disabled"
+		/>
+		<RangeField
+			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_RANGE"
+			:field="field"
+			:disabled="disabled"
+		/>
+		<SelectField
+			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_SELECT"
+			:field="field"
+			:disabled="disabled"
+		/>
+		<CheckboxField
+			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_CHECKBOX"
+			:field="field"
+			:disabled="disabled"
+		/>
+		<DatetimeField
+			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_DATETIME"
+			:field="field"
+			:disabled="disabled"
+		/>
+		<DateField
+			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_DATE"
+			:field="field"
+			:disabled="disabled"
+		/>
+		<TimeField
+			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_TIME"
+			:field="field"
+			:disabled="disabled"
+		/>
+	</template>
 </template>

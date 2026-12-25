@@ -20,9 +20,9 @@ export const useUIElementStore = defineStore("uiElements", () => {
 		new Map<string, readonly number[]>(),
 	);
 
-	// Element tree ID to child entries rendered under that tree
+	// Element tree ID to decoded element tree payload
 	const elementTreeValuesState = shallowReactive(
-		new Map<number, readonly pulsarity.ui.UIElementTreeEntry[]>(),
+		new Map<number, pulsarity.ui.UIElementTree>(),
 	);
 
 	// Markdown element IDs to their decoded field payloads
@@ -42,10 +42,8 @@ export const useUIElementStore = defineStore("uiElements", () => {
 
 	const elementTreeMapping: ReadonlyMap<string, readonly number[]> =
 		elementTreeMappingState;
-	const elementTreeValues: ReadonlyMap<
-		number,
-		readonly pulsarity.ui.UIElementTreeEntry[]
-	> = elementTreeValuesState;
+	const elementTreeValues: ReadonlyMap<number, pulsarity.ui.UIElementTree> =
+		elementTreeValuesState;
 	const markdownFields: ReadonlyMap<number, pulsarity.ui.UIMarkdownField> =
 		markdownFieldsState;
 	const buttonFields: ReadonlyMap<number, pulsarity.ui.UIButtonField> =

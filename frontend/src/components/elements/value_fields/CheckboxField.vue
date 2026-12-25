@@ -1,27 +1,25 @@
+<!-- Presentational boolean checkbox field -->
+
 <script setup lang="ts">
-	import { type ComputedRef } from "vue";
-	import { useUIElementStore } from "@/stores/ui_elements";
-	import { computed } from "vue";
+	import { useId } from "vue";
 	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import FieldWrapper from "./FieldWrapper.vue";
 
-	const uiStore = useUIElementStore();
-
-	const props = defineProps<{
-		id: number;
+	const { field, disabled } = defineProps<{
+		field: pulsarity.ui.UIValueField;
+		disabled?: boolean;
 	}>();
 
-	const ckbx_id = "ckbx_" + props.id.toString();
-
-	const fieldData: ComputedRef<pulsarity.ui.UIValueField | undefined> =
-		computed(() => uiStore.valueFields.get(props.id));
+	const inputId = useId();
 </script>
 
 <template>
-	<label :for="ckbx_id">{{ fieldData?.description || "" }}</label>
-	<input
-		:id="ckbx_id"
-		type="checkbox"
-		:value="fieldData?.boolean?.valueOf() || false"
-		:checked="fieldData?.boolean?.valueOf() || false"
-	/>
+	<FieldWrapper :label="field.description" :input-id="inputId">
+		<input
+			:id="inputId"
+			type="checkbox"
+			:checked="Boolean(field.boolean)"
+			:disabled="disabled"
+		/>
+	</FieldWrapper>
 </template>

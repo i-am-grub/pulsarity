@@ -1,24 +1,16 @@
-<!-- Component for rendering markdown field components -->
+<!-- Presentational sanitized Markdown field -->
 
 <script setup lang="ts">
-	import { type ComputedRef } from "vue";
-	import { useUIElementStore } from "@/stores/ui_elements";
-	import { computed } from "vue";
 	import { VueMarkdown } from "@crazydos/vue-markdown";
+	import type { pulsarity } from "@/protobuf/pulsarity_pb";
 
-	const uiStore = useUIElementStore();
-
-	const props = defineProps<{
-		id: number;
-		depth: number;
+	const { field } = defineProps<{
+		field: pulsarity.ui.UIMarkdownField;
 	}>();
-
-	const rawMarkdown: ComputedRef<string> = computed(() => {
-		const field = uiStore.markdownFields.get(props.id);
-		return field?.text ?? "";
-	});
 </script>
 
 <template>
-	<VueMarkdown :markdown="rawMarkdown" sanitize />
+	<div class="markdown-field">
+		<VueMarkdown :markdown="field.text" sanitize />
+	</div>
 </template>

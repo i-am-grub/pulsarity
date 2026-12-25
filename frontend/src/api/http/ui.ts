@@ -15,10 +15,7 @@ export interface UIPage {
  */
 export interface UIData {
 	readonly mappings: ReadonlyMap<string, readonly number[]>;
-	readonly etrees: ReadonlyMap<
-		number,
-		readonly pulsarity.ui.UIElementTreeEntry[]
-	>;
+	readonly etrees: ReadonlyMap<number, pulsarity.ui.UIElementTree>;
 	readonly markdown: ReadonlyMap<number, pulsarity.ui.UIMarkdownField>;
 	readonly buttons: ReadonlyMap<number, pulsarity.ui.UIButtonField>;
 	readonly values: ReadonlyMap<number, pulsarity.ui.UIValueField>;
@@ -39,20 +36,11 @@ function toETreeMappings(
 
 function toETreeData(
 	wire: pulsarity.ui.UIElementTrees.$Properties | null | undefined,
-): ReadonlyMap<number, readonly pulsarity.ui.UIElementTreeEntry[]> {
-	const result = new Map<number, readonly pulsarity.ui.UIElementTreeEntry[]>();
-	if (!wire?.etrees) {
-		return result;
-	}
-	for (const tree of wire.etrees) {
-		if (tree.elementId !== null && tree.elementId !== undefined) {
-			result.set(
-				tree.elementId,
-				(tree.elements ?? []).filter(
-					(entry): entry is pulsarity.ui.UIElementTreeEntry =>
-						entry instanceof pulsarity.ui.UIElementTreeEntry,
-				),
-			);
+): ReadonlyMap<number, pulsarity.ui.UIElementTree> {
+	const result = new Map<number, pulsarity.ui.UIElementTree>();
+	for (const tree of wire?.etrees ?? []) {
+		if (tree instanceof pulsarity.ui.UIElementTree) {
+			result.set(tree.elementId, tree);
 		}
 	}
 	return result;
@@ -131,13 +119,13 @@ export async function getETreeMappings(
 }
 
 /**
- * Fetches all stored element tree entries keyed by element tree ID.
+ * Fetches all stored element trees keyed by element tree ID.
  *
  * @throws {HttpApiError} When the request fails or returns a non-OK status.
  */
 export async function getETreeData(
 	options?: HttpRequestOptions,
-): Promise<ReadonlyMap<number, readonly pulsarity.ui.UIElementTreeEntry[]>> {
+): Promise<ReadonlyMap<number, pulsarity.ui.UIElementTree>> {
 	const wire = await fetchProtobuf(
 		"/api/etrees",
 		(bytes) => pulsarity.ui.UIElementTrees.decode(bytes),

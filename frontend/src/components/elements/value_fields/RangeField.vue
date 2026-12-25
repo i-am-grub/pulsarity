@@ -1,29 +1,31 @@
+<!-- Presentational range slider input field with numeric readout -->
+
 <script setup lang="ts">
-	import { type ComputedRef } from "vue";
-	import { useUIElementStore } from "@/stores/ui_elements";
-	import { computed } from "vue";
+	import { useId } from "vue";
 	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import FieldWrapper from "./FieldWrapper.vue";
 
-	const uiStore = useUIElementStore();
-
-	const props = defineProps<{
-		id: number;
+	const { field, disabled } = defineProps<{
+		field: pulsarity.ui.UIValueField;
+		disabled?: boolean;
 	}>();
 
-	const range_id = "range_" + props.id.toString();
-
-	const fieldData: ComputedRef<pulsarity.ui.UIValueField | undefined> =
-		computed(() => uiStore.valueFields.get(props.id));
+	const inputId = useId();
 </script>
 
 <template>
-	<label :for="range_id">{{ fieldData?.description || "" }}</label>
-	<input
-		:id="range_id"
-		type="range"
-		:value="fieldData?.number?.value ?? ''"
-		:min="fieldData?.number?.min ?? ''"
-		:max="fieldData?.number?.max ?? ''"
-		:step="fieldData?.number?.step ?? ''"
-	/>
+	<FieldWrapper :label="field.description" :input-id="inputId">
+		<input
+			:id="inputId"
+			type="range"
+			:value="field.number?.value ?? ''"
+			:min="field.number?.min ?? undefined"
+			:max="field.number?.max ?? undefined"
+			:step="field.number?.step ?? undefined"
+			:disabled="disabled"
+		/>
+		<template #suffix>
+			<output :for="inputId">{{ field.number?.value ?? "" }}</output>
+		</template>
+	</FieldWrapper>
 </template>

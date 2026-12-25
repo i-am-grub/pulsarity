@@ -16,12 +16,16 @@ function makeSnapshot(id: number, route: string): UIData {
 		etrees: new Map([
 			[
 				id,
-				[
-					pulsarity.ui.UIElementTreeEntry.create({
-						elementId: id + 1,
-						type: pulsarity.ui.UIElementType.ELEMENT_TYPE_MARKDOWN,
-					}),
-				],
+				pulsarity.ui.UIElementTree.create({
+					elementId: id,
+					visible: true,
+					elements: [
+						pulsarity.ui.UIElementTreeEntry.create({
+							elementId: id + 1,
+							type: pulsarity.ui.UIElementType.ELEMENT_TYPE_MARKDOWN,
+						}),
+					],
+				}),
 			],
 		]),
 		markdown: new Map([

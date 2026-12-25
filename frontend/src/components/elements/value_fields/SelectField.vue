@@ -1,30 +1,38 @@
+<!-- Presentational select dropdown field -->
+
 <script setup lang="ts">
-	import { type ComputedRef } from "vue";
-	import { useUIElementStore } from "@/stores/ui_elements";
-	import { computed } from "vue";
+	import { computed, useId } from "vue";
 	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import FieldWrapper from "./FieldWrapper.vue";
 
-	const uiStore = useUIElementStore();
-
-	const props = defineProps<{
-		id: number;
+	const { field, disabled } = defineProps<{
+		field: pulsarity.ui.UIValueField;
+		disabled?: boolean;
 	}>();
 
-	const sel_id = "sel_id" + props.id.toString();
+	const inputId = useId();
 
-	const fieldData: ComputedRef<pulsarity.ui.UIValueField | undefined> =
-		computed(() => uiStore.valueFields.get(props.id));
+	const options = computed<readonly (readonly [string, string])[]>(() =>
+		Object.entries(field.select?.mapping ?? {}),
+	);
+
+	const selectedKey = computed<string>(() => {
+		const selected = field.select?.selected;
+		const mapping = field.select?.mapping;
+		if (selected === null || selected === undefined || !mapping) {
+			return "";
+		}
+		const key = String(selected);
+		return Object.hasOwn(mapping, key) ? key : "";
+	});
 </script>
 
 <template>
-	<label :for="sel_id">{{ fieldData?.description || "" }}</label>
-	<select :id="sel_id">
-		<option
-			v-for="(value, key) in fieldData?.select?.mapping"
-			:key="key"
-			:value="value"
-		>
-			{{ value }}
-		</option>
-	</select>
+	<FieldWrapper :label="field.description" :input-id="inputId">
+		<select :id="inputId" :value="selectedKey" :disabled="disabled">
+			<option v-for="[key, label] in options" :key="key" :value="key">
+				{{ label }}
+			</option>
+		</select>
+	</FieldWrapper>
 </template>

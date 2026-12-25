@@ -8,7 +8,13 @@
 	import rhLogo from "@/assets/icons/RotorHazard_Logo.svg";
 	import ElementTreeContainer from "@/components/elements/ElementTreeContainer.vue";
 	import { computed } from "vue";
+	import { useRoute } from "vue-router";
 	import { registeredRoutes } from "@/router";
+
+	const route = useRoute();
+	const currentElementKey = computed(() =>
+		typeof route.name === "string" ? route.name : undefined,
+	);
 
 	interface AdminNavItem {
 		readonly path: string;
@@ -96,7 +102,7 @@
 			<!-- Route view -->
 			<RouterView />
 			<!-- Tack on dynamic rendering to every admin path -->
-			<ElementTreeContainer :element-key="$route.name as string" />
+			<ElementTreeContainer :element-key="currentElementKey" />
 		</main>
 	</div>
 </template>

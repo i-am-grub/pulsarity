@@ -1,23 +1,16 @@
-<!--  Component for rendering a button field -->
+<!-- Presentational button field -->
 
 <script setup lang="ts">
-	import { type ComputedRef } from "vue";
-	import { useUIElementStore } from "@/stores/ui_elements";
-	import { computed } from "vue";
+	import type { pulsarity } from "@/protobuf/pulsarity_pb";
 
-	const uiStore = useUIElementStore();
-
-	const props = defineProps<{
-		id: number;
-		depth: number;
+	const { field, disabled } = defineProps<{
+		field: pulsarity.ui.UIButtonField;
+		disabled?: boolean;
 	}>();
-
-	const buttonName: ComputedRef<string> = computed(() => {
-		const field = uiStore.buttonFields.get(props.id);
-		return field?.text ?? "";
-	});
 </script>
 
 <template>
-	<button type="button">{{ buttonName }}</button>
+	<button type="button" class="button-field" :disabled="disabled">
+		{{ field.text }}
+	</button>
 </template>

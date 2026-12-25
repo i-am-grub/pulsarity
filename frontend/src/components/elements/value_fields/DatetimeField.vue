@@ -1,29 +1,27 @@
+<!-- Presentational local datetime input field -->
+
 <script setup lang="ts">
-	import { type ComputedRef } from "vue";
-	import { useUIElementStore } from "@/stores/ui_elements";
-	import { computed } from "vue";
+	import { computed, useId } from "vue";
 	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import { formatLocalDatetime } from "../formatting";
+	import FieldWrapper from "./FieldWrapper.vue";
 
-	const uiStore = useUIElementStore();
-
-	const props = defineProps<{
-		id: number;
+	const { field, disabled } = defineProps<{
+		field: pulsarity.ui.UIValueField;
+		disabled?: boolean;
 	}>();
 
-	const dt_id = "dt_" + props.id.toString();
-
-	const fieldData: ComputedRef<pulsarity.ui.UIValueField | undefined> =
-		computed(() => uiStore.valueFields.get(props.id));
-
-	const dateTime: ComputedRef<string> = computed(() => {
-		const date = new Date(
-			((fieldData.value?.datetime?.seconds as number) || 0) * 1000,
-		);
-		return `${date.toLocaleDateString("sv-SE")}T${date.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
-	});
+	const inputId = useId();
+	const formattedDatetime = computed(() => formatLocalDatetime(field.datetime));
 </script>
 
 <template>
-	<label :for="dt_id">{{ fieldData?.description || "" }}</label>
-	<input :id="dt_id" type="datetime-local" :value="dateTime" />
+	<FieldWrapper :label="field.description" :input-id="inputId">
+		<input
+			:id="inputId"
+			type="datetime-local"
+			:value="formattedDatetime"
+			:disabled="disabled"
+		/>
+	</FieldWrapper>
 </template>

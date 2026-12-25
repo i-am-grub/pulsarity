@@ -1,28 +1,27 @@
+<!-- Presentational UTC date input field -->
+
 <script setup lang="ts">
-	import { type ComputedRef } from "vue";
-	import { useUIElementStore } from "@/stores/ui_elements";
-	import { computed } from "vue";
+	import { computed, useId } from "vue";
 	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import { formatUtcDate } from "../formatting";
+	import FieldWrapper from "./FieldWrapper.vue";
 
-	const uiStore = useUIElementStore();
-
-	const props = defineProps<{
-		id: number;
+	const { field, disabled } = defineProps<{
+		field: pulsarity.ui.UIValueField;
+		disabled?: boolean;
 	}>();
 
-	const date_id = "date_" + props.id.toString();
-
-	const fieldData: ComputedRef<pulsarity.ui.UIValueField | undefined> =
-		computed(() => uiStore.valueFields.get(props.id));
-
-	const date: ComputedRef<string> = computed(() => {
-		return new Date(
-			((fieldData.value?.datetime?.seconds as number) || 0) * 1000,
-		).toLocaleDateString("sv-SE");
-	});
+	const inputId = useId();
+	const formattedDate = computed(() => formatUtcDate(field.datetime));
 </script>
 
 <template>
-	<label :for="date_id">{{ fieldData?.description || "" }}</label>
-	<input :id="date_id" type="date" :value="date" />
+	<FieldWrapper :label="field.description" :input-id="inputId">
+		<input
+			:id="inputId"
+			type="date"
+			:value="formattedDate"
+			:disabled="disabled"
+		/>
+	</FieldWrapper>
 </template>

@@ -1,34 +1,28 @@
+<!-- Presentational UTC time-of-day input field with seconds precision -->
+
 <script setup lang="ts">
-	import { type ComputedRef } from "vue";
-	import { useUIElementStore } from "@/stores/ui_elements";
-	import { computed } from "vue";
+	import { computed, useId } from "vue";
 	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import { formatUtcTime } from "../formatting";
+	import FieldWrapper from "./FieldWrapper.vue";
 
-	const uiStore = useUIElementStore();
-
-	const props = defineProps<{
-		id: number;
+	const { field, disabled } = defineProps<{
+		field: pulsarity.ui.UIValueField;
+		disabled?: boolean;
 	}>();
 
-	const time_id = "time_" + props.id.toString();
-
-	const fieldData: ComputedRef<pulsarity.ui.UIValueField | undefined> =
-		computed(() => uiStore.valueFields.get(props.id));
-
-	const timeFormated: ComputedRef<string> = computed(() => {
-		const date = new Date(
-			((fieldData.value?.datetime?.seconds as number) || 0) * 1000,
-		);
-		return date.toLocaleTimeString("sv-SE", {
-			hour: "2-digit",
-			minute: "2-digit",
-			hour12: false,
-		});
-	});
+	const inputId = useId();
+	const formattedTime = computed(() => formatUtcTime(field.datetime));
 </script>
 
 <template>
-	<label :for="time_id">{{ fieldData?.description || "" }}</label>
-	{{ timeFormated }}
-	<input :id="time_id" type="time" :value="timeFormated" />
+	<FieldWrapper :label="field.description" :input-id="inputId">
+		<input
+			:id="inputId"
+			type="time"
+			step="1"
+			:value="formattedTime"
+			:disabled="disabled"
+		/>
+	</FieldWrapper>
 </template>

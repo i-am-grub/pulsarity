@@ -67,14 +67,15 @@ describe("HTTP UI API", () => {
 		expect(mappings.get("empty_route")).toStrictEqual([]);
 	});
 
-	it("decodes getETreeData including elementId 0, empty elements, and duplicate-ID override", async () => {
+	it("decodes getETreeData including elementId 0, visibility, empty elements, and duplicate-ID override", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
 				pulsarity.ui.UIElementTrees.encode({
 					etrees: [
-						{ elementId: 0, elements: [] },
+						{ elementId: 0, visible: false, elements: [] },
 						{
 							elementId: 10,
+							visible: false,
 							elements: [
 								{
 									elementId: 100,
@@ -84,6 +85,7 @@ describe("HTTP UI API", () => {
 						},
 						{
 							elementId: 10,
+							visible: true,
 							elements: [
 								{
 									elementId: 200,
@@ -98,9 +100,11 @@ describe("HTTP UI API", () => {
 
 		const etrees = await getETreeData();
 
-		expect(etrees.get(0)).toStrictEqual([]);
-		expect(etrees.get(10)).toHaveLength(1);
-		expect(etrees.get(10)?.[0]?.elementId).toBe(200);
+		expect(etrees.get(0)?.visible).toBe(false);
+		expect(etrees.get(0)?.elements).toStrictEqual([]);
+		expect(etrees.get(10)?.visible).toBe(true);
+		expect(etrees.get(10)?.elements).toHaveLength(1);
+		expect(etrees.get(10)?.elements[0]?.elementId).toBe(200);
 	});
 
 	it("decodes getMarkdownFields including elementId 0 and duplicate-ID override", async () => {
@@ -241,7 +245,7 @@ describe("HTTP UI API", () => {
 		const snapshot = await getAllUIElements();
 
 		expect(snapshot.mappings.get("admin")).toStrictEqual([5]);
-		expect(snapshot.etrees.get(5)?.[0]?.elementId).toBe(6);
+		expect(snapshot.etrees.get(5)?.elements[0]?.elementId).toBe(6);
 		expect(snapshot.markdown.get(7)?.text).toBe("hi");
 		expect(snapshot.buttons.get(6)?.text).toBe("Go");
 		expect(snapshot.values.get(8)?.description).toBe("Name");

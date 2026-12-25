@@ -118,8 +118,9 @@ own **domain state only**:
 -   `server_data.ts` (`useServerStore`): Caches `ServerInfo` (`systemName`,
     `systemVersion`, `languagePackVersion`, `languagePackKeys`).
 -   `ui_elements.ts` (`useUIElementStore`): Holds the five element maps
-    (`elementTreeMapping`, `elementTreeValues`, `markdownFields`,
-    `buttonFields`, `valueFields`).
+    (`elementTreeMapping`, `elementTreeValues` as full `UIElementTree` messages,
+    `markdownFields`, `buttonFields`, `valueFields`). See
+    [Dynamic UI Elements](ui_elements.md) for the component rendering contracts.
 
 ### Reactivity and memory rules
 
