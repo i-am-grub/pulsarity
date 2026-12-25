@@ -26,9 +26,30 @@ updates:
     schedule:
       interval: "weekly"
     versioning-strategy: "auto"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "frontend"
+    commit-message:
+      prefix: "chore(deps)"
     cooldown:
       default-days: 7
     groups:
+      eslint-toolchain:
+        dependency-type: "development"
+        patterns:
+          - "*eslint*"
+      vite-vitest-toolchain:
+        dependency-type: "development"
+        patterns:
+          - "vite*"
+          - "vitest*"
+          - "@vitejs/*"
+          - "@vue/test-utils"
+          - "happy-dom"
+      protobuf:
+        patterns:
+          - "protobufjs*"
       prod-deps:
         dependency-type: "production"
         update-types:
@@ -39,4 +60,16 @@ updates:
         update-types:
           - minor
           - patch
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "ci"
+    commit-message:
+      prefix: "chore(deps)"
+    cooldown:
+      default-days: 7
 

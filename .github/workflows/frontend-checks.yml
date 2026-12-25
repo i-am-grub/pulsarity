@@ -15,8 +15,10 @@ on:
       'bun.lock',
       'eslint.config.mjs',
       'vite.config.ts',
+      'vitest.config.ts',
       'tsconfig.json',
       'tsconfig.app.json',
+      'tsconfig.vitest.json',
       '.prettierignore',
       'protobuf/**',
       '.github/workflows/frontend-checks.yml'
@@ -28,8 +30,10 @@ on:
       'bun.lock',
       'eslint.config.mjs',
       'vite.config.ts',
+      'vitest.config.ts',
       'tsconfig.json',
       'tsconfig.app.json',
+      'tsconfig.vitest.json',
       '.prettierignore',
       'protobuf/**',
       '.github/workflows/frontend-checks.yml'
@@ -69,12 +73,18 @@ jobs:
       continue-on-error: true
       run: bun run build
 
+    - name: Run Vitest unit tests
+      id: test
+      continue-on-error: true
+      run: bun run test
+
     - name: Check Outcome
       if: |
         always() && (
           steps.prettier.outcome == 'failure' ||
           steps.lint.outcome == 'failure' ||
           steps.type-check.outcome == 'failure' ||
-          steps.build.outcome == 'failure'
+          steps.build.outcome == 'failure' ||
+          steps.test.outcome == 'failure'
         )
       run: exit 1

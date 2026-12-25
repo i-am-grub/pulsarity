@@ -48,7 +48,8 @@ dependencies = [
     "hpack==4.2.0",                          # httpx2
     "hyperframe==6.1.0",                     # httpx2
     "wsproto==1.3.2",                        # httpx2
-    "pywin32; platform_system == 'Windows'", # serialx
+    "pywin32==312; platform_system == 'Windows'", # serialx
+    "semver==3.2.1",                         # pulsarity-localization
 ]
 
 [project.optional-dependencies]
