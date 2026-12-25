@@ -25,7 +25,28 @@ data over brittle mocks or duplicated test boilerplate.
 -   **Name tests for the contract:** Use descriptive names such as
     `test_race_start_rejects_empty_heat` instead of `test_start_2`.
 
-### 2. Parameterize Edge Cases
+### 2. Test Pure Functions Thoroughly, Beyond 100% Coverage
+
+Pure functions, deterministic data structures, and in-memory scoring/state
+logic must maintain **100% statement and branch coverage** (`uv run pytest --cov`),
+but coverage is a floor—not the finish line. A single happy-path test can hit
+every line while missing real contract bugs. Systematically cover:
+
+-   **Boundaries & degenerate inputs:** Empty collections, single-element
+    inputs, zero/negative values, exact threshold boundaries (`<`, `==`, `>`),
+    and out-of-range slices or indices.
+-   **Ties, duplicates, and ordering:** Equal scores or duplicate values
+    (insertion-order stability, shared ranks), tiebreaker precedence, and
+    out-of-order inputs.
+-   **Feature interactions:** Combinations of configuration flags or modes
+    (e.g., holeshot on/off × main time vs. overtime × split vs. primary timers).
+-   **Mutation, removal, and cache invalidation:** Updating existing keys,
+    removing elements (including the only or winning element), and confirming
+    cached values or completion flags recompute cleanly.
+-   **Invalid inputs & error contracts:** Out-of-domain types or values that
+    should raise specific exceptions or return sentinel/fallback results.
+
+### 3. Parameterize Edge Cases
 
 Use `@pytest.mark.parametrize` with explicit `pytest.param(..., id=...)` labels
 to cover boundary conditions, invalid inputs, and state-machine transitions
@@ -43,7 +64,7 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
     assert best_lap(laps) == expected
 ```
 
-### 3. Isolate State and Reuse Fixtures
+### 4. Isolate State and Reuse Fixtures
 
 -   **Expect random execution order:** `pytest-randomly` shuffles test order on
     every run. Never rely on side effects, module globals, or database rows
@@ -55,7 +76,7 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
     (`context_and_cleanup`, `database_init`), HTTP clients (`client`,
     `authed_client`), and domain fixtures (`basic_event`, `basic_heat`, etc.).
 
-### 4. Prefer Fakes Over Heavy Mocking
+### 5. Prefer Fakes Over Heavy Mocking
 
 -   **Use real lightweight boundaries:** Prefer in-memory SQLite (already wired
     by `database_init`) or small fake implementations over deep
@@ -66,7 +87,7 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
 -   **Avoid asserting mock call internals** unless the external call itself is
     the contract under test.
 
-### 5. Async and Resource Hygiene
+### 6. Async and Resource Hygiene
 
 -   **Use `asyncio_mode = "auto"`:** Write plain `async def test_*` functions
     without `@pytest.mark.asyncio` or manual event-loop setup.
@@ -74,7 +95,7 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
     close resources before returning so teardown does not hang or leak across
     tests.
 
-### 6. Clear Failure Signals and Debugging
+### 7. Clear Failure Signals and Debugging
 
 -   **Assert expected errors precisely:** Use
     `with pytest.raises(ValueError, match="..."):` rather than bare
@@ -89,19 +110,27 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
 
 ## Anti-Patterns to Avoid
 
+-   **Coverage-only tests for pure logic:** Writing one monolithic test per
+    function just to reach 100% line/branch coverage while skipping ties,
+    duplicates, flag interactions, or removal/out-of-order cases.
 -   **Over-mocking internals:** Patching three internal functions to test a
     fourth makes tests brittle during refactors and hides integration bugs.
 -   **Sleep-based synchronization:** Avoid `asyncio.sleep(...)` to wait for
     background work; await an explicit `asyncio.Event`, queue, or task handle.
 -   **Broad exception or truthiness checks:** Prefer `assert result == expected`
-    over `assert result` so failure diffs show exact mismatches.
+    over `assert result` so failure diffs show exact mismatches. For Python
+    `Enum` / `Flag` members, compare by identity (`assert status is RaceStatus.READY`)
+    rather than `==`, except for `IntEnum` (which supports integer equality).
 
 ## Test Checklist
 
 Before finalizing new or updated tests, verify:
 
 1.  Each test verifies observable behavior, not private implementation details.
-2.  Repeated input/output cases are collapsed into `@pytest.mark.parametrize`.
-3.  Tests pass under `uv run pytest` with randomized execution order and clean
+2.  Pure functions and deterministic logic have 100% statement and branch
+    coverage (`uv run pytest --cov`) **and** cover boundaries, ties/duplicates,
+    flag interactions, and removal/invalidation edge cases.
+3.  Repeated input/output cases are collapsed into `@pytest.mark.parametrize`.
+4.  Tests pass under `uv run pytest` with randomized execution order and clean
     up any background tasks or mutated state.
-4.  Existing fixtures in `tests/conftest.py` are reused instead of duplicated.
+5.  Existing fixtures in `tests/conftest.py` are reused instead of duplicated.

@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths: [
       'backend/pulsarity/**',
+      'localization/**',
       'tests/**',
       'pyproject.toml',
       '.github/workflows/python-linting.yml'
@@ -18,6 +19,7 @@ on:
   pull_request:
     paths: [
       'backend/pulsarity/**',
+      'localization/**',
       'tests/**',
       'pyproject.toml',
       '.github/workflows/python-linting.yml'

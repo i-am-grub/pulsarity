@@ -39,6 +39,11 @@
     `docs/` and tests in `tests/`.
 -   **Coupled updates:** Whenever you modify behavior, update the corresponding
     tests in `tests/` and documentation in `docs/` in the same task.
+-   **Localization default (`en-us`):**
+    `localization/src/pulsarity_localization/locals/en-us.json` is the default
+    and fallback locale pack. Whenever a new `messages` or `pluralization` key
+    is introduced—whether in the frontend or in another locale file—add a
+    corresponding `en-us` entry to `en-us.json`.
 -   **Frontend state & memory:** Load data from the backend on demand and
     unload it when no longer needed; keep data in memory only if it is small and
     frequently accessed.
@@ -103,14 +108,20 @@ uv run pytest
 
 Notes:
 
--   `ty` treats all rules as errors (`all = "error"`) and checks `backend/`
-    only; `ruff` enforces strict rules including Google-style docstrings.
+-   `ty` treats all rules as errors (`all = "error"`) and checks `backend/`,
+    `localization/`, and `tests/`; `ruff` enforces strict rules across all
+    three (including Google-style docstrings in production code, `D1`
+    docstrings and `PT` rules in `tests/`).
 -   `pytest-randomly` randomizes test execution order—ensure tests are isolated
     and order-independent.
+-   **Test coverage:** Pure functions and deterministic logic must maintain
+    100% statement and branch coverage (check locally via
+    `uv run pytest --cov`), while impure functions should be tested within
+    reason.
 -   **Writing tests:** Follow `.agents/skills/effective-pytest/SKILL.md` and
     reuse shared fixtures in `tests/conftest.py`.
--   If modifying `localization/`, check `ruff` formatting/linting and verify
-    workspace resolution via `uv sync` at the root.
+-   If modifying `localization/`, check `ruff` formatting/linting and `ty` type
+    checking, and verify workspace resolution via `uv sync` at the root.
 
 ## Git & Safety Guardrails
 

@@ -36,7 +36,7 @@ constraints of your data:
 | `@dataclass(frozen=True, slots=True)` | Primary domain records, events, configs | `frozen=True`, `slots=True`, `kw_only=True` for >3 fields |
 | `NamedTuple` | Lightweight fixed-shape tuples, multi-value returns, log entries | Unpackable, hashable, minimal memory overhead |
 | `TypedDict` | Unparsed JSON/dict boundaries, external payloads | Validate/convert at the boundary into `dataclass` |
-| `@unique class ...(Enum)` / `Flag` | Finite states, modes, composite bitmask states | Composite aliases on `Flag` (e.g., `ACTIVE = RUNNING \| GRACE`) |
+| `@unique class ...(Enum)` / `Flag` | Finite states, modes, composite bitmask states | Composite aliases on `Flag` (e.g., `ACTIVE = RUNNING \| GRACE`); compare by identity (`is` / `is not`), except `IntEnum` which supports integer equality (`==` / `!=`) |
 | `dict` / `set` / `tuple` | Lookups, registries, deduplication, immutable sequences | Prefer `Sequence[T]` / `Mapping[K, V]` in function signatures |
 | Generators (`Iterator[T]` / `Iterable[T]`) | Single-pass streams, lazy filtering/mapping, read-only views | Use `yield` / `yield from` / generator expressions to conserve memory |
 
@@ -88,6 +88,9 @@ For detailed examples, see
     (`type Handler = Callable[[Request], Response]`).
 -   Use `Self` for comparison/factory methods and `@override` on overridden
     methods.
+-   Compare Python `Enum` and `Flag` members by identity (`is` / `is not`)
+    instead of equality (`==` / `!=`), except for `IntEnum` (which supports
+    integer equality).
 -   Guard type-only imports (`collections.abc`, `typing` protocols) under
     `if TYPE_CHECKING:` to keep runtime imports minimal.
 
