@@ -41,10 +41,10 @@ flowchart LR
 
 ## Race State Machine (`_state.py`)
 
-`RaceStatus` (`@unique`, `Flag`) defines seven atomic states and five composite
-masks used for state guards:
+`RaceStatus` (`@unique`, `Enum`) defines seven atomic states and four boolean
+grouping properties used for state guards:
 
-| Flag / Composite | Members | Meaning |
+| Member / Property | States | Meaning |
 | :--- | :--- | :--- |
 | `READY` | Atomic | Idle; ready to schedule a new race |
 | `SCHEDULED` | Atomic | Race scheduled via `schedule_race()`, awaiting `assigned_start` |
@@ -53,11 +53,10 @@ masks used for state guards:
 | `OVERTIME` | Atomic | Main duration elapsed; overtime window active |
 | `PAUSED` | Atomic | Race timer paused; laps and signals ignored |
 | `STOPPED` | Atomic | Race finished; ready for persistence or `reset()` |
-| `UNDERWAY` | `RACING \| OVERTIME` | Active statuses where laps and signals are recorded |
-| `FINISHED` | `OVERTIME \| STOPPED` | Post-main-race statuses |
-| `SUSPENDED` | `READY \| SCHEDULED \| STAGING \| PAUSED \| STOPPED` | All non-underway statuses |
-| `PRERACE` | `READY \| SCHEDULED \| STAGING` | Statuses before `RACING` begins (`get_race_time()` returns `0.0`) |
-| `PREPERATION` | `SCHEDULED \| STAGING` | Pre-start scheduled statuses (early `stop_race()` resets to `READY`) |
+| `is_underway` | `RACING`, `OVERTIME` | Active statuses where laps and signals are recorded |
+| `is_finished` | `OVERTIME`, `STOPPED` | Post-main-race statuses |
+| `is_prerace` | `READY`, `SCHEDULED`, `STAGING` | Statuses before `RACING` begins (`get_race_time()` returns `0.0`) |
+| `is_preparation` | `SCHEDULED`, `STAGING` | Pre-start scheduled statuses (early `stop_race()` resets to `READY`) |
 
 ### State Transitions
 
@@ -110,18 +109,19 @@ stateDiagram-v2
     -   `overtime_sec > 0`: Schedules `ctx.evt_loop.call_later(overtime_sec,
         self._stop)` and enters `OVERTIME`.
     -   `overtime_sec == 0`: Calls `_stop()` immediately.
-    -   `overtime_sec < 0`: Sets `_program_handle = None` without entering
-        `OVERTIME` or `STOPPED`.
-5.  **`pause_race()` & `resume_race()`:** `pause_race()` (valid only in
-    `UNDERWAY`) emits `RacePause`, transitions to `PAUSED`, and cancels
+    -   `overtime_sec < 0`: Sets `_program_handle = None` and enters unlimited
+        `OVERTIME` until `stop_race()` is called.
+5.  **`pause_race()` & `resume_race()`:** `pause_race()` (valid only when
+    `is_underway`) emits `RacePause`, transitions to `PAUSED`, and cancels
     `_program_handle`. `resume_race()` (valid only in `PAUSED`) inspects
-    `_race_records` for the prior `UNDERWAY` state, reschedules `_finish` or
+    `_race_records` for the prior underway state, reschedules `_finish` or
     `_stop` using the remaining duration from `get_race_time()`, restores
     `RACING` or `OVERTIME`, and emits `RaceResume`.
-6.  **`stop_race()`:** Cancels `_program_handle`. In `PREPERATION`, resets to
-    `READY` and clears `_race_records` without emitting events. In `RACING` (or
-    `PAUSED` from `RACING`), emits `RaceFinish` then `RaceStop`; in `OVERTIME`
-    (or `PAUSED` from `OVERTIME`), emits `RaceStop`; transitions to `STOPPED`.
+6.  **`stop_race()`:** Cancels `_program_handle`. When `is_preparation`,
+    resets to `READY` and clears `_race_records` without emitting events. In
+    `RACING` (or `PAUSED` from `RACING`), emits `RaceFinish` then `RaceStop`;
+    in `OVERTIME` (or `PAUSED` from `OVERTIME`), emits `RaceStop`; transitions
+    to `STOPPED`.
 
 > **Note:** Every `_set_status()` call appends `_RaceEventRecord(status,
 > ctx.evt_loop.time())` and invalidates `_duration_cache`. `get_race_time()`
@@ -146,7 +146,7 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
     `self._state.schedule_race()`.
 -   **`status_aware_lap_record(slot, record)` /
     `status_aware_signal_record(record)`:** Gate incoming timer data on
-    `self.status in RaceStatus.UNDERWAY`. When underway, laps are forwarded to
+    `self.status.is_underway`. When underway, laps are forwarded to
     `self._ruleset.add_lap_record(slot, record)` and signals are appended to
     `self._signal_data[_SignalKey(...)]`.
 -   **Manual adjustments:** `add_lap_record(slot, record)` and

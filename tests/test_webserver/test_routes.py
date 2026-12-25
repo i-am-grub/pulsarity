@@ -2,30 +2,25 @@
 HTTP route tests
 """
 
-import pytest
-from httpx2 import AsyncClient
+from typing import TYPE_CHECKING, Any
 
-from pulsarity._core._protobuf import http_pb2, database_pb2
+from pulsarity._core._protobuf import database_pb2, http_pb2
 from pulsarity._core._protobuf.ui_pb2 import (
     UIButtonFields,
-    UIETreeMapping,
     UIElementTrees,
+    UIETreeMapping,
     UIMarkdownFields,
     UIPages,
     UIValueFields,
 )
-from pulsarity._core.database.heat import Heat
 from pulsarity._core.database.pilot import Pilot
-from pulsarity._core.database.raceclass import RaceClass
-from pulsarity._core.database.raceevent import RaceEvent
-from pulsarity._core.database.round import Round
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
     UICheckboxValueField,
-    UIDateValueField,
     UIDatetimeValueField,
-    UIETree,
+    UIDateValueField,
     UIEmailValueField,
+    UIETree,
     UIMarkdownField,
     UINumberValueField,
     UIPasswordValueField,
@@ -36,9 +31,15 @@ from pulsarity._core.user_interface.elements import (
     UIURLValueField,
     UIValueField,
 )
-
 from pulsarity._core.user_interface.pages import UIPage
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
+
+if TYPE_CHECKING:
+    from httpx2 import AsyncClient
+    from pulsarity._core.database.heat import Heat
+    from pulsarity._core.database.raceclass import RaceClass
+    from pulsarity._core.database.raceevent import RaceEvent
+    from pulsarity._core.database.round import Round
 
 header = {"Content-Type": "application/x-protobuf"}
 
@@ -56,7 +57,6 @@ async def webserver_login_valid(client: AsyncClient, user_creds: tuple[str, str]
         "/login", content=message.SerializeToString(), headers=header
     )
 
-    # response = await client.post("/login", json=login_data)
     assert response.status_code == HTTPStatusCodes.OK
 
     # Simulate reading JSON as the client
@@ -67,7 +67,6 @@ async def webserver_login_valid(client: AsyncClient, user_creds: tuple[str, str]
     return reset_required
 
 
-@pytest.mark.asyncio
 async def test_webserver_login_valid(client: AsyncClient, user_creds: tuple[str, str]):
     """
     Test to see if the base credentials are valid through the api
@@ -75,7 +74,6 @@ async def test_webserver_login_valid(client: AsyncClient, user_creds: tuple[str,
     await webserver_login_valid(client, user_creds)
 
 
-@pytest.mark.asyncio
 async def test_post_bad_header(client: AsyncClient, user_creds: tuple[str, str]):
     """
     Test to see if the api detects bad credentials
@@ -87,7 +85,6 @@ async def test_post_bad_header(client: AsyncClient, user_creds: tuple[str, str])
     assert response.status_code == HTTPStatusCodes.UNSUPPORTED_MEDIA_TYPE
 
 
-@pytest.mark.asyncio
 async def test_webserver_login_invalid(
     client: AsyncClient, user_creds: tuple[str, str]
 ):
@@ -107,7 +104,6 @@ async def test_webserver_login_invalid(
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
 async def test_password_reset_invalid(client: AsyncClient, user_creds: tuple[str, str]):
     """
     Test reseting a password while providing invalid credentials
@@ -132,7 +128,6 @@ async def test_password_reset_invalid(client: AsyncClient, user_creds: tuple[str
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
 async def test_password_reset_valid(client: AsyncClient, user_creds: tuple[str, str]):
     """
     Test reseting a password while providing valid credentials
@@ -157,7 +152,6 @@ async def test_password_reset_valid(client: AsyncClient, user_creds: tuple[str, 
     assert reset_required is False
 
 
-@pytest.mark.asyncio
 async def test_password_reset_blocked(client: AsyncClient, user_creds: tuple[str, str]):
     """
     Test reseting a password while not authenticated
@@ -172,7 +166,6 @@ async def test_password_reset_blocked(client: AsyncClient, user_creds: tuple[str
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
 async def test_get_pilot(authed_client: AsyncClient):
     """
     Test getting individual pilots through the rest api
@@ -194,7 +187,6 @@ async def test_get_pilot(authed_client: AsyncClient):
     assert pilot.display_callsign == "bar"
 
 
-@pytest.mark.asyncio
 async def test_get_pilot_does_not_exist(authed_client: AsyncClient):
     """
     Test getting a pilot that doesn't exist
@@ -204,7 +196,6 @@ async def test_get_pilot_does_not_exist(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.NO_CONTENT
 
 
-@pytest.mark.asyncio
 async def test_get_pilots(authed_client: AsyncClient):
     """
     Test getting pilots through the rest api
@@ -220,7 +211,6 @@ async def test_get_pilots(authed_client: AsyncClient):
     assert pilots[1].display_callsign == "bar"
 
 
-@pytest.mark.asyncio
 async def test_get_event(authed_client: AsyncClient, basic_event: RaceEvent):
     """
     Test getting individual events through the api
@@ -233,7 +223,6 @@ async def test_get_event(authed_client: AsyncClient, basic_event: RaceEvent):
     assert event.name == basic_event.name
 
 
-@pytest.mark.asyncio
 async def test_get_event_does_not_exist(authed_client: AsyncClient):
     """
     Test getting a pilot that doesn't exist
@@ -243,7 +232,6 @@ async def test_get_event_does_not_exist(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.NO_CONTENT
 
 
-@pytest.mark.asyncio
 async def test_get_events(authed_client: AsyncClient, basic_event: RaceEvent):
     """
     Test getting events through the rest api
@@ -257,7 +245,6 @@ async def test_get_events(authed_client: AsyncClient, basic_event: RaceEvent):
     assert events[0].name == basic_event.name
 
 
-@pytest.mark.asyncio
 async def test_get_raceclass(authed_client: AsyncClient, basic_raceclass: RaceClass):
     """
     Test getting individual raceclasses through the api
@@ -270,7 +257,6 @@ async def test_get_raceclass(authed_client: AsyncClient, basic_raceclass: RaceCl
     assert raceclass.name == basic_raceclass.name
 
 
-@pytest.mark.asyncio
 async def test_get_raceclasses_does_not_exist(authed_client: AsyncClient):
     """
     Test getting a pilot that doesn't exist
@@ -279,7 +265,6 @@ async def test_get_raceclasses_does_not_exist(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.NO_CONTENT
 
 
-@pytest.mark.asyncio
 async def test_get_event_raceclasses(
     authed_client: AsyncClient, basic_raceclass: RaceClass
 ):
@@ -295,7 +280,6 @@ async def test_get_event_raceclasses(
     assert raceclasses[0].name == basic_raceclass.name
 
 
-@pytest.mark.asyncio
 async def test_get_round(authed_client: AsyncClient, basic_round: Round):
     """
     Test getting individual raceclasses through the api
@@ -308,7 +292,6 @@ async def test_get_round(authed_client: AsyncClient, basic_round: Round):
     assert round_.round_num == basic_round.round_num
 
 
-@pytest.mark.asyncio
 async def test_get_round_does_not_exist(authed_client: AsyncClient):
     """
     Test getting a pilot that doesn't exist
@@ -317,7 +300,6 @@ async def test_get_round_does_not_exist(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.NO_CONTENT
 
 
-@pytest.mark.asyncio
 async def test_get_raceclass_rounds(authed_client: AsyncClient, basic_round: Round):
     """
     Test getting individual raceclasses through the api
@@ -330,7 +312,6 @@ async def test_get_raceclass_rounds(authed_client: AsyncClient, basic_round: Rou
     assert rounds[0].round_num == basic_round.round_num
 
 
-@pytest.mark.asyncio
 async def test_get_heat(authed_client: AsyncClient, basic_heat: Heat):
     """
     Test getting individual raceclasses through the api
@@ -343,7 +324,6 @@ async def test_get_heat(authed_client: AsyncClient, basic_heat: Heat):
     assert heat.heat_num == basic_heat.heat_num
 
 
-@pytest.mark.asyncio
 async def test_get_heat_does_not_exist(authed_client: AsyncClient):
     """
     Test getting a pilot that doesn't exist
@@ -352,7 +332,6 @@ async def test_get_heat_does_not_exist(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.NO_CONTENT
 
 
-@pytest.mark.asyncio
 async def test_get_round_heats(authed_client: AsyncClient, basic_heat: Heat):
     """
     Test getting individual raceclasses through the api
@@ -365,7 +344,6 @@ async def test_get_round_heats(authed_client: AsyncClient, basic_heat: Heat):
     assert heats[0].heat_num == basic_heat.heat_num
 
 
-@pytest.mark.asyncio
 async def test_get_etree_mappings_unauth(client: AsyncClient):
     """
     Test accessing etree mappings while being unauthenticated
@@ -374,7 +352,6 @@ async def test_get_etree_mappings_unauth(client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
 async def test_get_etree_mappings(authed_client: AsyncClient):
     """
     Test accessing etree mappings while being authenticated
@@ -383,7 +360,6 @@ async def test_get_etree_mappings(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.OK
 
 
-@pytest.mark.asyncio
 async def test_get_etree_mapping_content(authed_client: AsyncClient):
     """
     Test recieved etree mapping data
@@ -418,7 +394,6 @@ async def test_get_etree_mapping_content(authed_client: AsyncClient):
     assert tree.uid in mapping["bar"].element_ids
 
 
-@pytest.mark.asyncio
 async def test_get_etrees_unauth(client: AsyncClient):
     """
     Test accessing etrees while being unauthenticated
@@ -427,7 +402,6 @@ async def test_get_etrees_unauth(client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
 async def test_get_etrees(authed_client: AsyncClient):
     """
     Test accessing etrees while being authenticated
@@ -436,7 +410,6 @@ async def test_get_etrees(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.OK
 
 
-@pytest.mark.asyncio
 async def test_get_etrees_content(authed_client: AsyncClient):
     """
     Test recieved etree data
@@ -467,7 +440,6 @@ async def test_get_etrees_content(authed_client: AsyncClient):
     assert tree2.uid in keys
 
 
-@pytest.mark.asyncio
 async def test_get_markdown_fields_unauth(client: AsyncClient):
     """
     Test accessing markdown fields while being unauthenticated
@@ -476,7 +448,6 @@ async def test_get_markdown_fields_unauth(client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
 async def test_get_markdown_fields(authed_client: AsyncClient):
     """
     Test accessing markdown fields while being authenticated
@@ -485,7 +456,6 @@ async def test_get_markdown_fields(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.OK
 
 
-@pytest.mark.asyncio
 async def test_get_markdown_field_content(authed_client: AsyncClient):
     """
     Test recieved markdown field data
@@ -516,7 +486,6 @@ async def test_get_markdown_field_content(authed_client: AsyncClient):
     assert field2.uid in keys
 
 
-@pytest.mark.asyncio
 async def test_get_button_fields_unauth(client: AsyncClient):
     """
     Test accessing button fields while being unauthenticated
@@ -525,7 +494,6 @@ async def test_get_button_fields_unauth(client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
 async def test_get_button_fields(authed_client: AsyncClient):
     """
     Test accessing button fields while being authenticated
@@ -534,7 +502,6 @@ async def test_get_button_fields(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.OK
 
 
-@pytest.mark.asyncio
 async def test_get_button_field_content(authed_client: AsyncClient):
     """
     Test recieved button field data
@@ -565,7 +532,6 @@ async def test_get_button_field_content(authed_client: AsyncClient):
     assert field2.uid in keys
 
 
-@pytest.mark.asyncio
 async def test_get_value_fields_unauth(client: AsyncClient):
     """
     Test accessing value fields while being unauthenticated
@@ -574,7 +540,6 @@ async def test_get_value_fields_unauth(client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
 async def test_get_value_fields(authed_client: AsyncClient):
     """
     Test accessing value fields while being authenticated
@@ -583,7 +548,6 @@ async def test_get_value_fields(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.OK
 
 
-@pytest.mark.asyncio
 async def test_get_value_field_content(authed_client: AsyncClient):
     """
     Test recieved value field data
@@ -597,7 +561,7 @@ async def test_get_value_field_content(authed_client: AsyncClient):
     assert len(values_container.fields) == 0
 
     # Create value fields of all types
-    init_fields: list[UIValueField] = [
+    init_fields: list[UIValueField[Any]] = [
         UITextValueField(auto_register=True),
         UIPasswordValueField(auto_register=True),
         UIEmailValueField(auto_register=True),
@@ -628,7 +592,6 @@ async def test_get_value_field_content(authed_client: AsyncClient):
         field_types.add(field.field_type)
 
 
-@pytest.mark.asyncio
 async def test_get_main_pages_unauth(client: AsyncClient):
     """
     Test accessing value fields while being unauthenticated
@@ -637,7 +600,6 @@ async def test_get_main_pages_unauth(client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
 async def test_get_main_pages(authed_client: AsyncClient):
     """
     Test accessing value fields while being authenticated
@@ -646,7 +608,6 @@ async def test_get_main_pages(authed_client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.OK
 
 
-@pytest.mark.asyncio
 async def test_get_pages_content(authed_client: AsyncClient):
     """
     Test recieved etree mapping data
@@ -674,7 +635,6 @@ async def test_get_pages_content(authed_client: AsyncClient):
         assert page.name in ("foo", "bar")
 
 
-@pytest.mark.asyncio
 async def test_get_all_ui_data_unauth(client: AsyncClient):
     """
     Test accessing value fields while being unauthenticated
@@ -683,7 +643,6 @@ async def test_get_all_ui_data_unauth(client: AsyncClient):
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
 async def test_get_all_ui_data(authed_client: AsyncClient):
     """
     Test accessing value fields while being authenticated

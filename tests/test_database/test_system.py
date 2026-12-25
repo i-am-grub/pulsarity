@@ -1,18 +1,10 @@
-"""
-Test the system database
-"""
-
-import pytest
+"""Tests for the system database models."""
 
 from pulsarity._core.database.user import User
 
 
-@pytest.mark.asyncio
-async def test_user_create():
-    """
-    Test adding a user to the database
-    """
-
+async def test_user_create() -> None:
+    """Verify creating a user persists it in the system database."""
     username = "foo"
 
     assert await User.get_or_none(username=username) is None

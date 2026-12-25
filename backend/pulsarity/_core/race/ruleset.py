@@ -87,7 +87,7 @@ class SafeRaceFormat[T: RulesetCustomFields](NamedTuple):
     @property
     def overtime_enabled(self) -> bool:
         """Overtime is enabled in format."""
-        return self.race_time_sec > 0
+        return not self.unlimited_time and self.overtime_sec != 0
 
     @classmethod
     def from_format(cls, format_: RaceFormat) -> Self:

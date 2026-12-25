@@ -169,7 +169,7 @@ class RaceManager:
             slot: The slot to add the lap record to
             record: The lap record to add
         """
-        if self.status in RaceStatus.UNDERWAY:
+        if self.status.is_underway:
             self.add_lap_record(slot, record)
 
     def add_signal_record(self, record: FullSignalData) -> None:
@@ -189,7 +189,7 @@ class RaceManager:
         Args:
             record: The signal record to store
         """
-        if self.status in RaceStatus.UNDERWAY:
+        if self.status.is_underway:
             self.add_signal_record(record)
 
     def remove_lap_record(self, slot: int, key: int) -> None:

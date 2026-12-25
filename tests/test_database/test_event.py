@@ -2,12 +2,8 @@
 Test the event database
 """
 
-import datetime as dt
-
 import pytest
-from tortoise.exceptions import IntegrityError
 from pulsarity._core._protobuf import database_pb2
-
 from pulsarity._core.database import (
     Heat,
     Lap,
@@ -20,9 +16,9 @@ from pulsarity._core.database import (
     Slot,
 )
 from pulsarity._core.race.manager import _SignalHistory, _sort_history
+from tortoise.exceptions import IntegrityError
 
 
-@pytest.mark.asyncio
 async def test_basic_race_event(basic_event: RaceEvent):
     """
     Test creating and deleting a race event
@@ -38,7 +34,6 @@ async def test_basic_race_event(basic_event: RaceEvent):
     assert await RaceEvent.all().count() == 0
 
 
-@pytest.mark.asyncio
 async def test_basic_raceclass(basic_event: RaceEvent, limited_schedule: RaceFormat):
     """
     Test creating and deleting raceclasses under a parent event
@@ -74,7 +69,6 @@ async def test_basic_raceclass(basic_event: RaceEvent, limited_schedule: RaceFor
     assert await basic_event.max_raceclass_num is None
 
 
-@pytest.mark.asyncio
 async def test_unique_raceclass(basic_event: RaceEvent, limited_schedule: RaceFormat):
     """
     Test creating a raceclass with non-unique parameters
@@ -100,7 +94,6 @@ async def test_unique_raceclass(basic_event: RaceEvent, limited_schedule: RaceFo
         )
 
 
-@pytest.mark.asyncio
 async def test_basic_round(basic_raceclass: RaceClass):
     """
     Test creating and deleting rounds under a parent raceclass
@@ -126,7 +119,6 @@ async def test_basic_round(basic_raceclass: RaceClass):
     assert await basic_raceclass.max_round_num is None
 
 
-@pytest.mark.asyncio
 async def test_unique_round(basic_raceclass: RaceClass):
     """
     Test creating a round with non-unique parameters
@@ -142,7 +134,6 @@ async def test_unique_round(basic_raceclass: RaceClass):
         await Round.create(raceclass=basic_raceclass, round_num=next_num)
 
 
-@pytest.mark.asyncio
 async def test_basic_heat(basic_round: Round):
     """
     Test creating and deleting heats under a parent round
@@ -152,7 +143,7 @@ async def test_basic_heat(basic_round: Round):
 
     async with Heat.lock:
         next_num = await basic_round.get_next_heat_num()
-        Heat1 = await Heat.create(round=basic_round, heat_num=next_num)
+        heat1 = await Heat.create(round=basic_round, heat_num=next_num)
 
     max_num = await basic_round.max_heat_num
     assert max_num == 1
@@ -162,13 +153,12 @@ async def test_basic_heat(basic_round: Round):
         heat2 = await Heat.create(round=basic_round, heat_num=next_num)
 
     assert await basic_round.max_heat_num == 2
-    await Heat1.delete()
+    await heat1.delete()
     assert await basic_round.max_heat_num == 2
     await heat2.delete()
     assert await basic_round.max_heat_num is None
 
 
-@pytest.mark.asyncio
 async def test_unique_heat(basic_round: Round):
     """
     Test creating a heat with non-unique parameters
@@ -184,7 +174,6 @@ async def test_unique_heat(basic_round: Round):
         await Heat.create(round=basic_round, heat_num=next_num)
 
 
-@pytest.mark.asyncio
 async def test_basic_slot(basic_heat: Heat):
     """
     Test creating and deleting slots under a parent heat
@@ -206,7 +195,6 @@ async def test_basic_slot(basic_heat: Heat):
     assert await basic_heat.slots.all().count() == 0
 
 
-@pytest.mark.asyncio
 async def test_unique_slot(basic_heat: Heat):
     """
     Test creating a slot with non-unique parameters
@@ -223,7 +211,6 @@ async def test_unique_slot(basic_heat: Heat):
         await Slot.create(heat=basic_heat, index=1, pilot=pilot1)
 
 
-@pytest.mark.asyncio
 async def test_basic_lap(basic_slot: Slot):
     """
     Test creating and deleting laps under a parent slot
@@ -249,7 +236,6 @@ async def test_basic_lap(basic_slot: Slot):
     assert await basic_slot.laps.all().count() == 0
 
 
-@pytest.mark.asyncio
 async def test_unique_lap(basic_slot: Slot):
     """
     Test creating a lap with non-unique parameters
@@ -266,7 +252,6 @@ async def test_unique_lap(basic_slot: Slot):
         )
 
 
-@pytest.mark.asyncio
 async def test_cascade_delete(basic_slot: Slot):
     """
     Test raceclass deletion as a result of event deletion
@@ -302,7 +287,6 @@ async def test_cascade_delete(basic_slot: Slot):
     assert await Lap.get_by_id(lap.id) is None
 
 
-@pytest.mark.asyncio
 async def test_slot_history(basic_slot: Slot):
     """
     Test raceclass deletion as a result of event deletion

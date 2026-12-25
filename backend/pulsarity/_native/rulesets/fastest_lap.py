@@ -54,7 +54,7 @@ class FastestLapRuleset(SoloRuleset[SoloRulesetFields, _FastestLapManager]):
 
     __slots__ = ("_cache", "_count", "_format", "_lap_data")
 
-    __meta__ = RulesetMeta(uid="first_to_lap", fields=SoloRulesetFields)
+    __meta__ = RulesetMeta(uid="fastest_lap", fields=SoloRulesetFields)
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:
         self._lap_data: dict[int, _FastestLapManager] = defaultdict(

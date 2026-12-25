@@ -217,7 +217,7 @@ per-task/per-connection `ContextVar`s:
     -   Incoming laps and signals call
         `ctx.race_manager.status_aware_lap_record()` /
         `status_aware_signal_record()`, which only record data when
-        `RaceStatus` is in `RaceStatus.UNDERWAY` (`RACING | OVERTIME`),
+        `RaceStatus.is_underway` is `True` (`RACING` or `OVERTIME`),
         forwarding laps to `RaceRuleset.add_lap_record(slot, record)`.
 3.  **Persistence:** Once `RaceStatus` reaches `STOPPED`,
     `RaceManager.save_race_data()` acquires `_save_lock` and concurrently

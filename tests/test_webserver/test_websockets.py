@@ -1,24 +1,18 @@
-"""
-Test websocket access
-"""
+"""Tests for simplex and duplex WebSocket endpoints."""
 
 import asyncio
 import uuid
 
-
 import pytest
 from httpx2 import AsyncClient
 from httpx2.websockets import ASGIWebSocketTransport, WebSocketDisconnect
-
 from pulsarity._core._protobuf import http_pb2, websocket_pb2
 from pulsarity._core.webserver import application
+from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
 
-@pytest.mark.asyncio
-async def test_server_websocket_unauth():
-    """
-    Test accessing a websocket route without being logged in
-    """
+async def test_server_websocket_unauth() -> None:
+    """Verify unauthenticated clients are disconnected from duplex WebSocket."""
     transport = ASGIWebSocketTransport(app=application.generate_api_application())
     async with AsyncClient(transport=transport) as client:
         with pytest.raises(
@@ -26,43 +20,39 @@ async def test_server_websocket_unauth():
             check=lambda x: x.code == 1000 and x.reason == "",
         ):
             async with client.websocket("https://localhost/ws/duplex"):
-                ...
+                pass
 
 
-@pytest.mark.asyncio
-async def test_server_websocket_auth(user_creds: tuple[str, str]):
-    """
-    Test accessing a websocket route while being logged in
-    """
-    evt = websocket_pb2.WebsocketEvent()
-    evt.uuid = uuid.uuid4().bytes
-    evt.event_id = websocket_pb2.EVENT_HEARTBEAT
+async def test_server_websocket_auth(user_creds: tuple[str, str]) -> None:
+    """Verify authenticated clients can connect to simplex and duplex WebSockets."""
+    evt = websocket_pb2.WebsocketEvent(
+        uuid=uuid.uuid4().bytes,
+        event_id=websocket_pb2.EVENT_HEARTBEAT,
+    )
 
     transport = ASGIWebSocketTransport(app=application.generate_api_application())
     async with AsyncClient(transport=transport) as client:
-        message = http_pb2.LoginRequest()
-        message.username = user_creds[0]
-        message.password = user_creds[1]
+        message = http_pb2.LoginRequest(
+            username=user_creds[0],
+            password=user_creds[1],
+        )
 
-        header = {"Content-Type": "application/x-protobuf"}
         response = await client.post(
             "https://localhost/login",
             content=message.SerializeToString(),
-            headers=header,
+            headers={"Content-Type": "application/x-protobuf"},
         )
-
-        assert response.status_code == 200
+        assert response.status_code == HTTPStatusCodes.OK
 
         async with client.websocket("https://localhost/ws/simplex") as ws:
-            # Send data to the server - the data shouldn't be processed
+            # Simplex ignores inbound frames from the client
             await ws.send_bytes(evt.SerializeToString())
 
         async with client.websocket("https://localhost/ws/duplex") as ws:
             await ws.send_bytes(evt.SerializeToString())
 
             async with asyncio.timeout(5.0):
-                # Simulate reading data as the client
                 data = await ws.receive_bytes()
-                recieved = websocket_pb2.WebsocketEvent.FromString(data)
+                received = websocket_pb2.WebsocketEvent.FromString(data)
 
-            assert recieved.uuid == evt.uuid
+            assert received.uuid == evt.uuid

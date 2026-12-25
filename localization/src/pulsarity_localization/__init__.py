@@ -4,7 +4,7 @@ import importlib.metadata
 import json
 from importlib.resources import files
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, TypedDict, cast
 from venv import logger
 
 import anyio
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 __version__ = importlib.metadata.version(__name__)
 version = semver.Version.parse(__version__)
 
-_LOCALS_PATH = Path(files("pulsarity_localization")) / "locals"  # pyright: ignore[reportArgumentType]
+_LOCALS_PATH = Path(files("pulsarity_localization")) / "locals"  # ty: ignore[invalid-argument-type]
 _LANGUAGES: list[str] = [file.stem for file in _LOCALS_PATH.iterdir()]
 _LANGUAGES.sort()
 
@@ -41,7 +41,7 @@ def load_language_pack_sync(key: str) -> LocalizationData | None:
         path = _LOCALS_PATH / f"{key}.json"
         with path.open(encoding="utf-8") as f:
             try:
-                return json.load(f)
+                return cast("LocalizationData", json.load(f))
             except json.JSONDecodeError:
                 msg = "Failed to parse localization data"
                 logger.exception(msg)
@@ -63,7 +63,7 @@ async def load_language_pack_async(key: str) -> LocalizationData | None:
         async with await anyio.open_file(path, encoding="utf-8") as f:
             data = await f.read()
             try:
-                return json.loads(data)
+                return cast("LocalizationData", json.loads(data))
             except json.JSONDecodeError:
                 msg = "Failed to parse localization data"
                 logger.exception(msg)
