@@ -1,5 +1,3 @@
-<!-- @format -->
-
 <!--  Component for rendering a button field -->
 
 <script setup lang="ts">

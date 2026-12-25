@@ -1,8 +1,6 @@
-/** @format */
-
 import { defineStore } from "pinia";
 import { reactive, ref } from "vue";
-import { getServerData } from "@/utils/http_api";
+import { getServerData } from "@/api/http";
 
 /**
  * Store containing general server information

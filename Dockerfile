@@ -1,4 +1,14 @@
-# ---- Stage 1: Install dependencies ----
+# ---- Stage 1: Build frontend ----
+FROM oven/bun:1-slim AS frontend-builder
+
+WORKDIR /pulsarity
+
+COPY package.json bun.lock vite.config.ts tsconfig.json tsconfig.app.json ./
+COPY frontend ./frontend
+
+RUN bun install --frozen-lockfile && bun run build
+
+# ---- Stage 2: Install Python dependencies ----
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS installer
 
 WORKDIR /pulsarity
@@ -9,7 +19,7 @@ COPY pyproject.toml uv.lock ./
 # uv is included to mainly assist with downloading plugins
 RUN uv sync --frozen --no-dev --no-install-project --extra uv
 
-# ---- Stage 2: Runtime ----
+# ---- Stage 3: Runtime ----
 FROM python:3.14-slim AS runtime
 
 WORKDIR /pulsarity
@@ -23,6 +33,7 @@ ENV DOCKER=1
 ENV PATH="/pulsarity/.venv/bin:$PATH"
 
 COPY . .
+COPY --from=frontend-builder /pulsarity/backend/pulsarity/frontend /pulsarity/backend/pulsarity/frontend
 
 # Install the application source code with uv
 RUN uv pip install --no-deps .[uv]
@@ -34,5 +45,5 @@ USER pulsarity
 
 EXPOSE 5000
 
-# Run with uv
-CMD ["uv", "run", "pulsarity"]   
+# Run the installed application directly from the venv
+CMD ["pulsarity"]

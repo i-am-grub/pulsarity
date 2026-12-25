@@ -1,11 +1,9 @@
-<!-- @format -->
-
 <!-- Component for rendering an element tree -->
 
 <script setup lang="ts">
 	import { computed, type Component, type ComputedRef } from "vue";
-	import { useUIElementStore } from "@/stores/ui_elements.ts";
-	import { pulsarity } from "@/utils/pulsarity_pb";
+	import { useUIElementStore } from "@/stores/ui_elements";
+	import { pulsarity } from "@/protobuf/pulsarity_pb";
 	import MarkdownField from "./MarkdownField.vue";
 	import ButtonField from "./ButtonField.vue";
 	import ValueField from "./ValueField.vue";

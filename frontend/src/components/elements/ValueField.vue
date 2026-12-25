@@ -1,12 +1,10 @@
-<!-- @format -->
-
 <!-- Component for rendering different types of value field components -->
 
 <script setup lang="ts">
 	import { type Component, type ComputedRef } from "vue";
 	import { useUIElementStore } from "@/stores/ui_elements";
 	import { computed } from "vue";
-	import { pulsarity } from "@/utils/pulsarity_pb";
+	import { pulsarity } from "@/protobuf/pulsarity_pb";
 	import TextField from "./value_fields/TextField.vue";
 	import NumberField from "./value_fields/NumberField.vue";
 	import HiddenField from "./value_fields/HiddenField.vue";

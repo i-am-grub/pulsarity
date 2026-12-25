@@ -44,15 +44,20 @@ uv run ty check
 uv run pytest
 ```
 
-## Compiling Python Protocol Buffers
+## Compiling JavaScript/TypeScript Protocol Buffers
 
-> [!NOTE]
-> This is a temporary section that will be completed once the frontend migration is completed.
+With frontend dependencies installed (`bun install`), regenerate the static
+JavaScript module and TypeScript declaration file
+(`frontend/src/protobuf/pulsarity_pb.js` and `frontend/src/protobuf/pulsarity_pb.d.ts`)
+from the repository root:
 
-```console
-$ bun run pbjs -t static-module -w esm -o src/utils/pulsarity_pb.js --dts protobuf/*.proto
+```bash
+bun run proto:gen
 ```
 
-```console
-$ bun run pbts -o src/utils/pulsarity_pb.d.ts src/utils/pulsarity_pb.js
+After regenerating, verify the changes from the repository root:
+
+```bash
+bun run type-check
+bun run build
 ```

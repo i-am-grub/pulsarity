@@ -68,6 +68,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["backend/pulsarity"]
 exclude = [".gitignore"]
+artifacts = ["backend/pulsarity/frontend/**"]
 
 [tool.hatch.version]
 source = "versioningit"

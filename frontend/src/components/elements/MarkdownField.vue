@@ -1,5 +1,3 @@
-<!-- @format -->
-
 <!-- Component for rendering markdown field components -->
 
 <script setup lang="ts">

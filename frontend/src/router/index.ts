@@ -1,23 +1,11 @@
-/** @format
+/**
  * Routes specific views to paths
  */
 
 import { createWebHistory, createRouter } from "vue-router";
 
-import HomeView from "@/views/Home.vue";
-import HomeOverview from "@/views/HomeOverview.vue";
-import HomeCurrentRace from "@/views/HomeCurrentRace.vue";
-import HomeResults from "@/views/HomeResults.vue";
-import PasswordResetView from "@/views/PasswordResetView.vue";
-import AdminView from "@/views/Admin.vue";
-import AdminOverview from "@/views/AdminOverview.vue";
-import AdminMarshal from "@/views/AdminMarshal.vue";
-import AdminPluginManager from "@/views/AdminPluginManager.vue";
-import AdminPluginAdd from "@/views/AdminPluginAdd.vue";
-import AdminResultsEditor from "@/views/AdminResultsEditor.vue";
-import AdminRunRace from "@/views/AdminRunRace.vue";
-import { getPages } from "@/utils/http_api";
-import BlankView from "@/views/BlankView.vue";
+import { getPages } from "@/api/http";
+import HomeView from "@/views/home/HomeView.vue";
 
 const routes = [
 	{
@@ -26,31 +14,31 @@ const routes = [
 		children: [
 			{
 				path: "",
-				component: HomeOverview,
+				component: () => import("@/views/home/HomeOverviewView.vue"),
 			},
 			{
 				path: "current",
-				component: HomeCurrentRace,
+				component: () => import("@/views/home/HomeCurrentRaceView.vue"),
 			},
 			{
 				path: "results",
-				component: HomeResults,
+				component: () => import("@/views/home/HomeResultsView.vue"),
 			},
 		],
 	},
 	{
 		path: "/reset-password",
-		component: PasswordResetView,
+		component: () => import("@/views/PasswordResetView.vue"),
 	},
 	{
 		path: "/admin",
 		name: "admin",
-		component: AdminView,
+		component: () => import("@/views/admin/AdminView.vue"),
 		children: [
 			{
 				path: "admin_overview",
 				name: "admin_overview",
-				component: AdminOverview,
+				component: () => import("@/views/admin/AdminOverviewView.vue"),
 				meta: { title: "Admin Overview" },
 			},
 			// {
@@ -63,13 +51,13 @@ const routes = [
 				path: "plugins",
 				name: "plugins",
 				meta: { title: "Plugins" },
-				component: AdminPluginManager,
+				component: () => import("@/views/admin/AdminPluginManagerView.vue"),
 				children: [
 					{
 						path: "add",
 						name: "add_plugin",
 						meta: { title: "Add Plugin" },
-						component: AdminPluginAdd,
+						component: () => import("@/views/admin/AdminPluginAddView.vue"),
 					},
 				],
 			},
@@ -77,19 +65,19 @@ const routes = [
 				path: "marshal",
 				name: "marshal",
 				meta: { title: "Marshal" },
-				component: AdminMarshal,
+				component: () => import("@/views/admin/AdminMarshalView.vue"),
 			},
 			{
 				path: "results",
 				name: "results",
 				meta: { title: "Results" },
-				component: AdminResultsEditor,
+				component: () => import("@/views/admin/AdminResultsEditorView.vue"),
 			},
 			{
 				path: "race",
 				name: "race",
 				meta: { title: "Race" },
-				component: AdminRunRace,
+				component: () => import("@/views/admin/AdminRunRaceView.vue"),
 			},
 			// {
 			// 	path: "settings",
@@ -132,7 +120,7 @@ async function loadDynamicRoutes() {
 					path: `${val.name}`,
 					name: val.name,
 					meta: { title: val.name },
-					component: BlankView,
+					component: () => import("@/views/BlankView.vue"),
 				});
 			}
 		});

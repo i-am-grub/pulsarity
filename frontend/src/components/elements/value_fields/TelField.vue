@@ -1,10 +1,8 @@
-<!-- @format -->
-
 <script setup lang="ts">
 	import { type ComputedRef } from "vue";
 	import { useUIElementStore } from "@/stores/ui_elements";
 	import { computed } from "vue";
-	import { pulsarity } from "@/utils/pulsarity_pb";
+	import { pulsarity } from "@/protobuf/pulsarity_pb";
 
 	const uiStore = useUIElementStore();
 

@@ -1,15 +1,8 @@
-/** @format */
-
 import { defineStore } from "pinia";
 import { reactive, ref } from "vue";
-import {
-	loginUser,
-	authCheck,
-	logoutUser,
-	resetPassword,
-} from "@/utils/http_api";
-import { setWebsocketMode } from "@/ws/ws_router";
-import { WebSocketMode, type WebSocketModeType } from "@/ws/ws_types";
+import { loginUser, authCheck, logoutUser, resetPassword } from "@/api/http";
+import { setWebsocketMode } from "@/api/ws/router";
+import { WebSocketMode, type WebSocketModeType } from "@/api/ws/types";
 
 /**
  * The authentication store

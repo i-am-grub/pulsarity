@@ -18,8 +18,9 @@
     as `pulsarity.api`). `backend/pulsarity/_core/` is internal.
 -   `backend/pulsarity/_core/_protobuf/` contains generated Python protobuf code
     and `.pyi` stubs.
--   `frontend/` is **planned (not yet migrated)**; do not assume `frontend/` or
-    `frontend/package.json` exists in the current workspace.
+-   `frontend/` contains the Vue frontend source (`package.json`, `bun.lock`,
+    `vite.config.ts`, `tsconfig*.json`, and `.prettierignore` live at the
+    repository root; `bun run build` outputs to `backend/pulsarity/frontend/`).
 -   `localization/` is a standalone `uv` workspace member
     (`pulsarity-localization`) with intentionally unpinned dependencies in
     `localization/pyproject.toml` and an `MIT` license (root project is
@@ -27,19 +28,27 @@
 
 ## Critical Agent Rules
 
--   **Data-Driven Design:** Implement backend data structures using Python
-    standard library collections (`dataclass`, `TypedDict`, `NamedTuple`,
-    `dict`, `list`, etc.). Never add Pydantic or third-party data validation
-    libraries.
+-   **Python Data Modeling:** Model backend data structures using Python
+    standard library primitives (`dataclass`, `NamedTuple`, `TypedDict`,
+    `Enum`/`Flag`, `dict`, `tuple`) following
+    `.agents/skills/python-data-modeling/SKILL.md`. Never add Pydantic or
+    third-party data validation libraries.
 -   **Plugin API stability (`backend/pulsarity/api/`):** Do not introduce
     breaking changes to `backend/pulsarity/api/` unless explicitly requested.
     Any change to this interface requires updating plugin documentation in
     `docs/` and tests in `tests/`.
 -   **Coupled updates:** Whenever you modify behavior, update the corresponding
     tests in `tests/` and documentation in `docs/` in the same task.
--   **Frontend state & memory (once `frontend/` is migrated):** Load data from
-    the backend on demand and unload it when no longer needed; keep data in
-    memory only if it is small and frequently accessed.
+-   **Frontend state & memory:** Load data from the backend on demand and
+    unload it when no longer needed; keep data in memory only if it is small and
+    frequently accessed.
+-   **Frontend best practices & browser support:** Follow
+    `.agents/skills/typescript-data-modeling/SKILL.md`,
+    `.agents/skills/vue-architecture/SKILL.md`, and
+    `.agents/skills/modern-web-ui/SKILL.md` when authoring or reviewing frontend
+    code. Default to **Baseline Widely Available** web platform features; gate
+    Newly Available features behind `@supports` or feature detection with
+    graceful degradation.
 
 ## Protocol Buffers Workflow
 
@@ -57,15 +66,24 @@
 
 ## Verification Commands
 
-Run all applicable static checks (`ruff` and `ty`) from the repository root
-before completing a task (do not leave lint, formatting, or type errors
-unresolved):
+Run all applicable static checks from the repository root before completing a
+task (do not leave lint, formatting, or type errors unresolved).
+
+### Backend
 
 ```bash
 uv run ruff format --check --diff
 uv run ruff check
 uv run ruff check --select I
 uv run ty check
+```
+
+### Frontend
+
+```bash
+bun run format:check
+bun run type-check
+bun run build
 ```
 
 For tests, run targeted `uv run pytest <path>` subsets during development for
@@ -94,7 +112,7 @@ Notes:
 -   Never commit or propose changes directly on `main`; work on a dedicated,
     single-purpose branch off `main`.
 -   Do not add or update dependencies in `pyproject.toml`,
-    `localization/pyproject.toml`, or (once migrated) `frontend/package.json`
-    without explicit user confirmation.
+    `localization/pyproject.toml`, or `package.json` without explicit user
+    confirmation.
 -   When drafting PR descriptions or summaries for the user, include the
     AI-assistance disclosure required by `CONTRIBUTING.md`.

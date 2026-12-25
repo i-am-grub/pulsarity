@@ -1,12 +1,10 @@
-/** @format */
-
 @font-face {
 	font-family: "Barlow";
 	font-style: normal;
 	font-weight: 400;
 	src:
 		local(""),
-		url("./fonts/BarlowRH-Light.woff2") format("woff2");
+		url("./assets/fonts/BarlowRH-Light.woff2") format("woff2");
 }
 
 @font-face {
@@ -15,7 +13,7 @@
 	font-weight: 400;
 	src:
 		local(""),
-		url("./fonts/Barlow-LightItalic.woff2") format("woff2");
+		url("./assets/fonts/Barlow-LightItalic.woff2") format("woff2");
 }
 
 @font-face {
@@ -24,7 +22,7 @@
 	font-weight: 700;
 	src:
 		local(""),
-		url("./fonts/BarlowRH-Bold.woff2") format("woff2");
+		url("./assets/fonts/BarlowRH-Bold.woff2") format("woff2");
 }
 
 @font-face {
@@ -33,7 +31,7 @@
 	font-weight: 700;
 	src:
 		local(""),
-		url("./fonts/Barlow-BoldItalic.woff2") format("woff2");
+		url("./assets/fonts/Barlow-BoldItalic.woff2") format("woff2");
 }
 
 :root {

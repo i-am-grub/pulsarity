@@ -1,9 +1,7 @@
-/** @format */
-
-import { pulsarity } from "@/utils/pulsarity_pb";
+import { pulsarity } from "@/protobuf/pulsarity_pb";
 import { defineStore } from "pinia";
 import { reactive } from "vue";
-import { getAllUIElements } from "@/utils/http_api";
+import { getAllUIElements } from "@/api/http";
 
 export const useUIElementStore = defineStore("uiElements", () => {
 	// The mappings of the route identifier to the element tree(s) to render on the route
