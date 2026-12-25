@@ -7,57 +7,60 @@
 
 	import rhLogo from "@/assets/icons/RotorHazard_Logo.svg";
 	import ElementTreeContainer from "@/components/elements/ElementTreeContainer.vue";
-	import { router } from "@/router";
-	import { reactive } from "vue";
+	import { computed } from "vue";
+	import { registeredRoutes } from "@/router";
 
-	interface RouteData {
-		path: string;
-		title: string | undefined | null;
-		name: string;
+	interface AdminNavItem {
+		readonly path: string;
+		readonly title: string | undefined;
+		readonly name: string;
 	}
 
-	const parentRoutes = reactive<RouteData[]>([]);
-	const childRoutes = reactive(new Map<string, RouteData[]>());
+	// Derive parent and child route data for admin navigation reactively
+	const adminNav = computed(() => {
+		const parentRoutes: AdminNavItem[] = [];
+		const childRoutes = new Map<string, AdminNavItem[]>();
 
-	// Populate parent and child route data for admin navigation
-	router.getRoutes().forEach((r) => {
-		const split = r.path.split("/");
-		const len = split.length;
-		if (len < 3) return;
-
-		// Skip wildcards
-		const last = split[len - 1];
-		if (last === undefined || last.endsWith("*")) return;
-
-		// Skip non-admin routes
-		if (split[1] !== "admin") return;
-
-		// Register admin parent routes
-		if (split.length === 3) {
-			parentRoutes.push({
-				path: r.path,
-				title: r.meta.title as string | undefined,
-				name: r.name as string,
-			});
-		}
-
-		// Register admin child routes
-		if (split.length === 4) {
-			const key = split[2];
-			if (key === undefined) return;
-
-			// Create a mapping for the parent if it doesn't exist
-			if (!childRoutes.has(key)) {
-				childRoutes.set(key, []);
+		for (const route of registeredRoutes.value) {
+			const split = route.path.split("/");
+			if (split.length < 3 || split[1] !== "admin") {
+				continue;
 			}
 
-			// Map the child under the parent
-			childRoutes.get(key)?.push({
-				path: r.path,
-				title: r.meta.title as string | undefined,
-				name: r.name as string,
-			});
+			// Skip wildcards
+			const last = split[split.length - 1];
+			if (last === undefined || last.endsWith("*")) {
+				continue;
+			}
+
+			if (typeof route.name !== "string") {
+				continue;
+			}
+
+			const item: AdminNavItem = {
+				path: route.path,
+				title: route.meta.title,
+				name: route.name,
+			};
+
+			// Register admin parent routes
+			if (split.length === 3) {
+				parentRoutes.push(item);
+			} else if (split.length === 4) {
+				const key = split[2];
+				if (key === undefined) {
+					continue;
+				}
+				const siblings = childRoutes.get(key);
+				if (siblings) {
+					siblings.push(item);
+				} else {
+					childRoutes.set(key, [item]);
+				}
+			}
 		}
+
+		return { parentRoutes, childRoutes };
 	});
 </script>
 
@@ -73,11 +76,11 @@
 				><img :src="rhLogo" alt="RotorHazard Admin"
 			/></RouterLink>
 			<ul>
-				<li v-for="item in parentRoutes" :key="item.name">
+				<li v-for="item in adminNav.parentRoutes" :key="item.name">
 					<RouterLink :to="item.path">{{ item.title || item.name }}</RouterLink>
-					<ul v-if="childRoutes.has(item.name)">
+					<ul v-if="adminNav.childRoutes.has(item.name)">
 						<li
-							v-for="sub_item in childRoutes.get(item.name)"
+							v-for="sub_item in adminNav.childRoutes.get(item.name)"
 							:key="sub_item.name"
 						>
 							<RouterLink :to="sub_item.path">{{

@@ -22,5 +22,6 @@
 		"frontend/src/**/*.ts",
 		"frontend/src/**/*.tsx",
 		"frontend/src/**/*.vue"
-	]
+	],
+	"exclude": ["frontend/src/**/*.test.ts"]
 }

@@ -1,5 +1,9 @@
 import { pulsarity } from "@/protobuf/pulsarity_pb";
-import { fetchProtobuf, type HttpRequestOptions } from "./client";
+import {
+	fetchOptionalProtobuf,
+	fetchProtobuf,
+	type HttpRequestOptions,
+} from "./client";
 
 /**
  * General server and localization metadata.
@@ -44,17 +48,21 @@ export async function getServerData(
  * Fetches a localization pack by locale key.
  *
  * @param key - Language pack key (for example, `"en-us"`).
+ * @returns The localization pack, or `null` when the server responds with `204 No Content`.
  * @throws {HttpApiError} When the request fails or returns a non-OK status.
  */
 export async function getLocalizationPack(
 	key: string,
 	options?: HttpRequestOptions,
-): Promise<LocalizationPack> {
-	const wire = await fetchProtobuf(
+): Promise<LocalizationPack | null> {
+	const wire = await fetchOptionalProtobuf(
 		`/api/localization-pack/${encodeURIComponent(key)}`,
 		(bytes) => pulsarity.http.LocalizationData.decode(bytes),
 		options,
 	);
+	if (wire === null) {
+		return null;
+	}
 	return {
 		messages: { ...wire.messages },
 		pluralization: { ...wire.pluralization },

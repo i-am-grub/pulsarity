@@ -9,6 +9,8 @@
 	import ValueField from "./ValueField.vue";
 	import ErrorField from "./ErrorField.vue";
 
+	defineOptions({ name: "ElementTree" });
+
 	const maxTreeDepth = 2;
 	const uiStore = useUIElementStore();
 
@@ -17,13 +19,14 @@
 		depth: number;
 	}>();
 
-	const componentTypes: Record<pulsarity.ui.UIElementType, Component> = {
-		[pulsarity.ui.UIElementType.ELEMENT_TYPE_UNKNOWN]: ErrorField,
-		[pulsarity.ui.UIElementType.ELEMENT_TYPE_VALUE]: ValueField,
-		[pulsarity.ui.UIElementType.ELEMENT_TYPE_MARKDOWN]: MarkdownField,
-		[pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON]: ButtonField,
-		[pulsarity.ui.UIElementType.ELEMENT_TYPE_ETREE]: self,
-	};
+	const componentTypes: Record<pulsarity.ui.UIElementType, Component | string> =
+		{
+			[pulsarity.ui.UIElementType.ELEMENT_TYPE_UNKNOWN]: ErrorField,
+			[pulsarity.ui.UIElementType.ELEMENT_TYPE_VALUE]: ValueField,
+			[pulsarity.ui.UIElementType.ELEMENT_TYPE_MARKDOWN]: MarkdownField,
+			[pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON]: ButtonField,
+			[pulsarity.ui.UIElementType.ELEMENT_TYPE_ETREE]: "ElementTree",
+		};
 
 	const ltMaxDepth: ComputedRef<boolean> = computed(() => {
 		return props.depth < maxTreeDepth;

@@ -14,6 +14,7 @@ export default withVueTs(
 			"frontend/src/protobuf/pulsarity_pb.*",
 			"node_modules/**",
 			"vite.config.ts",
+			"vitest.config.ts",
 			".venv/**",
 		],
 	},

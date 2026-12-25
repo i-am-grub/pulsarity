@@ -146,7 +146,15 @@ Run these from the repository root:
     bun run format:check
     ```
 
-No frontend test command is configured yet.
+-   **Run unit and component tests:**
+
+    ```bash
+    bun run test
+    bun run test:watch
+    ```
+
+    Tests run with Vitest in `happy-dom` and are colocated next to source files
+    as `frontend/src/**/*.test.ts`.
 
 ## Development Guidelines
 
@@ -201,16 +209,20 @@ contract between the frontend and backend.
     -   Project versions are managed dynamically via `versioningit` git tags
         (`pulsarity-v*`); do not hardcode version numbers in `pyproject.toml`.
 -   **Static checks:** `ruff` enforces a strict ruleset (including Google-style
-    docstrings, `SLOT`, `PTH`, `TC`, `EM`, `TRY`, and `T20`), and `ty` treats
-    all rules as errors (`[tool.ty.rules] all = "error"`). Both exclude
-    `backend/pulsarity/_core/_protobuf/`, and `ty` currently checks `backend/`
-    only.
+    docstrings on production code, `SLOT`, `PTH`, `TC`, `EM`, `TRY`, `T20`, and
+    `PT` on `tests/`), and `ty` treats all rules as errors
+    (`[tool.ty.rules] all = "error"`). Both exclude
+    `backend/pulsarity/_core/_protobuf/`, and both check `backend/`,
+    `localization/`, and `tests/`.
 -   **Quality gates:**
     -   Before committing: run formatting (`uv run ruff format .`).
     -   During development: you may run targeted `pytest` subsets
         (`uv run pytest tests/...`) for faster feedback, as tests for the race
         state machine and authentication requests (which include artificial
         security delays) can take longer to run.
+    -   **Test coverage:** Pure functions and deterministic logic must maintain
+        100% statement and branch coverage, while impure functions should be
+        tested within reason. Check coverage locally with `uv run pytest --cov`.
     -   Before opening a PR: ensure formatting check, linting
         (`uv run ruff check`), type checking (`uv run ty check`), and the full
         unit test suite (`uv run pytest`) pass.
@@ -232,6 +244,9 @@ contract between the frontend and backend.
 -   **Linting:** ESLint is configured in `eslint.config.mjs` with strict Vue and
     type-checked TypeScript rules. Run `bun run lint` before opening a PR (or
     `bun run lint:fix` to auto-fix).
+-   **Testing:** Unit and component tests are configured in `vitest.config.ts`
+    using Vitest, `happy-dom`, and `@vue/test-utils`. Colocate tests next to
+    source files (`*.test.ts`) and run `bun run test` before opening a PR.
 
 ### Localization
 
@@ -243,6 +258,11 @@ cadence than the main application.
 -   Its dependencies in `localization/pyproject.toml` are intentionally left
     unpinned for compatibility across multiple versions of Pulsarity—do not pin
     them to exact versions.
+-   **Default/fallback locale (`en-us`):**
+    `localization/src/pulsarity_localization/locals/en-us.json` is the default
+    and fallback locale pack. Whenever a new `messages` or `pluralization` key
+    is introduced—whether in the frontend or in another locale file under
+    `locals/`—an `en-us` entry must also be added to `en-us.json`.
 -   Note licensing: the root project is licensed under **Apache-2.0**, while
     `localization/` is licensed under **MIT**.
 
