@@ -7,14 +7,14 @@
 
 	const uiStore = useUIElementStore();
 
-	const props = defineProps({
-		id: { type: Number, required: true },
-		depth: { type: Number, required: true },
-	});
+	const props = defineProps<{
+		id: number;
+		depth: number;
+	}>();
 
 	const buttonName: ComputedRef<string> = computed(() => {
 		const field = uiStore.buttonFields.get(props.id);
-		return field?.text || "";
+		return field?.text ?? "";
 	});
 </script>
 

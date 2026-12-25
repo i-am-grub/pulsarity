@@ -113,18 +113,21 @@ const router = createRouter({
 async function loadDynamicRoutes() {
 	const pages = await getPages();
 
-	if (pages.pages != null) {
-		pages.pages.forEach((val) => {
-			if (val.name != null && val.parentName != null) {
-				router.addRoute(val.parentName, {
-					path: `${val.name}`,
-					name: val.name,
-					meta: { title: val.name },
-					component: () => import("@/views/BlankView.vue"),
-				});
-			}
-		});
-	}
+	pages.pages.forEach((val) => {
+		if (
+			val.name !== null &&
+			val.name !== undefined &&
+			val.parentName !== null &&
+			val.parentName !== undefined
+		) {
+			router.addRoute(val.parentName, {
+				path: val.name,
+				name: val.name,
+				meta: { title: val.name },
+				component: () => import("@/views/BlankView.vue"),
+			});
+		}
+	});
 }
 
 export { router, loadDynamicRoutes };

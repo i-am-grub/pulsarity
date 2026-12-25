@@ -5,11 +5,11 @@ import { getAllUIElements } from "@/api/http";
 
 export const useUIElementStore = defineStore("uiElements", () => {
 	// The mappings of the route identifier to the element tree(s) to render on the route
-	const elementTreeMapping = reactive(new Map<string, Array<number>>());
+	const elementTreeMapping = reactive(new Map<string, number[]>());
 
 	// The mappings element tree to the additional element(s) to render under the tree
 	const elementTreeValues = reactive(
-		new Map<number, Array<pulsarity.ui.UIElementTreeEntry>>(),
+		new Map<number, pulsarity.ui.UIElementTreeEntry[]>(),
 	);
 
 	// The mapping of markdown element ids to their respective data
@@ -34,50 +34,52 @@ export const useUIElementStore = defineStore("uiElements", () => {
 		const uiElements = await getAllUIElements();
 
 		// Dump etree mappings to store
-		if (uiElements.mappings != null && uiElements.mappings.mapping != null) {
+		if (uiElements.mappings?.mapping) {
 			for (const [key, value] of Object.entries(uiElements.mappings.mapping)) {
 				elementTreeMapping.set(key, value.elementIds ?? []);
 			}
 		}
 
 		// Dump etree data to store
-		if (uiElements.etrees != null && uiElements.etrees.etrees != null) {
-			uiElements.etrees.etrees.forEach((val) =>
-				elementTreeValues.set(
-					val.elementId as number,
-					val.elements as Array<pulsarity.ui.UIElementTreeEntry>,
-				),
-			);
+		if (uiElements.etrees?.etrees) {
+			uiElements.etrees.etrees.forEach((val) => {
+				if (val.elementId !== null && val.elementId !== undefined) {
+					elementTreeValues.set(
+						val.elementId,
+						(val.elements ?? []).filter(
+							(entry): entry is pulsarity.ui.UIElementTreeEntry =>
+								entry instanceof pulsarity.ui.UIElementTreeEntry,
+						),
+					);
+				}
+			});
 		}
 
 		// Dump markdown field data to store
-		if (uiElements.markdown != null && uiElements.markdown.fields != null) {
-			uiElements.markdown.fields.forEach((val) =>
-				markdownFields.set(
-					val.elementId as number,
-					val as pulsarity.ui.UIMarkdownField,
-				),
-			);
+		if (uiElements.markdown?.fields) {
+			uiElements.markdown.fields.forEach((val) => {
+				if (val instanceof pulsarity.ui.UIMarkdownField) {
+					markdownFields.set(val.elementId, val);
+				}
+			});
 		}
 
 		// Dump button field data to store
-		if (uiElements.buttons != null && uiElements.buttons.fields != null) {
-			uiElements.buttons.fields.forEach((val) =>
-				buttonFields.set(
-					val.elementId as number,
-					val as pulsarity.ui.UIButtonField,
-				),
-			);
+		if (uiElements.buttons?.fields) {
+			uiElements.buttons.fields.forEach((val) => {
+				if (val instanceof pulsarity.ui.UIButtonField) {
+					buttonFields.set(val.elementId, val);
+				}
+			});
 		}
 
 		// Dump value field data to store
-		if (uiElements.values != null && uiElements.values.fields != null) {
-			uiElements.values.fields.forEach((val) =>
-				valueFields.set(
-					val.elementId as number,
-					val as pulsarity.ui.UIValueField,
-				),
-			);
+		if (uiElements.values?.fields) {
+			uiElements.values.fields.forEach((val) => {
+				if (val instanceof pulsarity.ui.UIValueField) {
+					valueFields.set(val.elementId, val);
+				}
+			});
 		}
 	}
 

@@ -21,10 +21,10 @@
 
 	const uiStore = useUIElementStore();
 
-	const props = defineProps({
-		id: { type: Number, required: true },
-		depth: { type: Number, required: true },
-	});
+	const props = defineProps<{
+		id: number;
+		depth: number;
+	}>();
 
 	const fieldTypes: Record<pulsarity.ui.FieldType, Component> = {
 		[pulsarity.ui.FieldType.FIELD_TYPE_UNKNOWN]: HiddenField,
@@ -53,11 +53,11 @@
 
 <template>
 	<component
+		:is="fieldTypes[valueType]"
 		v-if="
 			valueType !== pulsarity.ui.FieldType.FIELD_TYPE_UNKNOWN &&
 			(fieldData?.visible ?? false)
 		"
-		:is="fieldTypes[valueType]"
 		:id="props.id"
 	/>
 </template>

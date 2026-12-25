@@ -2,13 +2,13 @@
 	import { type ComputedRef } from "vue";
 	import { useUIElementStore } from "@/stores/ui_elements";
 	import { computed } from "vue";
-	import { pulsarity } from "@/protobuf/pulsarity_pb";
+	import type { pulsarity } from "@/protobuf/pulsarity_pb";
 
 	const uiStore = useUIElementStore();
 
-	const props = defineProps({
-		id: { type: Number, required: true },
-	});
+	const props = defineProps<{
+		id: number;
+	}>();
 
 	const date_id = "date_" + props.id.toString();
 
@@ -24,5 +24,5 @@
 
 <template>
 	<label :for="date_id">{{ fieldData?.description || "" }}</label>
-	<input type="date" :id="date_id" :value="date" />
+	<input :id="date_id" type="date" :value="date" />
 </template>

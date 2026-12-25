@@ -133,6 +133,12 @@ Run these from the repository root:
     bun run type-check
     ```
 
+-   **Run the linter:**
+
+    ```bash
+    bun run lint
+    ```
+
 -   **Format code / check formatting:**
 
     ```bash
@@ -140,7 +146,7 @@ Run these from the repository root:
     bun run format:check
     ```
 
-No frontend linter or test command is configured yet.
+No frontend test command is configured yet.
 
 ## Development Guidelines
 
@@ -223,8 +229,9 @@ contract between the frontend and backend.
     frequently accessed.
 -   **Formatting:** Code is formatted with Prettier. Run `bun run format`
     before committing.
--   **Linting:** We plan to adopt a frontend linter in the future; keep code
-    clean and idiomatic in the meantime.
+-   **Linting:** ESLint is configured in `eslint.config.mjs` with strict Vue and
+    type-checked TypeScript rules. Run `bun run lint` before opening a PR (or
+    `bun run lint:fix` to auto-fix).
 
 ### Localization
 

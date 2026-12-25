@@ -2,9 +2,9 @@
 	import { ref } from "vue";
 	import { useAuthenticationStore } from "@/stores/auth";
 
-	const props = defineProps({
-		oldPassword: String,
-	});
+	const props = defineProps<{
+		oldPassword?: string;
+	}>();
 
 	const authStore = useAuthenticationStore();
 
@@ -16,14 +16,14 @@
 	}
 
 	const handleSubmit = async () => {
-		authStore.runPasswordReset(password.value, newPassword.value);
+		await authStore.runPasswordReset(password.value, newPassword.value);
 	};
 
 	authStore.serverErrorMsg = "";
 </script>
 
 <template>
-	<form @submit.prevent="handleSubmit" id="password-reset">
+	<form id="password-reset" @submit.prevent="handleSubmit">
 		<p v-if="authStore.passwordResetRequired">
 			<strong>A password change is required.</strong>
 		</p>

@@ -9,9 +9,9 @@
 	const serverStore = useServerStore();
 	const authStore = useAuthenticationStore();
 
-	var password: String | undefined = undefined;
+	let password: string | undefined = undefined;
 
-	function loginSuccessCallback(usedPassword: String) {
+	function loginSuccessCallback(usedPassword: string) {
 		password = usedPassword;
 	}
 </script>

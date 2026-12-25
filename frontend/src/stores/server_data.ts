@@ -9,16 +9,16 @@ export const useServerStore = defineStore("serverData", () => {
 	const systemVersion = ref("");
 	const systemName = ref("");
 	const languagePackVersion = ref("");
-	const languagePackKeys = reactive<Array<string>>([]);
+	const languagePackKeys = reactive<string[]>([]);
 
 	async function fetchServerData() {
 		try {
 			const data = await getServerData();
-			systemVersion.value = data?.version ?? "";
-			systemName.value = data?.serverName ?? "";
-			languagePackVersion.value = data?.languageVersion ?? "";
+			systemVersion.value = data.version;
+			systemName.value = data.serverName;
+			languagePackVersion.value = data.languageVersion;
 			languagePackKeys.length = 0;
-			data?.languagePacks.forEach((value) => languagePackKeys.push(value));
+			data.languagePacks.forEach((value) => languagePackKeys.push(value));
 		} catch (error) {
 			console.error("Failed to load system data:", error);
 		}

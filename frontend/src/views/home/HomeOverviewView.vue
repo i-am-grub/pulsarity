@@ -4,23 +4,6 @@
 	const eventHostName = "Multirotor Vermont";
 	const eventName = "2026-06-14 Whoop Race at Generator";
 	const timerLogo = rhLogo;
-	const timerInfo = `
-  		<p>
-				One of the oldest continuously running FPV racing communities, since
-				2015. Offering outdoor racing through summer and indoor racing year
-				round.
-			</p>
-			<ul>
-				<li>
-					<a
-						href="https://www.multigp.com/chapters/view/?chapter=Multirotor-Vermont---"
-						>MultiGP</a
-					>
-				</li>
-				<li>
-					<a href="https://fpvscores.com/organisation/mrvt">FPVScores</a>
-				</li>
-			</ul>`;
 
 	//  v-if="authStore.hasPermission('read_events')"
 </script>
@@ -46,7 +29,24 @@
 		<div v-if="timerLogo" class="timer-logo">
 			<img :src="timerLogo" alt="" />
 		</div>
-		<div v-html="timerInfo" class="timer-info"></div>
+		<div class="timer-info">
+			<p>
+				One of the oldest continuously running FPV racing communities, since
+				2015. Offering outdoor racing through summer and indoor racing year
+				round.
+			</p>
+			<ul>
+				<li>
+					<a
+						href="https://www.multigp.com/chapters/view/?chapter=Multirotor-Vermont---"
+						>MultiGP</a
+					>
+				</li>
+				<li>
+					<a href="https://fpvscores.com/organisation/mrvt">FPVScores</a>
+				</li>
+			</ul>
+		</div>
 	</div>
 </template>
 

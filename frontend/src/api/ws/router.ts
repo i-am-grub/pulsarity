@@ -26,7 +26,7 @@ worker.port.onmessage = (event: MessageEvent<WorkerMessage>) => {
 	if (isWebSocketEventMessage(eventData)) {
 		processWebsocketMessage(eventData.messageData);
 	} else if (isConnectEventMessage(eventData)) {
-		if (eventData.wsMode !== undefined) wsMode.value = eventData.wsMode;
+		wsMode.value = eventData.wsMode;
 	}
 };
 worker.port.start();
@@ -127,5 +127,8 @@ const wsRoutes: Record<pulsarity.ws.EventID, EventHandler> = {
  * @param [message] The websocket message to process
  */
 export function logWebsocketEvent(message: pulsarity.ws.WebsocketEvent) {
-	console.log(`Processed websocket message with event id ${message.eventId}`);
+	// eslint-disable-next-line no-console -- placeholder until event specific logic is added
+	console.log(
+		`Processed websocket message with event id ${String(message.eventId)}`,
+	);
 }

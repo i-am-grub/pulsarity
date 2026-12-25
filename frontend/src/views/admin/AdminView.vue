@@ -16,8 +16,8 @@
 		name: string;
 	}
 
-	const parentRoutes = reactive(new Array<RouteData>());
-	const childRoutes = reactive(new Map<string, Array<RouteData>>());
+	const parentRoutes = reactive<RouteData[]>([]);
+	const childRoutes = reactive(new Map<string, RouteData[]>());
 
 	// Populate parent and child route data for admin navigation
 	router.getRoutes().forEach((r) => {
@@ -26,8 +26,8 @@
 		if (len < 3) return;
 
 		// Skip wildcards
-		const last = split[len - 1] as string;
-		if (last.endsWith("*")) return;
+		const last = split[len - 1];
+		if (last === undefined || last.endsWith("*")) return;
 
 		// Skip non-admin routes
 		if (split[1] !== "admin") return;
@@ -36,14 +36,15 @@
 		if (split.length === 3) {
 			parentRoutes.push({
 				path: r.path,
-				title: r.meta?.title as string | undefined,
+				title: r.meta.title as string | undefined,
 				name: r.name as string,
 			});
 		}
 
 		// Register admin child routes
 		if (split.length === 4) {
-			const key = split[2] as string;
+			const key = split[2];
+			if (key === undefined) return;
 
 			// Create a mapping for the parent if it doesn't exist
 			if (!childRoutes.has(key)) {
@@ -53,7 +54,7 @@
 			// Map the child under the parent
 			childRoutes.get(key)?.push({
 				path: r.path,
-				title: r.meta?.title as string | undefined,
+				title: r.meta.title as string | undefined,
 				name: r.name as string,
 			});
 		}
@@ -72,13 +73,14 @@
 				><img :src="rhLogo" alt="RotorHazard Admin"
 			/></RouterLink>
 			<ul>
-				<li v-for="item in parentRoutes">
-					<RouterLink :key="item.name" :to="item.path">{{
-						item.title || item.name
-					}}</RouterLink>
+				<li v-for="item in parentRoutes" :key="item.name">
+					<RouterLink :to="item.path">{{ item.title || item.name }}</RouterLink>
 					<ul v-if="childRoutes.has(item.name)">
-						<li v-for="sub_item in childRoutes.get(item.name)">
-							<RouterLink :key="sub_item.name" :to="sub_item.path">{{
+						<li
+							v-for="sub_item in childRoutes.get(item.name)"
+							:key="sub_item.name"
+						>
+							<RouterLink :to="sub_item.path">{{
 								sub_item.title || sub_item.name
 							}}</RouterLink>
 						</li>
@@ -91,7 +93,7 @@
 			<!-- Route view -->
 			<RouterView />
 			<!-- Tack on dynamic rendering to every admin path -->
-			<ElementTreeContainer :elementKey="$route.name as string" />
+			<ElementTreeContainer :element-key="$route.name as string" />
 		</main>
 	</div>
 </template>

@@ -25,7 +25,7 @@
 		</div>
 		<nav id="nav-main">
 			<ul>
-				<li v-for="item in homeNavItems">
+				<li v-for="item in homeNavItems" :key="item.path">
 					<RouterLink :to="item.path">{{ $t(item.messageKey) }}</RouterLink>
 				</li>
 			</ul>

@@ -1,4 +1,4 @@
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import type { pulsarity } from "@/protobuf/pulsarity_pb";
 
 export const WebSocketMode = {
 	OFF: 0,

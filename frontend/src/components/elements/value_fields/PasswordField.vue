@@ -2,13 +2,13 @@
 	import { type ComputedRef } from "vue";
 	import { useUIElementStore } from "@/stores/ui_elements";
 	import { computed } from "vue";
-	import { pulsarity } from "@/protobuf/pulsarity_pb";
+	import type { pulsarity } from "@/protobuf/pulsarity_pb";
 
 	const uiStore = useUIElementStore();
 
-	const props = defineProps({
-		id: { type: Number, required: true },
-	});
+	const props = defineProps<{
+		id: number;
+	}>();
 
 	const pwd_id = "pwd_" + props.id.toString();
 
@@ -18,5 +18,5 @@
 
 <template>
 	<label :for="pwd_id">{{ fieldData?.description || "" }}</label>
-	<input type="password" :id="pwd_id" :value="fieldData?.text || ''" />
+	<input :id="pwd_id" type="password" :value="fieldData?.text || ''" />
 </template>

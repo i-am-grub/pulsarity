@@ -1,11 +1,11 @@
 <!-- Basic settings panel -->
 
 <script setup lang="ts">
-	defineProps({
-		section: String,
-		page: String,
-		panel: String,
-	});
+	defineProps<{
+		section?: string;
+		page?: string;
+		panel?: string;
+	}>();
 </script>
 
 <template>

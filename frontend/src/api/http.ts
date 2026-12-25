@@ -112,7 +112,7 @@ export async function resetPassword(
  * @param [id] The id of the pilot
  */
 export async function getPilot(id: number): Promise<pulsarity.db.Pilot | null> {
-	const url = `/api/pilots/${id}`;
+	const url = `/api/pilots/${String(id)}`;
 
 	const response = await fetch(url);
 
@@ -134,10 +134,10 @@ export async function getPilot(id: number): Promise<pulsarity.db.Pilot | null> {
  * @param [limit] The maximum number of pilots to get.
  */
 export async function getPilots(
-	idCursor: number = 0,
-	limit: number = 25,
+	idCursor = 0,
+	limit = 25,
 ): Promise<pulsarity.db.Pilots> {
-	const url = `/api/pilots/?cursor=${idCursor}&limit=${limit}`;
+	const url = `/api/pilots/?cursor=${String(idCursor)}&limit=${String(limit)}`;
 
 	const response = await fetch(url);
 
@@ -157,7 +157,7 @@ export async function getPilots(
 export async function getRaceEvent(
 	id: number,
 ): Promise<pulsarity.db.RaceEvent | null> {
-	const url = `/api/events/${id}`;
+	const url = `/api/events/${String(id)}`;
 
 	const response = await fetch(url);
 
@@ -179,10 +179,10 @@ export async function getRaceEvent(
  * @param [limit] The maximum number of pilots to get.
  */
 export async function getRaceEvents(
-	idCursor: number = 0,
-	limit: number = 25,
+	idCursor = 0,
+	limit = 25,
 ): Promise<pulsarity.db.RaceEvents> {
-	const url = `/api/events/?cursor=${idCursor}&limit=${limit}`;
+	const url = `/api/events/?cursor=${String(idCursor)}&limit=${String(limit)}`;
 
 	const response = await fetch(url);
 
@@ -202,7 +202,7 @@ export async function getRaceEvents(
 export async function getRaceClass(
 	id: number,
 ): Promise<pulsarity.db.RaceClass | null> {
-	const url = `/api/raceclasses/${id}`;
+	const url = `/api/raceclasses/${String(id)}`;
 
 	const response = await fetch(url);
 
@@ -226,10 +226,10 @@ export async function getRaceClass(
  */
 export async function getRaceClasses(
 	eventId: number,
-	idCursor: number = 0,
-	limit: number = 25,
+	idCursor = 0,
+	limit = 25,
 ): Promise<pulsarity.db.RaceClasses> {
-	const url = `/api/events/${eventId}/raceclasses?cursor=${idCursor}&limit=${limit}`;
+	const url = `/api/events/${String(eventId)}/raceclasses?cursor=${String(idCursor)}&limit=${String(limit)}`;
 
 	const response = await fetch(url);
 
@@ -247,7 +247,7 @@ export async function getRaceClasses(
  * @param [id] The id of the round
  */
 export async function getRound(id: number): Promise<pulsarity.db.Round | null> {
-	const url = `/api/rounds/${id}`;
+	const url = `/api/rounds/${String(id)}`;
 
 	const response = await fetch(url);
 
@@ -271,10 +271,10 @@ export async function getRound(id: number): Promise<pulsarity.db.Round | null> {
  */
 export async function getRounds(
 	raceclassId: number,
-	idCursor: number = 0,
-	limit: number = 25,
+	idCursor = 0,
+	limit = 25,
 ): Promise<pulsarity.db.Rounds> {
-	const url = `/api/raceclasses/${raceclassId}/rounds?cursor=${idCursor}&limit=${limit}`;
+	const url = `/api/raceclasses/${String(raceclassId)}/rounds?cursor=${String(idCursor)}&limit=${String(limit)}`;
 
 	const response = await fetch(url);
 
@@ -292,7 +292,7 @@ export async function getRounds(
  * @param [id] The id of the heat
  */
 export async function getHeat(id: number): Promise<pulsarity.db.Heat | null> {
-	const url = `/api/rounds/${id}`;
+	const url = `/api/rounds/${String(id)}`;
 
 	const response = await fetch(url);
 
@@ -316,10 +316,10 @@ export async function getHeat(id: number): Promise<pulsarity.db.Heat | null> {
  */
 export async function getHeats(
 	roundId: number,
-	idCursor: number = 0,
-	limit: number = 25,
+	idCursor = 0,
+	limit = 25,
 ): Promise<pulsarity.db.Heats> {
-	const url = `/api/rounds/${roundId}/heats?cursor=${idCursor}&limit=${limit}`;
+	const url = `/api/rounds/${String(roundId)}/heats?cursor=${String(idCursor)}&limit=${String(limit)}`;
 
 	const response = await fetch(url);
 

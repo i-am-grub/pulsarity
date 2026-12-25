@@ -2,15 +2,19 @@
 	import { ref } from "vue";
 	import { useAuthenticationStore } from "@/stores/auth";
 
+	defineOptions({ name: "LoginForm" });
+
 	const authStore = useAuthenticationStore();
 
 	const username = ref("");
 	const password = ref("");
 
-	const emit = defineEmits(["success"]);
+	const emit = defineEmits<{
+		success: [password: string];
+	}>();
 
 	const handleSubmit = async () => {
-		authStore.runLoginUser(username.value, password.value);
+		await authStore.runLoginUser(username.value, password.value);
 		// if (authStore.isAuthenticated) {
 		emit("success", password.value);
 		// }
@@ -20,7 +24,7 @@
 </script>
 
 <template>
-	<form @submit.prevent="handleSubmit" id="login">
+	<form id="login" @submit.prevent="handleSubmit">
 		<label for="username">Username:</label>
 		<input
 			id="username"

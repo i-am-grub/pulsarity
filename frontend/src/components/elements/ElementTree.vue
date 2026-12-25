@@ -12,11 +12,10 @@
 	const maxTreeDepth = 2;
 	const uiStore = useUIElementStore();
 
-	const props = defineProps({
-		key: { type: String, required: true },
-		id: { type: Number, required: true },
-		depth: { type: Number, required: true },
-	});
+	const props = defineProps<{
+		id: number;
+		depth: number;
+	}>();
 
 	const componentTypes: Record<pulsarity.ui.UIElementType, Component> = {
 		[pulsarity.ui.UIElementType.ELEMENT_TYPE_UNKNOWN]: ErrorField,
@@ -30,9 +29,9 @@
 		return props.depth < maxTreeDepth;
 	});
 
-	const elementEntries: ComputedRef<Array<pulsarity.ui.UIElementTreeEntry>> =
+	const elementEntries: ComputedRef<pulsarity.ui.UIElementTreeEntry[]> =
 		computed(() => {
-			const ids = uiStore.elementTreeValues.get(props.id) || [];
+			const ids = uiStore.elementTreeValues.get(props.id) ?? [];
 
 			// Filter ids by currently loaded elements
 			return ids.filter((value) => {
@@ -59,10 +58,10 @@
 <template>
 	<!-- Dynamically set the component(s) type based on the element data -->
 	<component
-		v-for="elementEntry in elementEntries"
-		:key="props.key + '.' + elementEntry.elementId.toString()"
 		:is="componentTypes[elementEntry.type]"
+		v-for="elementEntry in elementEntries"
 		:id="elementEntry.elementId"
+		:key="`${String(props.id)}.${String(elementEntry.elementId)}`"
 		:depth="props.depth + 1"
 	/>
 </template>

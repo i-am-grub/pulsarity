@@ -2,13 +2,13 @@
 	import { type ComputedRef } from "vue";
 	import { useUIElementStore } from "@/stores/ui_elements";
 	import { computed } from "vue";
-	import { pulsarity } from "@/protobuf/pulsarity_pb";
+	import type { pulsarity } from "@/protobuf/pulsarity_pb";
 
 	const uiStore = useUIElementStore();
 
-	const props = defineProps({
-		id: { type: Number, required: true },
-	});
+	const props = defineProps<{
+		id: number;
+	}>();
 
 	const num_id = "num_" + props.id.toString();
 
@@ -19,8 +19,8 @@
 <template>
 	<label :for="num_id">{{ fieldData?.description || "" }}</label>
 	<input
-		type="number"
 		:id="num_id"
+		type="number"
 		:value="fieldData?.number?.value ?? ''"
 		:min="fieldData?.number?.min ?? ''"
 		:max="fieldData?.number?.max ?? ''"

@@ -8,17 +8,17 @@
 
 	const uiStore = useUIElementStore();
 
-	const props = defineProps({
-		id: { type: Number, required: true },
-		depth: { type: Number, required: true },
-	});
+	const props = defineProps<{
+		id: number;
+		depth: number;
+	}>();
 
 	const rawMarkdown: ComputedRef<string> = computed(() => {
 		const field = uiStore.markdownFields.get(props.id);
-		return field?.text || "";
+		return field?.text ?? "";
 	});
 </script>
 
 <template>
-	<VueMarkdown :markdown="rawMarkdown" :sanitize="true" />
+	<VueMarkdown :markdown="rawMarkdown" sanitize />
 </template>

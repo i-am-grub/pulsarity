@@ -2,13 +2,13 @@
 	import { type ComputedRef } from "vue";
 	import { useUIElementStore } from "@/stores/ui_elements";
 	import { computed } from "vue";
-	import { pulsarity } from "@/protobuf/pulsarity_pb";
+	import type { pulsarity } from "@/protobuf/pulsarity_pb";
 
 	const uiStore = useUIElementStore();
 
-	const props = defineProps({
-		id: { type: Number, required: true },
-	});
+	const props = defineProps<{
+		id: number;
+	}>();
 
 	const time_id = "time_" + props.id.toString();
 
@@ -30,5 +30,5 @@
 <template>
 	<label :for="time_id">{{ fieldData?.description || "" }}</label>
 	{{ timeFormated }}
-	<input type="time" :id="time_id" :value="timeFormated" />
+	<input :id="time_id" type="time" :value="timeFormated" />
 </template>

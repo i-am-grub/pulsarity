@@ -11,14 +11,12 @@ export const i18n = createI18n({
  * Loads a localization pack from the server with a matching key
  * @param [key] The key to use to lookup the language pack
  */
-export async function loadLocalizatioPack(
-	key: string = "en-us",
-): Promise<void> {
+export async function loadLocalizatioPack(key = "en-us"): Promise<void> {
 	const data = await getLocalizationPack(key);
 
 	i18n.global.setLocaleMessage(key, {
-		messages: data?.messages,
-		pluralization: data?.pluralization,
+		messages: data.messages,
+		pluralization: data.pluralization,
 	});
 }
 
@@ -26,6 +24,6 @@ export async function loadLocalizatioPack(
  * Set the frontend to use the localization pack with the specific key
  * @param [key] The key of the localization pack to use
  */
-export function setLocalizatioPack(key: string = "en-us"): void {
+export function setLocalizatioPack(key = "en-us"): void {
 	i18n.global.locale.value = key;
 }

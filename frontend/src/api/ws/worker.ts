@@ -45,11 +45,9 @@ function sendConnectionMode(new_mode: WebSocketModeType) {
 function connectWebSocket(new_mode: WebSocketModeType) {
 	switch (new_mode) {
 		case WebSocketMode.DUPLEX:
-			console.debug("Starting duplex websocket...");
 			ws = new WebSocket("/api/ws/duplex");
 			break;
 		case WebSocketMode.SIMPLEX:
-			console.debug("Starting simplex websocket...");
 			ws = new WebSocket("/api/ws/simplex");
 			break;
 		default:
@@ -60,8 +58,7 @@ function connectWebSocket(new_mode: WebSocketModeType) {
 	ws.binaryType = "arraybuffer";
 
 	// Set websocket callbacks
-	ws.onopen = (_) => {
-		console.log("WebSocket is connected.");
+	ws.onopen = () => {
 		sendConnectionMode(new_mode);
 	};
 
@@ -71,8 +68,8 @@ function connectWebSocket(new_mode: WebSocketModeType) {
 		mode = WebSocketMode.OFF;
 		sendConnectionMode(mode);
 
-		console.log(
-			`Connection closed. Code: ${event.code}, Reason: ${event.reason}. Attempting to reconnect in 3 seconds...`,
+		console.warn(
+			`Connection closed. Code: ${String(event.code)}, Reason: ${event.reason}. Attempting to reconnect in 3 seconds...`,
 		);
 
 		// Reconnect after a delay - TODO: exponential backoff
@@ -104,26 +101,18 @@ function setWebsocketMode(new_mode: WebSocketModeType) {
 	}
 	// Update the connection to prevent it from trying to reconnect and then close it
 	else if (new_mode === WebSocketMode.OFF) {
-		ws.onclose = (event) => {
+		ws.onclose = () => {
 			mode = WebSocketMode.OFF;
 			sendConnectionMode(mode);
-
-			console.log(
-				`Connection closed. Code: ${event.code}, Reason: ${event.reason}. Turning off websocket...`,
-			);
 		};
 
 		ws.close(1000, "Closing client websocket");
 	}
 	// Update the connection to reconnect immediately after closing
 	else {
-		ws.onclose = (event) => {
+		ws.onclose = () => {
 			mode = WebSocketMode.OFF;
 			sendConnectionMode(mode);
-
-			console.log(
-				`Connection closed. Code: ${event.code}, Reason: ${event.reason}. Reconnecting immediately...`,
-			);
 
 			setTimeout(connectWebSocket, 0, new_mode);
 		};
@@ -141,7 +130,6 @@ function handleServerEvt(evt: MessageEvent<ArrayBuffer>) {
 
 	// Handle the heartbeat response without forwading to connections
 	if (msg.eventId === pulsarity.ws.EventID.EVENT_HEARTBEAT) {
-		console.log("Server heartbeat...");
 		return;
 	}
 

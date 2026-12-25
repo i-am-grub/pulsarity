@@ -7,12 +7,12 @@
 
 	const uiStore = useUIElementStore();
 
-	const props = defineProps({
-		elementKey: { type: String, required: true },
-	});
+	const props = defineProps<{
+		elementKey: string;
+	}>();
 
 	const etreeIDs: ComputedRef<number[]> = computed(() => {
-		const ids = uiStore.elementTreeMapping.get(props.elementKey) || [];
+		const ids = uiStore.elementTreeMapping.get(props.elementKey) ?? [];
 
 		// Filter ids by currently loaded elements
 		return ids.filter((value) => uiStore.elementTreeValues.has(value));
@@ -22,8 +22,8 @@
 <template>
 	<ElementTree
 		v-for="etreeID in etreeIDs"
-		:key="etreeID.toString()"
 		:id="etreeID"
+		:key="etreeID.toString()"
 		:depth="1"
 	/>
 </template>

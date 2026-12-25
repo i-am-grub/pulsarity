@@ -13,6 +13,7 @@ on:
       'frontend/**',
       'package.json',
       'bun.lock',
+      'eslint.config.mjs',
       'vite.config.ts',
       'tsconfig.json',
       'tsconfig.app.json',
@@ -25,6 +26,7 @@ on:
       'frontend/**',
       'package.json',
       'bun.lock',
+      'eslint.config.mjs',
       'vite.config.ts',
       'tsconfig.json',
       'tsconfig.app.json',
@@ -52,6 +54,11 @@ jobs:
       continue-on-error: true
       run: bun run format:check
 
+    - name: Run ESLint check
+      id: lint
+      continue-on-error: true
+      run: bun run lint
+
     - name: Run Vue/TypeScript type check
       id: type-check
       continue-on-error: true
@@ -66,6 +73,7 @@ jobs:
       if: |
         always() && (
           steps.prettier.outcome == 'failure' ||
+          steps.lint.outcome == 'failure' ||
           steps.type-check.outcome == 'failure' ||
           steps.build.outcome == 'failure'
         )

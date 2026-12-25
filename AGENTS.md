@@ -82,6 +82,7 @@ uv run ty check
 
 ```bash
 bun run format:check
+bun run lint
 bun run type-check
 bun run build
 ```
