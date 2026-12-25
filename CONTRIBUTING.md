@@ -27,7 +27,7 @@ workflow.
 For a detailed breakdown of the backend package layout and subsystem
 responsibilities, see
 [Backend Architecture & Data-Flow Overview](docs/development/architecture.md)
-and [Backend Architecture](docs/project_dev/backend/index.rst).
+and [Backend Architecture](docs/project_dev/backend/index.md).
 
 ## Development Setup
 
@@ -93,9 +93,21 @@ Run these from the repository root:
 
 ### Documentation Commands
 
-See [Building the Documentation Locally](docs/development/local_docs.rst) for
-installing the `docs` dependency group and building the HTML documentation
-with Sphinx.
+Run these from the repository root:
+
+-   **Install the `docs` dependency group:**
+
+    ```bash
+    uv sync --group docs
+    ```
+
+-   **Build the HTML documentation** (outputs to `backend/pulsarity/docs`,
+    which `uv run pulsarity` automatically mounts and serves at `/docs`;
+    doctree caches are written to `docs/_build/doctrees`):
+
+    ```bash
+    uv run sphinx-build -b html -d docs/_build/doctrees docs backend/pulsarity/docs
+    ```
 
 ### Frontend Commands
 
@@ -108,7 +120,8 @@ Run these from the repository root:
     ```
 
 -   **Start the local development server** (Vite HMR at `http://localhost:3000`,
-    proxying `/api` HTTP and WebSocket requests to `http://localhost:5000`):
+    proxying `/api` HTTP/WebSocket requests and `/docs` to
+    `http://localhost:5000`):
 
     ```bash
     bun run dev
@@ -116,7 +129,8 @@ Run these from the repository root:
 
     Run `uv run pulsarity` in a separate terminal for full-stack development.
     If you change the backend port away from `5000`, update
-    `server.proxy["/api"].target` in `vite.config.ts` to match.
+    `server.proxy["/api"].target` and `server.proxy["/docs"].target` in
+    `vite.config.ts` to match.
 
 -   **Build the production bundle** (outputs to
     `backend/pulsarity/frontend/index.html`, which `uv run pulsarity`
@@ -186,7 +200,7 @@ contract between the frontend and backend.
 -   **Documentation:** Current development guides live in `docs/development/`
     and `docs/project_dev/backend/` (see
     [Backend Architecture & Data-Flow Overview](docs/development/architecture.md)
-    and [Backend Architecture](docs/project_dev/backend/index.rst); additional
+    and [Backend Architecture](docs/project_dev/backend/index.md); additional
     frontend architecture docs under `docs/project_dev/frontend` are planned).
 -   **Python Data Modeling:** Model domain records and configurations using
     Python standard library primitives (`dataclass`, `NamedTuple`, `TypedDict`,

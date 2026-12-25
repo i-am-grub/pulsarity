@@ -7,9 +7,9 @@
 .ruff_cache/
 node_modules/
 dist/
-docs/
 tests/
 backend/pulsarity/frontend/
+backend/pulsarity/docs/
 __pycache__/
 *.py[cod]
 *.db

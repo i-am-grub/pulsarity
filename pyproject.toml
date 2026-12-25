@@ -68,7 +68,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["backend/pulsarity"]
 exclude = [".gitignore"]
-artifacts = ["backend/pulsarity/frontend/**"]
+artifacts = ["backend/pulsarity/frontend/**", "backend/pulsarity/docs/**"]
 
 [tool.hatch.version]
 source = "versioningit"
@@ -125,6 +125,7 @@ all = "error"
 [tool.ruff.lint]
 exclude = [
     "docs/*",
+    "backend/pulsarity/docs/*",
     ".mypy_cache",
     "env",
     "backend/pulsarity/_core/_protobuf/*",

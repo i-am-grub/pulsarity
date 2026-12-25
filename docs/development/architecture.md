@@ -22,6 +22,7 @@ flowchart TB
 
     subgraph Web["Webserver (pulsarity._core.webserver)"]
         App -->|"/ (optional SPA)"| Static["SPAStaticFiles"]
+        App -->|"/docs (optional docs)"| Docs["StaticFiles"]
         App -->|"/api"| Auth["Session + PulsarityAuthBackend"]
         Auth --> HTTP["http.py (@endpoint + ProtobufResponse)"]
         Auth --> WS["websockets.py (/ws/simplex, /ws/duplex)"]

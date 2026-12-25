@@ -8,7 +8,20 @@ COPY frontend ./frontend
 
 RUN bun install --frozen-lockfile && bun run build
 
-# ---- Stage 2: Install Python dependencies ----
+# ---- Stage 2: Build documentation ----
+FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS docs-builder
+
+WORKDIR /pulsarity
+
+COPY pyproject.toml uv.lock README.md ./
+COPY backend ./backend
+COPY localization ./localization
+COPY docs ./docs
+
+RUN uv sync --frozen --no-dev --group docs && \
+    uv run sphinx-build -b html -d /tmp/doctrees docs backend/pulsarity/docs
+
+# ---- Stage 3: Install Python dependencies ----
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS installer
 
 WORKDIR /pulsarity
@@ -19,7 +32,7 @@ COPY pyproject.toml uv.lock ./
 # uv is included to mainly assist with downloading plugins
 RUN uv sync --frozen --no-dev --no-install-project --extra uv
 
-# ---- Stage 3: Runtime ----
+# ---- Stage 4: Runtime ----
 FROM python:3.14-slim AS runtime
 
 WORKDIR /pulsarity
@@ -34,6 +47,7 @@ ENV PATH="/pulsarity/.venv/bin:$PATH"
 
 COPY . .
 COPY --from=frontend-builder /pulsarity/backend/pulsarity/frontend /pulsarity/backend/pulsarity/frontend
+COPY --from=docs-builder /pulsarity/backend/pulsarity/docs /pulsarity/backend/pulsarity/docs
 
 # Install the application source code with uv
 RUN uv pip install --no-deps .[uv]

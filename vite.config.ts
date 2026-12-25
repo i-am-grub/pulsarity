@@ -30,6 +30,11 @@ export default defineConfig({
 				secure: false,
 				ws: true,
 			},
+			"/docs": {
+				target: "http://localhost:5000", // Backend URL
+				changeOrigin: true,
+				secure: false,
+			},
 		},
 	},
 	resolve: {

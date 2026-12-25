@@ -34,7 +34,7 @@
 
 		<div class="public-actions">
 			<ul>
-				<li><a href="#">Documentation</a></li>
+				<li><a href="/docs/">Documentation</a></li>
 				<li><a href="#">Frequency Chart</a></li>
 				<li><a href="#">Action</a></li>
 				<li><a href="#">Action</a></li>
