@@ -1,6 +1,7 @@
 <script setup lang="ts">
 	import { ref } from "vue";
 	import { useAuthenticationStore } from "@/stores/auth";
+	import { useAsyncAction } from "@/composables/useAsyncAction";
 
 	const props = defineProps<{
 		oldPassword?: string;
@@ -15,11 +16,13 @@
 		password.value = props.oldPassword;
 	}
 
-	const handleSubmit = async () => {
-		await authStore.runPasswordReset(password.value, newPassword.value);
-	};
-
-	authStore.serverErrorMsg = "";
+	const {
+		isLoading,
+		errorMessage,
+		run: handleSubmit,
+	} = useAsyncAction(() =>
+		authStore.runPasswordReset(password.value, newPassword.value),
+	);
 </script>
 
 <template>
@@ -58,12 +61,12 @@
 			required
 		/>
 
-		<div v-if="authStore.serverErrorMsg" class="error">
-			{{ authStore.serverErrorMsg }}
+		<div v-if="errorMessage" class="error">
+			{{ errorMessage }}
 		</div>
 
-		<button type="submit" :disabled="authStore.isLoading">
-			{{ authStore.isLoading ? "Setting password..." : "Set new password" }}
+		<button type="submit" :disabled="isLoading">
+			{{ isLoading ? "Setting password..." : "Set new password" }}
 		</button>
 	</form>
 </template>

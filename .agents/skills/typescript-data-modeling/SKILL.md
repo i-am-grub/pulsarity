@@ -60,10 +60,12 @@ For detailed examples, see
     (API payloads, `localStorage`, URL params) into strict domain records at
     the boundary, returning explicit result unions or throwing early.
 -   **Narrow Protocol Buffer messages at the edge:** Treat generated
-    `protobufjs` interfaces (`IFoo`) strictly as wire types. Convert nullable
-    fields, numeric enums (handling `0` / unknown values explicitly), and
-    `oneof` branches into `readonly` domain models and discriminated unions
-    once at the transport boundary.
+    `protobufjs` `$Properties` interfaces (note `IFoo` is deprecated) as wire
+    input shapes. For `.decode()` outputs, narrow nested submessages, numeric
+    enums (handling `0` / unknown values explicitly), and `oneof` branches into
+    `readonly` domain models and discriminated unions once at the transport
+    boundary, while avoiding redundant runtime checks on proto3 scalars that
+    `.decode()` already populates.
 -   **Enforce exhaustiveness:** Handle every variant of a discriminated union
     using an exhaustive `never` check (`assertNever`) so adding a new variant
     triggers a compile-time error everywhere it must be handled.
@@ -102,6 +104,13 @@ For detailed examples, see
     return new arrays, maps, or record objects.
 -   **Leaky wire types:** Do not thread raw transport/protobuf/nullable API
     shapes through UI components; map them into clean domain models at the edge.
+    *Exception:* Passing decoded `protobufjs` message instances directly into
+    stores/UI is acceptable when (1) frontend and backend `.proto` definitions
+    live in the same repo and are kept in sync, (2) the payload is large or
+    high-frequency (for example, bulk UI snapshots or WebSocket updates) where
+    per-item copying is measurable overhead, and (3) instances are treated as
+    immutable (`readonly` views and `shallowRef` / `shallowReactive` in Vue)
+    with non-JS-native fields (`Timestamp`, etc.) still normalized where needed.
 
 ## Design Checklist
 

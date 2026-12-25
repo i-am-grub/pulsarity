@@ -113,13 +113,8 @@ const router = createRouter({
 async function loadDynamicRoutes() {
 	const pages = await getPages();
 
-	pages.pages.forEach((val) => {
-		if (
-			val.name !== null &&
-			val.name !== undefined &&
-			val.parentName !== null &&
-			val.parentName !== undefined
-		) {
+	pages.forEach((val) => {
+		if (val.name && val.parentName) {
 			router.addRoute(val.parentName, {
 				path: val.name,
 				name: val.name,

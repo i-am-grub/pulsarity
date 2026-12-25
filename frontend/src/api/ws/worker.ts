@@ -1,208 +1,193 @@
 /// <reference lib="WebWorker" />
 
-// This module is the primary source for managing a single websocket
-// connection between multiple tabs .
+// SharedWorker entry point managing a single WebSocket connection across tabs.
 
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import { createWebSocketConnection } from "./connection";
 import {
-	isConnectEventMessage,
-	isWebSocketEventMessage,
-	type WebSocketModeType,
+	assertNever,
+	type ClientToWorkerMessage,
+	resolveEffectiveMode,
 	WebSocketMode,
-	type WorkerMessage,
-	type ConnectEventMessage,
-	type WebSocketEventMessage,
-	WebWorkerAction,
+	type WebSocketModeType,
+	type WorkerToClientMessage,
 } from "./types";
 
-// Track active connections across tabs
-const connections: Set<MessagePort> = new Set<MessagePort>();
-let mode: WebSocketModeType = WebSocketMode.OFF;
+const PORT_PING_INTERVAL_MS = 10_000;
+const MAX_MISSED_PONGS = 2;
 
-// Cast self to SharedWorkerGlobalScope
-const ctx = self as unknown as SharedWorkerGlobalScope;
-
-let ws: WebSocket;
-
-/**
- * Sends the websocket connection mode to all connections
- * @param new_mode The mode to send to the worker's connections
- */
-function sendConnectionMode(new_mode: WebSocketModeType) {
-	const data: ConnectEventMessage = {
-		action: WebWorkerAction.CONNECT,
-		wsMode: new_mode,
-	};
-	connections.forEach((port) => {
-		port.postMessage(data);
-	});
+interface PortState {
+	mode: WebSocketModeType;
+	tabId: string | null;
+	lockWatched: boolean;
+	missedPongs: number;
 }
 
-/**
- * Generate a websocket connection
- * @param new_mode The mode to update the websocket connection to
- */
-function connectWebSocket(new_mode: WebSocketModeType) {
-	switch (new_mode) {
-		case WebSocketMode.DUPLEX:
-			ws = new WebSocket("/api/ws/duplex");
+const ctx = self as unknown as SharedWorkerGlobalScope;
+const ports = new Map<MessagePort, PortState>();
+let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopPingLoop(): void {
+	if (pingTimer !== null) {
+		clearInterval(pingTimer);
+		pingTimer = null;
+	}
+}
+
+function ensurePingLoop(): void {
+	if (pingTimer !== null) {
+		return;
+	}
+	pingTimer = setInterval(() => {
+		for (const [port, state] of Array.from(ports.entries())) {
+			if (state.lockWatched) {
+				continue;
+			}
+			if (state.missedPongs >= MAX_MISSED_PONGS) {
+				removePort(port);
+				continue;
+			}
+			state.missedPongs += 1;
+			postToPort(port, { action: "ping" });
+		}
+	}, PORT_PING_INTERVAL_MS);
+}
+
+function postToPort(port: MessagePort, message: WorkerToClientMessage): void {
+	try {
+		port.postMessage(message);
+	} catch {
+		removePort(port);
+	}
+}
+
+function broadcast(message: WorkerToClientMessage): void {
+	for (const port of Array.from(ports.keys())) {
+		postToPort(port, message);
+	}
+}
+
+const connection = createWebSocketConnection({
+	onStatusChange(status) {
+		broadcast({
+			action: "status",
+			wsMode: status.mode,
+			connectionState: status.connectionState,
+		});
+	},
+	onEventPayload(payload) {
+		broadcast({
+			action: "event",
+			payload,
+		});
+	},
+});
+
+function syncEffectiveMode(): void {
+	const modes: WebSocketModeType[] = [];
+	for (const state of ports.values()) {
+		modes.push(state.mode);
+	}
+	connection.setMode(resolveEffectiveMode(modes));
+}
+
+function removePort(port: MessagePort): void {
+	if (!ports.has(port)) {
+		return;
+	}
+	ports.delete(port);
+	port.onmessage = null;
+	port.close();
+
+	if (ports.size === 0) {
+		stopPingLoop();
+		connection.dispose();
+		ctx.close();
+		return;
+	}
+
+	syncEffectiveMode();
+}
+
+function watchTabLock(
+	port: MessagePort,
+	state: PortState,
+	tabId: string,
+): void {
+	const locks: LockManager | undefined = (navigator as { locks?: LockManager })
+		.locks;
+	if (locks === undefined) {
+		return;
+	}
+
+	state.lockWatched = true;
+
+	// The tab holds an exclusive lock on `tabId` for its lifetime. Once the tab
+	// closes or crashes, the browser releases the lock and this callback fires.
+	void locks
+		.request(tabId, () => {
+			removePort(port);
+		})
+		.catch(() => {
+			state.lockWatched = false;
+		});
+}
+
+function handleClientMessage(
+	port: MessagePort,
+	evt: MessageEvent<ClientToWorkerMessage>,
+): void {
+	const state = ports.get(port);
+	if (state === undefined) {
+		return;
+	}
+
+	const message = evt.data;
+	switch (message.action) {
+		case "register":
+			state.tabId = message.tabId;
+			watchTabLock(port, state, message.tabId);
 			break;
-		case WebSocketMode.SIMPLEX:
-			ws = new WebSocket("/api/ws/simplex");
+		case "set_mode":
+			state.mode = message.wsMode;
+			syncEffectiveMode();
+			break;
+		case "send":
+			connection.send(message.payload);
+			break;
+		case "pong":
+			state.missedPongs = 0;
+			break;
+		case "disconnect":
+			removePort(port);
 			break;
 		default:
-			return;
-	}
-
-	// Switch the binary type to be compatible with protocol buffers
-	ws.binaryType = "arraybuffer";
-
-	// Set websocket callbacks
-	ws.onopen = () => {
-		sendConnectionMode(new_mode);
-	};
-
-	ws.onmessage = handleServerEvt;
-
-	ws.onclose = (event) => {
-		mode = WebSocketMode.OFF;
-		sendConnectionMode(mode);
-
-		console.warn(
-			`Connection closed. Code: ${String(event.code)}, Reason: ${event.reason}. Attempting to reconnect in 3 seconds...`,
-		);
-
-		// Reconnect after a delay - TODO: exponential backoff
-		setTimeout(connectWebSocket, 3000, new_mode);
-	};
-
-	ws.onerror = (error) => {
-		console.error("WebSocket Error: ", error);
-		ws.close(); // Triggers onclose event to handle retry
-	};
-
-	// Update the global websocket mode
-	mode = new_mode;
-}
-
-/**
- * Set the websocket mode the worker should use
- * @param new_mode The mode to set the websocket connection to
- */
-function setWebsocketMode(new_mode: WebSocketModeType) {
-	// No need to update the connection if the mode is the same
-	if (new_mode === mode) {
-		return;
-	}
-
-	// Create a new connection immediately
-	if (mode === WebSocketMode.OFF) {
-		connectWebSocket(new_mode);
-	}
-	// Update the connection to prevent it from trying to reconnect and then close it
-	else if (new_mode === WebSocketMode.OFF) {
-		ws.onclose = () => {
-			mode = WebSocketMode.OFF;
-			sendConnectionMode(mode);
-		};
-
-		ws.close(1000, "Closing client websocket");
-	}
-	// Update the connection to reconnect immediately after closing
-	else {
-		ws.onclose = () => {
-			mode = WebSocketMode.OFF;
-			sendConnectionMode(mode);
-
-			setTimeout(connectWebSocket, 0, new_mode);
-		};
-
-		ws.close(1000, "Closing client websocket");
+			assertNever(message);
 	}
 }
 
-/**
- * Handle websocket event data coming from the server
- * @param evt The message event data to process
- */
-function handleServerEvt(evt: MessageEvent<ArrayBuffer>) {
-	const msg = pulsarity.ws.WebsocketEvent.decode(new Uint8Array(evt.data));
-
-	// Handle the heartbeat response without forwading to connections
-	if (msg.eventId === pulsarity.ws.EventID.EVENT_HEARTBEAT) {
-		return;
-	}
-
-	// Send the parsed event to each connection
-	const data: WebSocketEventMessage = {
-		action: WebWorkerAction.WEBSOCKET,
-		messageData: msg,
-	};
-	connections.forEach((port) => {
-		port.postMessage(data);
-	});
-}
-
-/**
- * Send data to the server over the websocket connection
- * @param evt The protocol buffer message to sent to the server
- */
-function sendMessageToServer(evt: pulsarity.ws.WebsocketEvent) {
-	const body = pulsarity.ws.WebsocketEvent.encode(
-		evt,
-	).finish() as Uint8Array<ArrayBuffer>;
-	ws.send(body);
-}
-
-/**
- * Handle message event data coming from shared worker clients
- * @param evt The event data to process from the client
- */
-function handleWorkerClientEvt(evt: MessageEvent<WorkerMessage>) {
-	const eventData = evt.data;
-
-	if (isWebSocketEventMessage(eventData)) {
-		sendMessageToServer(eventData.messageData);
-	} else if (isConnectEventMessage(eventData)) {
-		setWebsocketMode(eventData.wsMode);
-	}
-}
-
-/**
- * Setup shared worker
- */
 ctx.onconnect = (event: MessageEvent) => {
 	const port = event.ports[0];
+	if (port === undefined) {
+		return;
+	}
 
-	if (port === undefined) return;
-
-	connections.add(port);
-
-	/**
-	 * Add event handler for when the shared worker recieves data from
-	 * a connection
-	 */
-	port.onmessage = handleWorkerClientEvt;
-
-	/**
-	 * Remove the connection from the list. Clean up the websocket
-	 * connection if all clients are disconnected.
-	 */
-	port.addEventListener("close", () => {
-		connections.delete(port);
-
-		if (connections.size === 0) {
-			ws.close();
-		}
+	ports.set(port, {
+		mode: WebSocketMode.OFF,
+		tabId: null,
+		lockWatched: false,
+		missedPongs: 0,
 	});
+	ensurePingLoop();
 
-	// Start the port
+	port.onmessage = (evt: MessageEvent<ClientToWorkerMessage>) => {
+		handleClientMessage(port, evt);
+	};
 	port.start();
 
-	// Send the current websocket connection mode
-	const data: ConnectEventMessage = {
-		action: WebWorkerAction.CONNECT,
-		wsMode: mode,
-	};
-	port.postMessage(data);
+	const status = connection.getStatus();
+	postToPort(port, {
+		action: "status",
+		wsMode: status.mode,
+		connectionState: status.connectionState,
+	});
 };

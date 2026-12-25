@@ -1,86 +1,91 @@
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import type { pulsarity } from "@/protobuf/pulsarity_pb";
 import { defineStore } from "pinia";
-import { reactive } from "vue";
-import { getAllUIElements } from "@/api/http";
+import { shallowReactive } from "vue";
+import { getAllUIElements, type HttpRequestOptions } from "@/api/http";
+import { isAbortError } from "@/composables/useAsyncAction";
 
+function replaceMap<K, V>(target: Map<K, V>, source: ReadonlyMap<K, V>): void {
+	target.clear();
+	for (const [key, value] of source) {
+		target.set(key, value);
+	}
+}
+
+/**
+ * Pinia store holding server-configured dynamic UI element trees and fields.
+ */
 export const useUIElementStore = defineStore("uiElements", () => {
-	// The mappings of the route identifier to the element tree(s) to render on the route
-	const elementTreeMapping = reactive(new Map<string, number[]>());
-
-	// The mappings element tree to the additional element(s) to render under the tree
-	const elementTreeValues = reactive(
-		new Map<number, pulsarity.ui.UIElementTreeEntry[]>(),
+	// Route identifier to element tree IDs rendered on that route
+	const elementTreeMappingState = shallowReactive(
+		new Map<string, readonly number[]>(),
 	);
 
-	// The mapping of markdown element ids to their respective data
-	// The current value type of the key/value pair is a placeholder
-	const markdownFields = reactive(
+	// Element tree ID to child entries rendered under that tree
+	const elementTreeValuesState = shallowReactive(
+		new Map<number, readonly pulsarity.ui.UIElementTreeEntry[]>(),
+	);
+
+	// Markdown element IDs to their decoded field payloads
+	const markdownFieldsState = shallowReactive(
 		new Map<number, pulsarity.ui.UIMarkdownField>(),
 	);
 
-	// The mapping of button element ids to their respective data
-	// The current value type of the key/value pair is a placeholder
-	const buttonFields = reactive(new Map<number, pulsarity.ui.UIButtonField>());
+	// Button element IDs to their decoded field payloads
+	const buttonFieldsState = shallowReactive(
+		new Map<number, pulsarity.ui.UIButtonField>(),
+	);
 
-	// The mapping of value field element ids to their respective data
-	// The current value type of the key/value pair is a placeholder
-	const valueFields = reactive(new Map<number, pulsarity.ui.UIValueField>());
+	// Value field element IDs to their decoded field payloads
+	const valueFieldsState = shallowReactive(
+		new Map<number, pulsarity.ui.UIValueField>(),
+	);
+
+	const elementTreeMapping: ReadonlyMap<string, readonly number[]> =
+		elementTreeMappingState;
+	const elementTreeValues: ReadonlyMap<
+		number,
+		readonly pulsarity.ui.UIElementTreeEntry[]
+	> = elementTreeValuesState;
+	const markdownFields: ReadonlyMap<number, pulsarity.ui.UIMarkdownField> =
+		markdownFieldsState;
+	const buttonFields: ReadonlyMap<number, pulsarity.ui.UIButtonField> =
+		buttonFieldsState;
+	const valueFields: ReadonlyMap<number, pulsarity.ui.UIValueField> =
+		valueFieldsState;
 
 	/**
-	 * Load in the UI elements from the server
+	 * Load a combined snapshot of all UI elements from the server.
+	 *
+	 * @throws {HttpApiError} When the request fails.
 	 */
-	async function loadElementsFromServer() {
-		// Start all requests before awaiting requested data
-		const uiElements = await getAllUIElements();
+	async function loadElementsFromServer(
+		options?: HttpRequestOptions,
+	): Promise<void> {
+		try {
+			const uiElements = await getAllUIElements(options);
 
-		// Dump etree mappings to store
-		if (uiElements.mappings?.mapping) {
-			for (const [key, value] of Object.entries(uiElements.mappings.mapping)) {
-				elementTreeMapping.set(key, value.elementIds ?? []);
+			replaceMap(elementTreeMappingState, uiElements.mappings);
+			replaceMap(elementTreeValuesState, uiElements.etrees);
+			replaceMap(markdownFieldsState, uiElements.markdown);
+			replaceMap(buttonFieldsState, uiElements.buttons);
+			replaceMap(valueFieldsState, uiElements.values);
+		} catch (error) {
+			if (isAbortError(error)) {
+				return;
 			}
+			throw error;
 		}
+	}
 
-		// Dump etree data to store
-		if (uiElements.etrees?.etrees) {
-			uiElements.etrees.etrees.forEach((val) => {
-				if (val.elementId !== null && val.elementId !== undefined) {
-					elementTreeValues.set(
-						val.elementId,
-						(val.elements ?? []).filter(
-							(entry): entry is pulsarity.ui.UIElementTreeEntry =>
-								entry instanceof pulsarity.ui.UIElementTreeEntry,
-						),
-					);
-				}
-			});
-		}
-
-		// Dump markdown field data to store
-		if (uiElements.markdown?.fields) {
-			uiElements.markdown.fields.forEach((val) => {
-				if (val instanceof pulsarity.ui.UIMarkdownField) {
-					markdownFields.set(val.elementId, val);
-				}
-			});
-		}
-
-		// Dump button field data to store
-		if (uiElements.buttons?.fields) {
-			uiElements.buttons.fields.forEach((val) => {
-				if (val instanceof pulsarity.ui.UIButtonField) {
-					buttonFields.set(val.elementId, val);
-				}
-			});
-		}
-
-		// Dump value field data to store
-		if (uiElements.values?.fields) {
-			uiElements.values.fields.forEach((val) => {
-				if (val instanceof pulsarity.ui.UIValueField) {
-					valueFields.set(val.elementId, val);
-				}
-			});
-		}
+	/**
+	 * Release all cached UI element maps.
+	 */
+	function clear(): void {
+		elementTreeMappingState.clear();
+		elementTreeValuesState.clear();
+		markdownFieldsState.clear();
+		buttonFieldsState.clear();
+		valueFieldsState.clear();
 	}
 
 	return {
@@ -90,5 +95,6 @@ export const useUIElementStore = defineStore("uiElements", () => {
 		buttonFields,
 		valueFields,
 		loadElementsFromServer,
+		clear,
 	};
 });

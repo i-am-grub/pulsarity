@@ -1,105 +1,30 @@
 import { pulsarity } from "@/protobuf/pulsarity_pb";
-import {
-	isConnectEventMessage,
-	isWebSocketEventMessage,
-	type WebSocketModeType,
-	WebSocketMode,
-	type WorkerMessage,
-	type ConnectEventMessage,
-	type WebSocketEventMessage,
-	WebWorkerAction,
-} from "./types";
-import { ref, type Ref } from "vue";
+import { setEventDispatcher } from "./client";
 
-export const wsMode: Ref<WebSocketModeType> = ref(WebSocketMode.OFF);
+export type WsEventHandler = (message: pulsarity.ws.WebsocketEvent) => void;
 
 /**
- * Define and start the websocket worker connection
+ * Temporary placeholder handler until event-specific routing logic is added.
+ *
+ * Remove this function (and its re-export in `index.ts`) once all active
+ * `EventID` entries in `wsRoutes` are wired to dedicated handlers.
  */
-const worker = new SharedWorker(new URL("./worker.ts", import.meta.url), {
-	name: "pulsarity-websocket-worker",
-	type: "module",
-});
-worker.port.onmessage = (event: MessageEvent<WorkerMessage>) => {
-	const eventData = event.data;
-
-	if (isWebSocketEventMessage(eventData)) {
-		processWebsocketMessage(eventData.messageData);
-	} else if (isConnectEventMessage(eventData)) {
-		wsMode.value = eventData.wsMode;
-	}
-};
-worker.port.start();
-
-/**
- * Close the connection to the websocket worker
- */
-export function closeWebsocketConnection() {
-	worker.port.close();
+export function logWebsocketEvent(message: pulsarity.ws.WebsocketEvent): void {
+	// eslint-disable-next-line no-console -- placeholder until event-specific logic is added
+	console.log(
+		`Processed websocket message with event id ${String(message.eventId)}`,
+	);
 }
 
 /**
- * Set the mode of the websocket worker
- * @param mode The mode to sent the websocket connection to
+ * Map each `EventID` to its single handler function.
  */
-export function setWebsocketMode(mode: WebSocketModeType) {
-	const data: ConnectEventMessage = {
-		action: WebWorkerAction.CONNECT,
-		wsMode: mode,
-	};
-	worker.port.postMessage(data);
-}
-
-/**
- * Send an event message to the websocket worker
- * @param event The event message to send to the server
- */
-export function sendEventMessage(event: pulsarity.ws.WebsocketEvent) {
-	// Don't send the message - the server will only process the message
-	// if the connection mode is duplex
-	if (wsMode.value !== WebSocketMode.DUPLEX) return;
-
-	const data: WebSocketEventMessage = {
-		action: WebWorkerAction.WEBSOCKET,
-		messageData: event,
-	};
-	worker.port.postMessage(data);
-}
-
-/**
- * Process a parsed websocket message. Handles the provided
- * message based on its internal event id.
- * @param message The websocket message to process
- */
-function processWebsocketMessage(message: pulsarity.ws.WebsocketEvent): void {
-	try {
-		wsRoutes[message.eventId](message);
-	} catch (error) {
-		let errorMessage = "n/a";
-
-		if (error instanceof Error) {
-			errorMessage = error.message;
-		}
-
-		console.error(
-			"Failed to process websocket message: ",
-			message.eventId,
-			errorMessage,
-		);
-	}
-}
-
-/**
- * Map event ids to handling functions.
- * Using a mapping for a large amount of options is faster
- * than a switch.
- */
-type EventHandler = (message: pulsarity.ws.WebsocketEvent) => void;
-const wsRoutes: Record<pulsarity.ws.EventID, EventHandler> = {
+const wsRoutes: Readonly<Record<pulsarity.ws.EventID, WsEventHandler>> = {
 	// Throwaway
 	[pulsarity.ws.EventID.EVENT_UNSPECIFIED]: logWebsocketEvent,
 
 	// System Events
+	// Filtered in `connection.ts` before reaching `router.ts`; kept for exhaustiveness.
 	[pulsarity.ws.EventID.EVENT_HEARTBEAT]: logWebsocketEvent,
 	[pulsarity.ws.EventID.EVENT_PERMISSIONS_UPDATE]: logWebsocketEvent,
 	[pulsarity.ws.EventID.EVENT_STARTUP]: logWebsocketEvent,
@@ -123,12 +48,36 @@ const wsRoutes: Record<pulsarity.ws.EventID, EventHandler> = {
 };
 
 /**
- * Placeholder until event specific logic is added
- * @param [message] The websocket message to process
+ * Route a decoded WebSocket event to its registered 1-to-1 handler.
  */
-export function logWebsocketEvent(message: pulsarity.ws.WebsocketEvent) {
-	// eslint-disable-next-line no-console -- placeholder until event specific logic is added
-	console.log(
-		`Processed websocket message with event id ${String(message.eventId)}`,
-	);
+export function routeWebsocketEvent(
+	message: pulsarity.ws.WebsocketEvent,
+): void {
+	if (!Object.hasOwn(wsRoutes, message.eventId)) {
+		console.warn(
+			"Received WebSocket message with unhandled event id:",
+			message.eventId,
+		);
+		return;
+	}
+
+	try {
+		wsRoutes[message.eventId](message);
+	} catch (error) {
+		const errorMessage = error instanceof Error ? error.message : "n/a";
+		console.error(
+			"Failed to process WebSocket message:",
+			message.eventId,
+			errorMessage,
+		);
+	}
+}
+
+/**
+ * Wire the WebSocket event router into the WebSocket transport client.
+ *
+ * Call once during app bootstrap after Pinia is installed.
+ */
+export function initWebsocketRouter(): void {
+	setEventDispatcher(routeWebsocketEvent);
 }

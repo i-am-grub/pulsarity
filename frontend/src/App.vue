@@ -3,7 +3,7 @@
 	import { RouterView } from "vue-router";
 	import { useServerStore } from "@/stores/server_data";
 	import { useAuthenticationStore } from "@/stores/auth";
-	import { closeWebsocketConnection } from "@/api/ws/router";
+	import { closeWebsocketConnection } from "@/api/ws/client";
 	import { loadLocalizatioPack } from "@/i18n";
 	import { useUIElementStore } from "@/stores/ui_elements";
 	import { loadDynamicRoutes } from "@/router";

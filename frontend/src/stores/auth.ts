@@ -1,175 +1,173 @@
 import { defineStore } from "pinia";
-import { reactive, ref } from "vue";
-import { loginUser, authCheck, logoutUser, resetPassword } from "@/api/http";
-import { setWebsocketMode } from "@/api/ws/router";
+import { computed, shallowRef } from "vue";
+import {
+	authCheck,
+	loginUser,
+	logoutUser,
+	resetPassword,
+	type HttpRequestOptions,
+	type UserInfo,
+} from "@/api/http";
+import { setWebsocketMode } from "@/api/ws/client";
 import { WebSocketMode, type WebSocketModeType } from "@/api/ws/types";
+import { isAbortError } from "@/composables/useAsyncAction";
 
 /**
- * The authentication store
+ * Derive the WebSocket connection mode from the user's permission set.
+ *
+ * Note: The server enforces actual connection permissions; this only selects
+ * the client mode to request.
+ */
+export function resolveWebSocketMode(
+	permissions: ReadonlySet<string>,
+): WebSocketModeType {
+	if (!permissions.has("read_websocket")) {
+		return WebSocketMode.OFF;
+	}
+	return permissions.has("write_websocket")
+		? WebSocketMode.DUPLEX
+		: WebSocketMode.SIMPLEX;
+}
+
+/**
+ * Pinia store managing client authentication state and WebSocket access mode.
  */
 export const useAuthenticationStore = defineStore("authStore", () => {
-	const isAuthenticated = ref(false);
-	const passwordResetRequired = ref(false);
-	const authId = ref("");
-	const username = ref("");
-	const displayName = ref("");
-	const permissions = reactive<Set<string>>(new Set());
+	const userState = shallowRef<UserInfo | null>(null);
+	const passwordResetRequiredState = shallowRef(false);
 
-	const isLoading = ref(false);
-	const serverErrorMsg = ref("");
+	const permissions = computed<ReadonlySet<string>>(
+		() => new Set(userState.value?.permissions ?? []),
+	);
 
-	/**
-	 * Send a request to log the user into the
-	 * system with the provided username and password
-	 */
-	async function runLoginUser(username_: string, password: string) {
-		isLoading.value = true;
-		try {
-			const response = await loginUser(username_, password);
+	const user = computed(() => userState.value);
+	const isAuthenticated = computed(
+		() => userState.value?.authenticated ?? false,
+	);
+	const passwordResetRequired = computed(
+		() => passwordResetRequiredState.value,
+	);
+	const authId = computed(() => userState.value?.authId ?? "");
+	const username = computed(() => userState.value?.username ?? "");
+	const displayName = computed(() => userState.value?.displayName ?? "");
 
-			passwordResetRequired.value = response.passwordResetRequired;
-			isAuthenticated.value = response.userinfo?.authenticated ?? false;
-			authId.value = response.userinfo?.authId ?? "";
-			username.value = response.userinfo?.username ?? "";
-			displayName.value = response.userinfo?.dispayName ?? "";
-			permissions.clear();
-			response.userinfo?.permissions?.forEach((value) =>
-				permissions.add(value),
-			);
-
-			updateWebSocketMode();
-
-			serverErrorMsg.value = "";
-		} catch (error) {
-			if (error instanceof Error) {
-				serverErrorMsg.value = error.message;
-			}
-
-			isAuthenticated.value = false;
-		} finally {
-			isLoading.value = false;
-		}
+	function applySession(nextUser: UserInfo | null, resetRequired: boolean) {
+		userState.value = nextUser;
+		passwordResetRequiredState.value = resetRequired;
+		setWebsocketMode(resolveWebSocketMode(permissions.value));
 	}
 
 	/**
-	 * Send a request to log the client out of the server.
-	 */
-	async function runLogoutClient() {
-		isLoading.value = true;
-		try {
-			await logoutUser();
-			await checkUserAuthenticated();
-
-			serverErrorMsg.value = "";
-		} catch (error) {
-			if (error instanceof Error) {
-				serverErrorMsg.value = error.message;
-			}
-		} finally {
-			isLoading.value = false;
-		}
-	}
-
-	/**
-	 * Send a request to reset the client's password.
-	 */
-	async function runPasswordReset(oldPassword: string, newPassword: string) {
-		isLoading.value = true;
-		try {
-			await resetPassword(oldPassword, newPassword);
-
-			passwordResetRequired.value = false;
-
-			await checkUserAuthenticated();
-
-			serverErrorMsg.value = "";
-		} catch (error) {
-			if (error instanceof Error) {
-				serverErrorMsg.value = error.message;
-			}
-		} finally {
-			isLoading.value = false;
-		}
-	}
-
-	/**
-	 * Send a request to get the current authentication status of the user.
-	 * Checks if a user is authenticated to the server. On a successful
-	 * response, update the websocket mode of the user.
-	 */
-	async function checkUserAuthenticated() {
-		isLoading.value = true;
-		try {
-			const response = await authCheck();
-
-			isAuthenticated.value = response.userinfo?.authenticated ?? false;
-			authId.value = response.userinfo?.authId ?? "";
-			username.value = response.userinfo?.username ?? "";
-			displayName.value = response.userinfo?.dispayName ?? "";
-			permissions.clear();
-			response.userinfo?.permissions?.forEach((value) =>
-				permissions.add(value),
-			);
-
-			updateWebSocketMode();
-
-			serverErrorMsg.value = "";
-		} catch (error) {
-			if (error instanceof Error) {
-				serverErrorMsg.value = error.message;
-			}
-
-			isAuthenticated.value = false;
-		} finally {
-			isLoading.value = false;
-		}
-	}
-
-	/**
-	 * Check if the user has a specific permission.
+	 * Log the user in with the provided credentials and sync WebSocket mode.
 	 *
-	 * TODO: Potentially set up a protobuf structure
-	 * to allow for default persmissions to be identified
-	 * by an enum.
+	 * @throws {HttpApiError} When authentication fails.
+	 */
+	async function runLoginUser(
+		username_: string,
+		password: string,
+		options?: HttpRequestOptions,
+	): Promise<void> {
+		try {
+			const response = await loginUser(username_, password, options);
+			applySession(response.user, response.passwordResetRequired);
+		} catch (error) {
+			if (isAbortError(error)) {
+				return;
+			}
+			applySession(null, false);
+			throw error;
+		}
+	}
+
+	/**
+	 * Log the client out and refresh the session state from the server.
+	 *
+	 * @throws {HttpApiError} When logout or session refresh fails.
+	 */
+	async function runLogoutClient(options?: HttpRequestOptions): Promise<void> {
+		try {
+			await logoutUser(options);
+			const response = await authCheck(options);
+			applySession(response.user, false);
+		} catch (error) {
+			if (isAbortError(error)) {
+				return;
+			}
+			throw error;
+		}
+	}
+
+	/**
+	 * Reset the authenticated client's password and refresh session state.
+	 *
+	 * @throws {HttpApiError} When the password reset request fails.
+	 */
+	async function runPasswordReset(
+		oldPassword: string,
+		newPassword: string,
+		options?: HttpRequestOptions,
+	): Promise<void> {
+		try {
+			await resetPassword(oldPassword, newPassword, options);
+			const response = await authCheck(options);
+			applySession(response.user, false);
+		} catch (error) {
+			if (isAbortError(error)) {
+				return;
+			}
+			throw error;
+		}
+	}
+
+	/**
+	 * Query the server for the current authentication status and sync WebSocket mode.
+	 *
+	 * @throws {HttpApiError} When the auth check request fails.
+	 */
+	async function checkUserAuthenticated(
+		options?: HttpRequestOptions,
+	): Promise<void> {
+		try {
+			const response = await authCheck(options);
+			const resetRequired = response.user?.authenticated
+				? passwordResetRequiredState.value
+				: false;
+			applySession(response.user, resetRequired);
+		} catch (error) {
+			if (isAbortError(error)) {
+				return;
+			}
+			applySession(null, false);
+			throw error;
+		}
+	}
+
+	/**
+	 * Check whether the current user holds the given permission key.
 	 */
 	function hasPermission(permission: string): boolean {
-		return permissions.has(permission);
+		return permissions.value.has(permission);
 	}
 
 	/**
-	 * Changes the websocket mode to reflect the user's current
-	 * set of permissions. Note: The permissions on the server
-	 * will dictate whether the client will actually be able to
-	 * connect in the respective mode or not.
+	 * Reset all local authentication state and disconnect the WebSocket.
 	 */
-	function updateWebSocketMode() {
-		let mode: WebSocketModeType;
-
-		if (hasPermission("read_websocket")) {
-			if (hasPermission("write_websocket")) {
-				mode = WebSocketMode.DUPLEX;
-			} else {
-				mode = WebSocketMode.SIMPLEX;
-			}
-		} else {
-			mode = WebSocketMode.OFF;
-		}
-
-		setWebsocketMode(mode);
+	function clear(): void {
+		applySession(null, false);
 	}
 
 	return {
+		user,
 		isAuthenticated,
 		passwordResetRequired,
-		isLoading,
 		authId,
 		username,
 		displayName,
-		serverErrorMsg,
 		runLoginUser,
 		runLogoutClient,
 		runPasswordReset,
 		checkUserAuthenticated,
 		hasPermission,
+		clear,
 	};
 });

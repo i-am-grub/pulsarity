@@ -61,8 +61,13 @@
     to fix import paths when a `.proto` file imports another custom `.proto`
     file (for example, `import pulsarity._core._protobuf.ui_pb2 as ui__pb2`). Do
     not make other manual edits to generated files.
--   Verify protobuf changes with `uv run ty check` and `uv run pytest` after
-    regenerating.
+-   Verify protobuf changes with `uv run ty check`, `uv run pytest`,
+    `bun run proto:gen`, and `bun run type-check` after regenerating.
+-   **Backend HTTP/WS payload changes:** Because the frontend relies on synced
+    protobuf schemas and lightweight boundary mappers (including direct decoded
+    `protobufjs` instances on bulk/hot paths), verify affected consumers under
+    `frontend/src/api/` whenever changing backend HTTP/WS response shapes,
+    status codes, or omitted submessages.
 
 ## Verification Commands
 

@@ -1,34 +1,58 @@
 import { defineStore } from "pinia";
-import { reactive, ref } from "vue";
-import { getServerData } from "@/api/http";
+import { computed, shallowRef } from "vue";
+import {
+	getServerData,
+	type HttpRequestOptions,
+	type ServerInfo,
+} from "@/api/http";
+import { isAbortError } from "@/composables/useAsyncAction";
 
 /**
- * Store containing general server information
+ * Pinia store containing general server version and localization metadata.
  */
 export const useServerStore = defineStore("serverData", () => {
-	const systemVersion = ref("");
-	const systemName = ref("");
-	const languagePackVersion = ref("");
-	const languagePackKeys = reactive<string[]>([]);
+	const serverInfoState = shallowRef<ServerInfo | null>(null);
 
-	async function fetchServerData() {
+	const serverInfo = computed(() => serverInfoState.value);
+	const systemVersion = computed(() => serverInfoState.value?.version ?? "");
+	const systemName = computed(() => serverInfoState.value?.serverName ?? "");
+	const languagePackVersion = computed(
+		() => serverInfoState.value?.languageVersion ?? "",
+	);
+	const languagePackKeys = computed<readonly string[]>(
+		() => serverInfoState.value?.languagePacks ?? [],
+	);
+
+	/**
+	 * Fetch general server metadata from the backend.
+	 *
+	 * @throws {HttpApiError} When the request fails.
+	 */
+	async function fetchServerData(options?: HttpRequestOptions): Promise<void> {
 		try {
-			const data = await getServerData();
-			systemVersion.value = data.version;
-			systemName.value = data.serverName;
-			languagePackVersion.value = data.languageVersion;
-			languagePackKeys.length = 0;
-			data.languagePacks.forEach((value) => languagePackKeys.push(value));
+			serverInfoState.value = await getServerData(options);
 		} catch (error) {
-			console.error("Failed to load system data:", error);
+			if (isAbortError(error)) {
+				return;
+			}
+			throw error;
 		}
 	}
 
+	/**
+	 * Clear cached server metadata.
+	 */
+	function clear(): void {
+		serverInfoState.value = null;
+	}
+
 	return {
+		serverInfo,
 		systemName,
 		systemVersion,
 		languagePackVersion,
 		languagePackKeys,
 		fetchServerData,
+		clear,
 	};
 });

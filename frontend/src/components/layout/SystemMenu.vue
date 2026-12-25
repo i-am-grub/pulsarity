@@ -1,6 +1,7 @@
 <script setup lang="ts">
 	import { useServerStore } from "@/stores/server_data";
 	import { useAuthenticationStore } from "@/stores/auth";
+	import { useAsyncAction } from "@/composables/useAsyncAction";
 	import LoginComponent from "@/components/auth/Login.vue";
 	import PasswordResetComponent from "@/components/auth/PasswordReset.vue";
 
@@ -8,6 +9,9 @@
 
 	const serverStore = useServerStore();
 	const authStore = useAuthenticationStore();
+	const { isLoading: isLoggingOut, run: handleLogout } = useAsyncAction(() =>
+		authStore.runLogoutClient(),
+	);
 
 	let password: string | undefined = undefined;
 
@@ -52,7 +56,7 @@
 				/>
 				<template v-else>
 					<p><RouterLink to="/admin">Admin console</RouterLink></p>
-					<button @click="authStore.runLogoutClient">Logout</button>
+					<button :disabled="isLoggingOut" @click="handleLogout">Logout</button>
 				</template>
 			</template>
 

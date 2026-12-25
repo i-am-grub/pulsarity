@@ -1,0 +1,249 @@
+import { computed, readonly, shallowRef } from "vue";
+import { pulsarity } from "@/protobuf/pulsarity_pb";
+import { createWebSocketConnection } from "./connection";
+import {
+	assertNever,
+	type ClientToWorkerMessage,
+	toOwnedUint8Array,
+	WebSocketConnectionState,
+	type WebSocketConnectionStateType,
+	WebSocketMode,
+	type WebSocketModeType,
+	type WorkerToClientMessage,
+} from "./types";
+
+export type WsEventDispatcher = (message: pulsarity.ws.WebsocketEvent) => void;
+
+const wsModeState = shallowRef<WebSocketModeType>(WebSocketMode.OFF);
+const wsConnectionStateRef = shallowRef<WebSocketConnectionStateType>(
+	WebSocketConnectionState.DISCONNECTED,
+);
+
+let eventDispatcher: WsEventDispatcher | null = null;
+
+/**
+ * Active WebSocket access mode (`OFF`, `SIMPLEX`, or `DUPLEX`).
+ */
+export const wsMode = readonly(wsModeState);
+
+/**
+ * Active WebSocket transport lifecycle state.
+ */
+export const wsConnectionState = readonly(wsConnectionStateRef);
+
+/**
+ * Whether the client currently has an open duplex connection capable of sending
+ * events back to the server.
+ */
+export const isDuplexConnected = computed(
+	() =>
+		wsModeState.value === WebSocketMode.DUPLEX &&
+		wsConnectionStateRef.value === WebSocketConnectionState.CONNECTED,
+);
+
+/**
+ * Register the single router callback that handles decoded incoming events.
+ */
+export function setEventDispatcher(dispatcher: WsEventDispatcher | null): void {
+	eventDispatcher = dispatcher;
+}
+
+function applyStatus(
+	mode: WebSocketModeType,
+	connectionState: WebSocketConnectionStateType,
+): void {
+	wsModeState.value = mode;
+	wsConnectionStateRef.value = connectionState;
+}
+
+function dispatchEventPayload(payload: Uint8Array): void {
+	let message: pulsarity.ws.WebsocketEvent;
+	try {
+		message = pulsarity.ws.WebsocketEvent.decode(payload);
+	} catch (error) {
+		console.error("Failed to decode WebSocket event payload:", error);
+		return;
+	}
+
+	if (eventDispatcher === null) {
+		console.warn(
+			"Received WebSocket message before event router was initialized:",
+			message.eventId,
+		);
+		return;
+	}
+
+	eventDispatcher(message);
+}
+
+interface WsTransport {
+	setMode(mode: WebSocketModeType): void;
+	send(payload: Uint8Array<ArrayBuffer>): boolean;
+	close(): void;
+}
+
+function createTabId(): string {
+	if (
+		typeof crypto !== "undefined" &&
+		typeof crypto.randomUUID === "function"
+	) {
+		return `pulsarity-ws-tab:${crypto.randomUUID()}`;
+	}
+	return `pulsarity-ws-tab:${String(Date.now())}-${String(Math.random())}`;
+}
+
+function createSharedWorkerTransport(): WsTransport {
+	const worker = new SharedWorker(new URL("./worker.ts", import.meta.url), {
+		name: "pulsarity-websocket-worker",
+		type: "module",
+	});
+	let closed = false;
+	let releaseTabLock: (() => void) | null = null;
+
+	function postToWorker(
+		message: ClientToWorkerMessage,
+		transfer?: Transferable[],
+	): void {
+		if (closed) {
+			return;
+		}
+		if (transfer !== undefined) {
+			worker.port.postMessage(message, transfer);
+		} else {
+			worker.port.postMessage(message);
+		}
+	}
+
+	worker.port.onmessage = (event: MessageEvent<WorkerToClientMessage>) => {
+		const message = event.data;
+		switch (message.action) {
+			case "status":
+				applyStatus(message.wsMode, message.connectionState);
+				break;
+			case "ping":
+				postToWorker({ action: "pong" });
+				break;
+			case "event":
+				dispatchEventPayload(message.payload);
+				break;
+			default:
+				assertNever(message);
+		}
+	};
+	worker.port.start();
+
+	const locks: LockManager | undefined = (navigator as { locks?: LockManager })
+		.locks;
+	if (locks !== undefined) {
+		const tabId = createTabId();
+		void locks
+			.request(tabId, () => {
+				postToWorker({ action: "register", tabId });
+				return new Promise<void>((resolve) => {
+					if (closed) {
+						resolve();
+						return;
+					}
+					releaseTabLock = resolve;
+				});
+			})
+			.catch(() => undefined);
+	}
+
+	function close(): void {
+		if (closed) {
+			return;
+		}
+		window.removeEventListener("pagehide", close);
+		postToWorker({ action: "disconnect" });
+		closed = true;
+		releaseTabLock?.();
+		releaseTabLock = null;
+		worker.port.onmessage = null;
+		// Defer port.close() so the queued "disconnect" message flushes to the
+		// worker before Chromium disentangles the MessagePort.
+		setTimeout(() => {
+			worker.port.close();
+		}, 0);
+		applyStatus(WebSocketMode.OFF, WebSocketConnectionState.DISCONNECTED);
+	}
+
+	window.addEventListener("pagehide", close);
+
+	return {
+		setMode(mode: WebSocketModeType): void {
+			postToWorker({ action: "set_mode", wsMode: mode });
+		},
+		send(payload: Uint8Array<ArrayBuffer>): boolean {
+			if (closed) {
+				return false;
+			}
+			postToWorker({ action: "send", payload }, [payload.buffer]);
+			return true;
+		},
+		close,
+	};
+}
+
+function createDirectTransport(): WsTransport {
+	const connection = createWebSocketConnection({
+		onStatusChange(status) {
+			applyStatus(status.mode, status.connectionState);
+		},
+		onEventPayload(payload) {
+			dispatchEventPayload(payload);
+		},
+	});
+
+	function close(): void {
+		window.removeEventListener("pagehide", close);
+		connection.dispose();
+	}
+
+	window.addEventListener("pagehide", close);
+
+	return {
+		setMode(mode: WebSocketModeType): void {
+			connection.setMode(mode);
+		},
+		send(payload: Uint8Array<ArrayBuffer>): boolean {
+			return connection.send(payload);
+		},
+		close,
+	};
+}
+
+const transport: WsTransport =
+	typeof SharedWorker !== "undefined"
+		? createSharedWorkerTransport()
+		: createDirectTransport();
+
+/**
+ * Close this tab's WebSocket transport connection and release resources.
+ */
+export function closeWebsocketConnection(): void {
+	transport.close();
+}
+
+/**
+ * Update this tab's requested WebSocket access mode.
+ */
+export function setWebsocketMode(mode: WebSocketModeType): void {
+	transport.setMode(mode);
+}
+
+/**
+ * Encode and send a WebSocket event to the server.
+ *
+ * Returns `true` when the message was dispatched over an open duplex
+ * connection, or `false` if the client is not currently connected in duplex
+ * mode.
+ */
+export function sendEventMessage(event: pulsarity.ws.WebsocketEvent): boolean {
+	if (!isDuplexConnected.value) {
+		return false;
+	}
+
+	const encoded = pulsarity.ws.WebsocketEvent.encode(event).finish();
+	return transport.send(toOwnedUint8Array(encoded));
+}
