@@ -70,10 +70,10 @@ def generate_api_application() -> Starlette:
 
 
 def generate_pulsarity_application() -> Starlette:
-    """Generates the Pulsarity application with CORS middlesware and routing.
+    """Generates the Pulsarity application with CORS middleware and routing.
 
-    File serving app is mounted to the root of the domain (`/`) and the
-    api application is mounted to (`/api`)
+    The API application is mounted at `/api`, optional built documentation is
+    mounted at `/docs`, and the optional frontend SPA is mounted at `/`.
 
     Returns:
         The webserver application
@@ -83,6 +83,22 @@ def generate_pulsarity_application() -> Starlette:
     ]
 
     try:
+        docs_app = StaticFiles(
+            directory=Path(files("pulsarity") / "docs"),  # ty: ignore[invalid-argument-type]
+            html=True,
+        )
+
+    except RuntimeError:
+        msg = (
+            "Servable documentation files were not found at pulsarity.docs. "
+            "Documentation will not be served at /docs."
+        )
+        logger.warning(msg)
+
+    else:
+        routes.append(Mount(path="/docs", app=docs_app, name="docs"))
+
+    try:
         spa_app = SPAStaticFiles(
             directory=Path(files("pulsarity") / "frontend"),  # ty: ignore[invalid-argument-type]
             html=True,
@@ -90,7 +106,7 @@ def generate_pulsarity_application() -> Starlette:
 
     except RuntimeError:
         msg = (
-            "Servable front-end files were not found at pulsartiy.frontend."
+            "Servable front-end files were not found at pulsarity.frontend. "
             "The application will run headless."
         )
         logger.warning(msg)

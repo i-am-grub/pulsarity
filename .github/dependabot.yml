@@ -20,3 +20,23 @@ updates:
         update-types:
           - minor
           - patch
+
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    versioning-strategy: "auto"
+    cooldown:
+      default-days: 7
+    groups:
+      prod-deps:
+        dependency-type: "production"
+        update-types:
+          - minor
+          - patch
+      dev-deps:
+        dependency-type: "development"
+        update-types:
+          - minor
+          - patch
+

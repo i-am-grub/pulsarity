@@ -68,6 +68,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["backend/pulsarity"]
 exclude = [".gitignore"]
+artifacts = ["backend/pulsarity/frontend/**", "backend/pulsarity/docs/**"]
 
 [tool.hatch.version]
 source = "versioningit"
@@ -115,7 +116,7 @@ pulsarity-localization = { workspace = true }
 members = ["localization"]
 
 [tool.ty.src]
-include = ["backend"]
+include = ["backend", "localization", "tests"]
 exclude = ["backend/pulsarity/_core/_protobuf"]
 
 [tool.ty.rules]
@@ -123,8 +124,8 @@ all = "error"
 
 [tool.ruff.lint]
 exclude = [
-    "tests/*",
     "docs/*",
+    "backend/pulsarity/docs/*",
     ".mypy_cache",
     "env",
     "backend/pulsarity/_core/_protobuf/*",
@@ -181,6 +182,18 @@ select = [
 ]
 ignore = ["COM812"]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+    "D2",
+    "D3",
+    "D4",
+    "INP001",
+    "PLR2004",
+    "S101",
+    "S105",
+    "S106",
+]
+
 [tool.ruff.format]
 docstring-code-format = true
 exclude = ["backend/pulsarity/_core/_protobuf/*"]
@@ -193,6 +206,20 @@ addopts = "--no-cov-on-fail --showlocals --strict-markers"
 asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["backend/pulsarity", "localization/src/pulsarity_localization"]
+branch = true
+omit = ["backend/pulsarity/_core/_protobuf/*"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "@abstractmethod",
+    "raise NotImplementedError",
+    "^\\s*\\.\\.\\.$",
+]
 
 [tool.uv]
 exclude-newer = "7 days"

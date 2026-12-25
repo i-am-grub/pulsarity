@@ -16,10 +16,12 @@ from pulsarity._core.utils import background
 from pulsarity._core.utils.asyncio import ensure_async
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable
+    from collections.abc import AsyncGenerator, Awaitable, Callable
 
     from pulsarity._core._protobuf.websocket_pb2 import EventID
     from pulsarity._core.events._base import ServerEventData
+
+    type EventCallback = Callable[..., Awaitable[None] | None]
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +31,7 @@ class _EvtCallbackData:
     """Dataclass used for containing event callback data."""
 
     priority: EvtPriority
-    func: Callable[..., None]
+    func: EventCallback
     default_data: dict[str, Any]
 
     _counter: ClassVar[itertools.count[int]] = itertools.count()
@@ -113,7 +115,7 @@ class EventBroker:
     @classmethod
     def register_event_callback(
         cls,
-        callback: Callable[..., None],
+        callback: EventCallback,
         event: EventID,
         *,
         priority: EvtPriority = EvtPriority.LOWEST,
@@ -136,7 +138,7 @@ class EventBroker:
     @classmethod
     def unregister_event_callback(
         cls,
-        callback: Callable[..., None],
+        callback: EventCallback,
         event: EventID,
     ) -> None:
         """Unregister an event callback.

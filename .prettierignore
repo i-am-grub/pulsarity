@@ -1,0 +1,6 @@
+frontend/src/protobuf/pulsarity_pb.*
+backend/pulsarity/frontend/
+node_modules/
+dist/
+.venv/
+docs/_build/

@@ -17,31 +17,17 @@ workflow.
 │       ├── _core/           # Internal backend implementation (not for external plugins)
 │       │   └── _protobuf/   # Generated protobuf modules and .pyi stubs (only edit for import-path fixes)
 │       └── _native/         # Built-in plugin-style implementations auto-imported at startup
-├── frontend/                # (Planned, not yet migrated) Vue frontend (Vue, Vite, Bun)
+├── frontend/                # Vue frontend source (Vue, Vite, Bun)
 ├── protobuf/                # Protocol Buffer definitions (.proto) and regeneration guide
 ├── tests/                   # Backend pytest suite
 ├── localization/            # Standalone uv workspace package (pulsarity-localization)
 └── docs/                    # Sphinx documentation (development/, project_dev/, plugin_dev/)
 ```
 
-### Backend Package Map (`backend/pulsarity/`)
-
-| Path | Scope | Responsibility |
-| :--- | :--- | :--- |
-| `api/` (`async/`, `sync/`) | Public | Restricted plugin interface (`pulsarity.api`), including `async/` and `sync/` subpackage placeholders |
-| `api/events.py` | Public | Exposes event callback registration (`EventID`, `EvtPriority`) wrapping `_core/events/` via `ctx.event_broker` |
-| `api/ruleset.py` | Public | Exposes ruleset base classes, `SoloRuleset`/`SoloLapsManager`, and `register_ruleset` wrapping `_core/race/` and `_core/timing_interface/` |
-| `api/ui.py` | Public | Exposes `UIPage`, `UIETree`, `UI*Field`, and `SystemDefaultPerms` wrapping `_core/user_interface/` and `_core/database/` |
-| `_core/ctx.py` | Internal | Holds process-wide singletons (`event_broker`, `race_manager`, `timer_manager`, `evt_loop`) and per-request/WebSocket `ContextVar`s |
-| `_core/database/` | Internal | Tortoise ORM models for `system_db` (users, roles, permissions) and `event_db` (events, heats, slots, pilots, laps, signals, formats) |
-| `_core/events/` | Internal | Priority-ordered `EventBroker`, server/client event definitions, and WebSocket event pub/sub registry |
-| `_core/race/` | Internal | Race state machine (`RaceManager`, `RaceStateManager`), active ruleset lifecycle, and lap/signal metrics calculation |
-| `_core/timing_interface/` | Internal | Lap timer abstraction (`TimerInterface`) and `TimerInterfaceManager` lap/signal ingestion queues |
-| `_core/user_interface/` | Internal | Server-driven UI page and element registry with permission filtering and live `UIElementUpdate` notifications |
-| `_core/utils/` | Internal | Config, logging, environment detection, background task tracking, WebSocket connection tracking, sorted collections, and crypto |
-| `_core/webserver/` | Internal | Granian/Starlette ASGI app, SPA fallback, session/cookie auth, HTTP `@endpoint` routing, and `/ws/*` WebSockets |
-| `_core/_protobuf/` | Internal | Auto-generated Python Protobuf modules and `.pyi` stubs compiled from `protobuf/*.proto` (only edit for import-path fixes) |
-| `_native/` (`rulesets/`) | Internal | Auto-imported built-in rulesets (`fastest_lap`, `fastest_consec`, `first_to_lap`, `most_laps`, `most_progress`) built on `pulsarity.api` |
+For a detailed breakdown of the backend package layout and subsystem
+responsibilities, see
+[Backend Architecture & Data-Flow Overview](docs/development/architecture.md)
+and [Backend Architecture](docs/project_dev/backend/index.md).
 
 ## Development Setup
 
@@ -52,8 +38,7 @@ workflow.
     `3.15t` on Ubuntu and macOS)
 -   **Protobuf compiler (`protoc`)** — see `protobuf/README.md` for required
     tooling and versions
--   **Bun** *(for the planned `frontend/` migration)* — frontend runtime and
-    package manager
+-   **Bun** — frontend runtime and package manager
 
 ### Backend Commands
 
@@ -108,18 +93,25 @@ Run these from the repository root:
 
 ### Documentation Commands
 
-See [Building the Documentation Locally](docs/development/local_docs.rst) for
-installing the `docs` dependency group and building the HTML documentation
-with Sphinx.
+Run these from the repository root:
 
-### Frontend Commands (Planned)
+-   **Install the `docs` dependency group:**
 
-> `frontend/` has not yet been migrated into this repository. These commands
-> apply once the migration lands and should be run from the `frontend/`
-> directory (`cd frontend`). Until then, built frontend assets can be placed or
-> symlinked at `backend/pulsarity/frontend/index.html` to be served by the
-> backend—see
-> [Running the Full Stack Application](docs/development/full_stack_dev.rst).
+    ```bash
+    uv sync --group docs
+    ```
+
+-   **Build the HTML documentation** (outputs to `backend/pulsarity/docs`,
+    which `uv run pulsarity` automatically mounts and serves at `/docs`;
+    doctree caches are written to `docs/_build/doctrees`):
+
+    ```bash
+    uv run sphinx-build -b html -d docs/_build/doctrees docs backend/pulsarity/docs
+    ```
+
+### Frontend Commands
+
+Run these from the repository root:
 
 -   **Install dependencies:**
 
@@ -127,10 +119,26 @@ with Sphinx.
     bun install
     ```
 
--   **Start the local development server:**
+-   **Start the local development server** (Vite HMR at `http://localhost:3000`,
+    proxying `/api` HTTP/WebSocket requests and `/docs` to
+    `http://localhost:5000`):
 
     ```bash
     bun run dev
+    ```
+
+    Run `uv run pulsarity` in a separate terminal for full-stack development.
+    If you change the backend port away from `5000`, update
+    `server.proxy["/api"].target` and `server.proxy["/docs"].target` in
+    `vite.config.ts` to match.
+
+-   **Build the production bundle** (outputs to
+    `backend/pulsarity/frontend/index.html`, which `uv run pulsarity`
+    automatically mounts and serves at `/`; without a build, the backend runs
+    headless):
+
+    ```bash
+    bun run build
     ```
 
 -   **Run the type checker:**
@@ -139,13 +147,28 @@ with Sphinx.
     bun run type-check
     ```
 
--   **Run the formatter:**
+-   **Run the linter:**
+
+    ```bash
+    bun run lint
+    ```
+
+-   **Format code / check formatting:**
 
     ```bash
     bun run format
+    bun run format:check
     ```
 
-No frontend linter or test command is configured yet.
+-   **Run unit and component tests:**
+
+    ```bash
+    bun run test
+    bun run test:watch
+    ```
+
+    Tests run with Vitest in `happy-dom` and are colocated next to source files
+    as `frontend/src/**/*.test.ts`.
 
 ## Development Guidelines
 
@@ -159,32 +182,31 @@ contract between the frontend and backend.
     modifying definitions in `protobuf/`.
 -   Follow the regeneration, import-path fix, and verification workflow in
     [protobuf/README.md](protobuf/README.md) whenever modifying `.proto` files,
-    and commit the updated generated files alongside your changes.
+    and commit the updated generated files alongside your changes:
+    -   **Regenerate Python files:**
 
-## Development Guidelines
+        ```bash
+        protoc --proto_path=protobuf --python_out=backend/pulsarity/_core/_protobuf --pyi_out=backend/pulsarity/_core/_protobuf protobuf/*.proto
+        ```
 
-### Protocol Buffers
+    -   **Regenerate frontend TypeScript/JavaScript files:**
 
-All REST API and WebSocket communication between the backend and frontend is
-serialized using Protocol Buffers. These `.proto` files are the communication
-contract between the frontend and backend.
-
--   Follow [Protobuf Best Practices](https://protobuf.dev/best-practices/) when
-    modifying definitions in `protobuf/`.
--   Follow the regeneration, import-path fix, and verification workflow in
-    [protobuf/README.md](protobuf/README.md) whenever modifying `.proto` files,
-    and commit the updated generated files alongside your changes.
+        ```bash
+        bun run proto:gen
+        ```
 
 ### Backend
 
 -   **Documentation:** Current development guides live in `docs/development/`
     and `docs/project_dev/backend/` (see
     [Backend Architecture & Data-Flow Overview](docs/development/architecture.md)
-    and [Backend Architecture](docs/project_dev/backend/index.rst); additional
+    and [Backend Architecture](docs/project_dev/backend/index.md); additional
     frontend architecture docs under `docs/project_dev/frontend` are planned).
--   **Data-Driven Design:** Build data structures using Python standard library
-    collections (`dataclass`, `TypedDict`, `NamedTuple`, `dict`, `list`, etc.).
-    Do not introduce Pydantic or third-party validation models.
+-   **Python Data Modeling:** Model domain records and configurations using
+    Python standard library primitives (`dataclass`, `NamedTuple`, `TypedDict`,
+    `Enum`/`Flag`, `dict`, `tuple`) with pure helper functions and lookup
+    tables where appropriate. Do not introduce Pydantic or third-party
+    validation libraries.
 -   **Free-threading awareness:** CI tests free-threaded Python builds
     (`3.14t`, `3.15t`). Avoid relying on the GIL for thread safety and keep
     C-extension compatibility in mind.
@@ -201,36 +223,29 @@ contract between the frontend and backend.
     -   Project versions are managed dynamically via `versioningit` git tags
         (`pulsarity-v*`); do not hardcode version numbers in `pyproject.toml`.
 -   **Static checks:** `ruff` enforces a strict ruleset (including Google-style
-    docstrings, `SLOT`, `PTH`, `TC`, `EM`, `TRY`, and `T20`), and `ty` treats
-    all rules as errors (`[tool.ty.rules] all = "error"`). Both exclude
-    `backend/pulsarity/_core/_protobuf/`, and `ty` currently checks `backend/`
-    only.
+    docstrings on production code, `SLOT`, `PTH`, `TC`, `EM`, `TRY`, `T20`, and
+    `PT` on `tests/`), and `ty` treats all rules as errors
+    (`[tool.ty.rules] all = "error"`). Both exclude
+    `backend/pulsarity/_core/_protobuf/`, and both check `backend/`,
+    `localization/`, and `tests/`.
 -   **Quality gates:**
     -   Before committing: run formatting (`uv run ruff format .`).
     -   During development: you may run targeted `pytest` subsets
         (`uv run pytest tests/...`) for faster feedback, as tests for the race
         state machine and authentication requests (which include artificial
         security delays) can take longer to run.
+    -   **Test coverage:** Pure functions and deterministic logic must maintain
+        100% statement and branch coverage, while impure functions should be
+        tested within reason. Check coverage locally with `uv run pytest --cov`.
     -   Before opening a PR: ensure formatting check, linting
         (`uv run ruff check`), type checking (`uv run ty check`), and the full
         unit test suite (`uv run pytest`) pass.
--   **Testing & fixtures (`tests/conftest.py`):**
-    -   `context_and_cleanup` (`autouse=True`) initializes `ctx.evt_loop`,
-        `ctx.event_broker`, `ctx.race_manager`, and `ctx.timer_manager` per
-        test, then awaits `background.shutdown(5)` and calls `clear_register()`
-        on teardown to clear `TimerInterfaceManager`, `RaceRulesetManager`,
-        `EventBroker`, and UI element/page stores.
-    -   `database_init` (`autouse=True`) initializes in-memory SQLite Tortoise
-        ORM databases (`system` and `event`), generates schemas, runs
-        `setup_default_objects()`, and closes connections on teardown.
-    -   Reuse shared fixtures in `tests/conftest.py` instead of re-creating
-        app/DB state: `client`, `user_creds`, and `authed_client` for ASGI HTTP
-        tests (`httpx2.AsyncClient`), and `limited_schedule`,
-        `limited_no_ot_schedule`, `unlimited_schedule`, `basic_event`,
-        `basic_raceclass`, `basic_round`, `basic_heat`, and `basic_slot` for
-        race domain tests.
+-   **Testing & fixtures:** Reuse the shared `autouse` and domain fixtures in
+    [tests/conftest.py](tests/conftest.py) (database/context lifecycle, HTTP
+    clients, and race domain objects) instead of re-creating app or database
+    state in individual tests.
 
-### Frontend (Planned)
+### Frontend
 
 -   **Documentation:** Dedicated frontend architecture docs are planned under
     `docs/project_dev/frontend`.
@@ -238,10 +253,14 @@ contract between the frontend and backend.
     fast, efficient UI updates. Load data from the backend on demand and unload
     it when it is no longer needed; keep data in memory only if it is small and
     frequently accessed.
--   **Formatting:** Code is formatted with Prettier. Run `bun run format` before
-    committing.
--   **Linting:** We plan to adopt a frontend linter in the future; keep code
-    clean and idiomatic in the meantime.
+-   **Formatting:** Code is formatted with Prettier. Run `bun run format`
+    before committing.
+-   **Linting:** ESLint is configured in `eslint.config.mjs` with strict Vue and
+    type-checked TypeScript rules. Run `bun run lint` before opening a PR (or
+    `bun run lint:fix` to auto-fix).
+-   **Testing:** Unit and component tests are configured in `vitest.config.ts`
+    using Vitest, `happy-dom`, and `@vue/test-utils`. Colocate tests next to
+    source files (`*.test.ts`) and run `bun run test` before opening a PR.
 
 ### Localization
 
@@ -253,6 +272,11 @@ cadence than the main application.
 -   Its dependencies in `localization/pyproject.toml` are intentionally left
     unpinned for compatibility across multiple versions of Pulsarity—do not pin
     them to exact versions.
+-   **Default/fallback locale (`en-us`):**
+    `localization/src/pulsarity_localization/locals/en-us.json` is the default
+    and fallback locale pack. Whenever a new `messages` or `pluralization` key
+    is introduced—whether in the frontend or in another locale file under
+    `locals/`—an `en-us` entry must also be added to `en-us.json`.
 -   Note licensing: the root project is licensed under **Apache-2.0**, while
     `localization/` is licensed under **MIT**.
 

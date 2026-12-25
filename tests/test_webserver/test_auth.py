@@ -1,67 +1,51 @@
-"""
-Test authenticating to the server
-"""
+"""Tests for HTTP authentication and permission enforcement."""
 
-import pytest
-from httpx2 import AsyncClient
+from typing import TYPE_CHECKING
 
 from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.database import Permission, Role, SystemDefaultPerms, User
+from pulsarity._core.webserver._status_codes import HTTPStatusCodes
+
+if TYPE_CHECKING:
+    from httpx2 import AsyncClient
 
 
-@pytest.mark.asyncio
-async def test_webserver_unauthorized(client: AsyncClient):
-    """
-    Test accessing the ability to access a privileged route without
-    being logged in
-    """
+async def test_webserver_unauthorized(client: AsyncClient) -> None:
+    """Verify accessing a privileged route without logging in returns 401."""
     response = await client.get("/pilots")
-    assert response.status_code == 401
+    assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-@pytest.mark.asyncio
-async def test_webserver_lack_permissions(client: AsyncClient):
-    """
-    Test accessing a priviledged route while being logged in,
-    but without proper permissions
-    """
-
-    permissions_: set[Permission] = set()
-    permissions = await Permission.all()
-    for permission in permissions:
-        if permission.value != SystemDefaultPerms.READ_PILOTS:
-            permissions_.add(permission)
+async def test_webserver_lack_permissions(client: AsyncClient) -> None:
+    """Verify authenticated access without the required permission returns 403."""
+    permissions = [
+        permission
+        for permission in await Permission.all()
+        if permission.value != SystemDefaultPerms.READ_PILOTS
+    ]
 
     role = await Role.create(name="TEST")
-    await role.add_permissions(*permissions_)
-
-    roles: set[Role] = set()
-    roles.add(role)
+    await role.add_permissions(*permissions)
 
     user = await User.create(username="foo")
-    await user.roles.add(*roles)
+    await user.roles.add(role)
     await User.update_user_password(user.auth_id, "bar")
 
-    message = http_pb2.LoginRequest()
-    message.username = "foo"
-    message.password = "bar"
-
-    header = {"Content-Type": "application/x-protobuf"}
+    message = http_pb2.LoginRequest(username="foo", password="bar")
     response = await client.post(
-        "/login", content=message.SerializeToString(), headers=header
+        "/login",
+        content=message.SerializeToString(),
+        headers={"Content-Type": "application/x-protobuf"},
     )
 
-    assert response.status_code == 200
+    assert response.status_code == HTTPStatusCodes.OK
     assert response.cookies
 
     response = await client.get("/pilots")
-    assert response.status_code == 403
+    assert response.status_code == HTTPStatusCodes.FORBIDDEN
 
 
-@pytest.mark.asyncio
-async def test_webserver_authorized(authed_client: AsyncClient):
-    """
-    Test accessing a route while being logged in with proper permissions
-    """
+async def test_webserver_authorized(authed_client: AsyncClient) -> None:
+    """Verify accessing a route with valid credentials and permissions returns 200."""
     response = await authed_client.get("/pilots")
-    assert response.status_code == 200
+    assert response.status_code == HTTPStatusCodes.OK

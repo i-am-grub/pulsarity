@@ -21,6 +21,7 @@ release = pulsarity.__version__
 extensions = [
     "myst_parser",
     "sphinx_copybutton",
+    "sphinx_substitution_extensions",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",
     "sphinx.ext.intersphinx",
@@ -75,8 +76,12 @@ autodoc_default_options = {
 # -- MySt  ---------------------------------------
 # https://myst-parser.readthedocs.io/en/stable/syntax/optional.html#syntax-extensions
 
-myst_enable_extensions = ["alert"]
+myst_enable_extensions = ["alert", "substitution"]
 myst_fence_as_directive = ["mermaid"]
+myst_substitutions = {
+    "version": version,
+    "release": release,
+}
 
 
 # -- Napoleon  ---------------------------------------

@@ -6,5 +6,8 @@
     "charliermarsh.ruff",
     "njpwerner.autodocstring",
     "astral-sh.ty",
+    "Vue.volar",
+    "ms-vscode.vscode-typescript-next",
+    "esbenp.prettier-vscode"
   ]
 }

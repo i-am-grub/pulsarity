@@ -4,25 +4,25 @@ Test the race manager
 
 import asyncio
 import time
+from typing import TYPE_CHECKING
 
 import pytest
-import pytest_asyncio
-
-from pulsarity._core.database import RaceFormat
 from pulsarity._core.race._state import RaceStateManager, RaceStatus
 from pulsarity._core.race.ruleset import RulesetCustomFields, SafeRaceFormat
 from pulsarity._core.utils import background
 
-
-@pytest_asyncio.fixture(name="race_manager", loop_scope="function")
-async def _race_manager():
-    """
-    Setup the RaceStateManager and shutdown background tasks
-    """
-    yield RaceStateManager()
+if TYPE_CHECKING:
+    from pulsarity._core.database import RaceFormat
 
 
-def schedule_to_safe(schedule: RaceFormat):
+@pytest.fixture(name="race_manager")
+def _race_manager() -> RaceStateManager:
+    """Provide a fresh RaceStateManager instance."""
+    return RaceStateManager()
+
+
+def schedule_to_safe(schedule: RaceFormat) -> SafeRaceFormat[RulesetCustomFields]:
+    """Convert a database RaceFormat into an immutable SafeRaceFormat."""
     return SafeRaceFormat(
         stage_time_sec=schedule.stage_time_sec,
         random_stage_delay=schedule.random_stage_delay,
@@ -46,70 +46,112 @@ def future_schedule(limited_schedule: RaceFormat, race_manager: RaceStateManager
     return schedule_offset
 
 
-@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "underway", "finished", "prerace", "preparation"),
+    [
+        pytest.param(RaceStatus.READY, False, False, True, False, id="ready"),
+        pytest.param(RaceStatus.SCHEDULED, False, False, True, True, id="scheduled"),
+        pytest.param(RaceStatus.STAGING, False, False, True, True, id="staging"),
+        pytest.param(RaceStatus.RACING, True, False, False, False, id="racing"),
+        pytest.param(RaceStatus.OVERTIME, True, True, False, False, id="overtime"),
+        pytest.param(RaceStatus.PAUSED, False, False, False, False, id="paused"),
+        pytest.param(RaceStatus.STOPPED, False, True, False, False, id="stopped"),
+    ],
+)
+def test_race_status_group_properties(
+    status: RaceStatus,
+    underway: bool,
+    finished: bool,
+    prerace: bool,
+    preparation: bool,
+) -> None:
+    """Verify RaceStatus boolean grouping properties for every state."""
+    assert status.is_underway is underway
+    assert status.is_finished is finished
+    assert status.is_prerace is prerace
+    assert status.is_preparation is preparation
+
+
 async def test_default_status(race_manager: RaceStateManager):
     """
     Test stopping a race when a race isn't running
     """
-    assert race_manager.status == RaceStatus.READY
+    assert race_manager.status is RaceStatus.READY
     race_manager.stop_race()
-    assert race_manager.status == RaceStatus.READY
+    assert race_manager.status is RaceStatus.READY
 
 
-@pytest.mark.asyncio
+async def test_unlimited_overtime_enters_overtime_until_stopped(
+    race_manager: RaceStateManager,
+) -> None:
+    """Verify overtime_sec < 0 enters unlimited OVERTIME until stop_race is called."""
+    safe_format = SafeRaceFormat(
+        stage_time_sec=0,
+        random_stage_delay=0,
+        unlimited_time=False,
+        race_time_sec=0,
+        overtime_sec=-1,
+        fields=RulesetCustomFields(),
+    )
+    race_manager.schedule_race(safe_format, assigned_start=time.monotonic() + 0.02)
+    await asyncio.sleep(0.06)
+
+    assert race_manager.status is RaceStatus.OVERTIME
+    race_manager.stop_race()
+    assert race_manager.status is RaceStatus.STOPPED
+
+
 async def test_past_schedule(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
     """
     Test scheduling a race that was set to start in the past
     """
-    assert race_manager.status == RaceStatus.READY
+    assert race_manager.status is RaceStatus.READY
 
     now = time.monotonic() - 0.1
 
     safe_format = schedule_to_safe(limited_schedule)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="past"):
         race_manager.schedule_race(safe_format, assigned_start=now)
 
-    assert race_manager.status == RaceStatus.READY
+    assert race_manager.status is RaceStatus.READY
 
 
-@pytest.mark.asyncio
 async def test_limited_sequence(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
     """
     Test a full race sequenece with limited time schedule
     """
-    assert race_manager.status == RaceStatus.READY
+    assert race_manager.status is RaceStatus.READY
 
     offset = future_schedule(limited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset)
 
-    assert race_manager.status == RaceStatus.STAGING
+    assert race_manager.status is RaceStatus.STAGING
 
     await asyncio.sleep(limited_schedule.stage_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
 
     await asyncio.sleep(limited_schedule.race_time_sec)
 
-    assert race_manager.status == RaceStatus.OVERTIME
+    assert race_manager.status is RaceStatus.OVERTIME
 
     await asyncio.sleep(limited_schedule.overtime_sec)
 
-    assert race_manager.status == RaceStatus.STOPPED
+    assert race_manager.status is RaceStatus.STOPPED
     assert race_manager._program_handle is None
 
     race_manager.reset()
-    assert race_manager.status == RaceStatus.READY
+    assert race_manager.status is RaceStatus.READY
 
 
-@pytest.mark.asyncio
 async def test_scheduled_stopped(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
@@ -118,17 +160,16 @@ async def test_scheduled_stopped(
     """
     future_schedule(limited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     race_manager.stop_race()
 
-    assert race_manager.status == RaceStatus.READY
+    assert race_manager.status is RaceStatus.READY
     assert race_manager._program_handle is None
 
     await background.shutdown(1)
 
 
-@pytest.mark.asyncio
 async def test_staging_stopped(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
@@ -137,19 +178,18 @@ async def test_staging_stopped(
     """
     offset = future_schedule(limited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset + 0.1)
 
-    assert race_manager.status == RaceStatus.STAGING
+    assert race_manager.status is RaceStatus.STAGING
 
     race_manager.stop_race()
 
-    assert race_manager.status == RaceStatus.READY
+    assert race_manager.status is RaceStatus.READY
     assert race_manager._program_handle is None
 
 
-@pytest.mark.asyncio
 async def test_racing_stopped(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
@@ -158,21 +198,20 @@ async def test_racing_stopped(
     """
     offset = future_schedule(limited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset + 0.1)
 
     await asyncio.sleep(limited_schedule.stage_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
 
     race_manager.stop_race()
 
-    assert race_manager.status == RaceStatus.STOPPED
+    assert race_manager.status is RaceStatus.STOPPED
     assert race_manager._program_handle is None
 
 
-@pytest.mark.asyncio
 async def test_overtime_stopped(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
@@ -181,7 +220,7 @@ async def test_overtime_stopped(
     """
     offset = future_schedule(limited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset + 0.1)
 
@@ -189,15 +228,14 @@ async def test_overtime_stopped(
 
     await asyncio.sleep(limited_schedule.race_time_sec)
 
-    assert race_manager.status == RaceStatus.OVERTIME
+    assert race_manager.status is RaceStatus.OVERTIME
 
     race_manager.stop_race()
 
-    assert race_manager.status == RaceStatus.STOPPED
+    assert race_manager.status is RaceStatus.STOPPED
     assert race_manager._program_handle is None
 
 
-@pytest.mark.asyncio
 async def test_no_overtime(
     race_manager: RaceStateManager, limited_no_ot_schedule: RaceFormat
 ):
@@ -206,21 +244,20 @@ async def test_no_overtime(
     """
     offset = future_schedule(limited_no_ot_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset + 0.1)
 
     await asyncio.sleep(limited_no_ot_schedule.stage_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
 
     await asyncio.sleep(limited_no_ot_schedule.race_time_sec)
 
-    assert race_manager.status == RaceStatus.STOPPED
+    assert race_manager.status is RaceStatus.STOPPED
     assert race_manager._program_handle is None
 
 
-@pytest.mark.asyncio
 async def test_unlimited_sequence(
     race_manager: RaceStateManager, unlimited_schedule: RaceFormat
 ):
@@ -230,23 +267,22 @@ async def test_unlimited_sequence(
     """
     offset = future_schedule(unlimited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset + 0.1)
 
-    assert race_manager.status == RaceStatus.STAGING
+    assert race_manager.status is RaceStatus.STAGING
 
     await asyncio.sleep(unlimited_schedule.stage_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
 
     await asyncio.sleep(unlimited_schedule.race_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
     assert race_manager._program_handle is None
 
 
-@pytest.mark.asyncio
 async def test_racing_paused(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
@@ -255,17 +291,17 @@ async def test_racing_paused(
     """
     offset = future_schedule(limited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset + 0.1)
 
     await asyncio.sleep(limited_schedule.stage_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
 
     race_manager.pause_race()
 
-    assert race_manager.status == RaceStatus.PAUSED
+    assert race_manager.status is RaceStatus.PAUSED
     assert race_manager._program_handle is None
 
     time_ = race_manager.get_race_time()
@@ -277,11 +313,10 @@ async def test_racing_paused(
     race_manager.resume_race()
     await asyncio.sleep(0.1)
     newest_time = race_manager.get_race_time()
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
     assert newest_time > time_
 
 
-@pytest.mark.asyncio
 async def test_overtime_paused(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
@@ -290,7 +325,7 @@ async def test_overtime_paused(
     """
     offset = future_schedule(limited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset + 0.1)
 
@@ -298,11 +333,11 @@ async def test_overtime_paused(
 
     await asyncio.sleep(limited_schedule.race_time_sec)
 
-    assert race_manager.status == RaceStatus.OVERTIME
+    assert race_manager.status is RaceStatus.OVERTIME
 
     race_manager.pause_race()
 
-    assert race_manager.status == RaceStatus.PAUSED
+    assert race_manager.status is RaceStatus.PAUSED
     assert race_manager._program_handle is None
 
     time_ = race_manager.get_race_time()
@@ -314,11 +349,10 @@ async def test_overtime_paused(
     race_manager.resume_race()
     await asyncio.sleep(0.1)
     newest_time = race_manager.get_race_time()
-    assert race_manager.status == RaceStatus.OVERTIME
+    assert race_manager.status is RaceStatus.OVERTIME
     assert newest_time > time_
 
 
-@pytest.mark.asyncio
 async def test_unlimited_sequence_resume(
     race_manager: RaceStateManager, unlimited_schedule: RaceFormat
 ):
@@ -327,19 +361,19 @@ async def test_unlimited_sequence_resume(
     """
     offset = future_schedule(unlimited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset + 0.1)
 
-    assert race_manager.status == RaceStatus.STAGING
+    assert race_manager.status is RaceStatus.STAGING
 
     await asyncio.sleep(unlimited_schedule.stage_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
 
     race_manager.pause_race()
 
-    assert race_manager.status == RaceStatus.PAUSED
+    assert race_manager.status is RaceStatus.PAUSED
     assert race_manager._program_handle is None
 
     time_ = race_manager.get_race_time()
@@ -351,11 +385,10 @@ async def test_unlimited_sequence_resume(
     race_manager.resume_race()
     await asyncio.sleep(0.1)
     newest_time = race_manager.get_race_time()
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
     assert newest_time > time_
 
 
-@pytest.mark.asyncio
 async def test_racing_paused_stopped(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
@@ -364,17 +397,17 @@ async def test_racing_paused_stopped(
     """
     offset = future_schedule(limited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset + 0.1)
 
     await asyncio.sleep(limited_schedule.stage_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
 
     race_manager.pause_race()
 
-    assert race_manager.status == RaceStatus.PAUSED
+    assert race_manager.status is RaceStatus.PAUSED
     assert race_manager._program_handle is None
 
     time_ = race_manager.get_race_time()
@@ -384,11 +417,10 @@ async def test_racing_paused_stopped(
     assert time_ == new_time
 
     race_manager.stop_race()
-    assert race_manager.status == RaceStatus.STOPPED
+    assert race_manager.status is RaceStatus.STOPPED
     assert race_manager._program_handle is None
 
 
-@pytest.mark.asyncio
 async def test_overtime_paused_stopped(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
@@ -398,7 +430,7 @@ async def test_overtime_paused_stopped(
 
     offset = future_schedule(limited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset + 0.1)
 
@@ -406,11 +438,11 @@ async def test_overtime_paused_stopped(
 
     await asyncio.sleep(limited_schedule.race_time_sec)
 
-    assert race_manager.status == RaceStatus.OVERTIME
+    assert race_manager.status is RaceStatus.OVERTIME
 
     race_manager.pause_race()
 
-    assert race_manager.status == RaceStatus.PAUSED
+    assert race_manager.status is RaceStatus.PAUSED
     assert race_manager._program_handle is None
 
     time_ = race_manager.get_race_time()
@@ -420,11 +452,10 @@ async def test_overtime_paused_stopped(
     assert time_ == new_time
 
     race_manager.stop_race()
-    assert race_manager.status == RaceStatus.STOPPED
+    assert race_manager.status is RaceStatus.STOPPED
     assert race_manager._program_handle is None
 
 
-@pytest.mark.asyncio
 async def test_limited_sequence_pause_resume_fail(
     race_manager: RaceStateManager, limited_schedule: RaceFormat
 ):
@@ -433,53 +464,52 @@ async def test_limited_sequence_pause_resume_fail(
     """
     offset = future_schedule(limited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     race_manager.pause_race()
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     with pytest.raises(RuntimeError):
         race_manager.resume_race()
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
 
     await asyncio.sleep(offset)
 
-    assert race_manager.status == RaceStatus.STAGING
+    assert race_manager.status is RaceStatus.STAGING
 
     race_manager.pause_race()
-    assert race_manager.status == RaceStatus.STAGING
+    assert race_manager.status is RaceStatus.STAGING
     with pytest.raises(RuntimeError):
         race_manager.resume_race()
-    assert race_manager.status == RaceStatus.STAGING
+    assert race_manager.status is RaceStatus.STAGING
 
     await asyncio.sleep(limited_schedule.stage_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
     with pytest.raises(RuntimeError):
         race_manager.resume_race()
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
 
     await asyncio.sleep(limited_schedule.race_time_sec)
 
-    assert race_manager.status == RaceStatus.OVERTIME
+    assert race_manager.status is RaceStatus.OVERTIME
     with pytest.raises(RuntimeError):
         race_manager.resume_race()
-    assert race_manager.status == RaceStatus.OVERTIME
+    assert race_manager.status is RaceStatus.OVERTIME
 
     await asyncio.sleep(limited_schedule.overtime_sec)
 
-    assert race_manager.status == RaceStatus.STOPPED
+    assert race_manager.status is RaceStatus.STOPPED
     assert race_manager._program_handle is None
 
     race_manager.pause_race()
-    assert race_manager.status == RaceStatus.STOPPED
+    assert race_manager.status is RaceStatus.STOPPED
     with pytest.raises(RuntimeError):
         race_manager.resume_race()
-    assert race_manager.status == RaceStatus.STOPPED
+    assert race_manager.status is RaceStatus.STOPPED
 
 
-@pytest.mark.asyncio
 async def test_get_race_start(
     race_manager: RaceStateManager, unlimited_schedule: RaceFormat
 ):
@@ -488,23 +518,22 @@ async def test_get_race_start(
     """
     offset = future_schedule(unlimited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
     with pytest.raises(RuntimeError):
         race_manager.get_race_start_time()
 
     await asyncio.sleep(offset + 0.1)
 
-    assert race_manager.status == RaceStatus.STAGING
+    assert race_manager.status is RaceStatus.STAGING
     with pytest.raises(RuntimeError):
         race_manager.get_race_start_time()
 
     await asyncio.sleep(unlimited_schedule.stage_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
     assert race_manager.get_race_time() > 0.0
 
 
-@pytest.mark.asyncio
 async def test_get_race_time(
     race_manager: RaceStateManager, unlimited_schedule: RaceFormat
 ):
@@ -514,28 +543,28 @@ async def test_get_race_time(
 
     offset = future_schedule(unlimited_schedule, race_manager)
 
-    assert race_manager.status == RaceStatus.SCHEDULED
+    assert race_manager.status is RaceStatus.SCHEDULED
     assert race_manager.get_race_time() == 0.0
 
     await asyncio.sleep(offset + 0.1)
 
-    assert race_manager.status == RaceStatus.STAGING
+    assert race_manager.status is RaceStatus.STAGING
     assert race_manager.get_race_time() == 0.0
 
     await asyncio.sleep(unlimited_schedule.stage_time_sec)
 
-    assert race_manager.status == RaceStatus.RACING
+    assert race_manager.status is RaceStatus.RACING
     assert race_manager.get_race_time() > 0.0
 
     race_manager.pause_race()
     pause_time = race_manager.get_race_time()
-    assert race_manager.status == RaceStatus.PAUSED
+    assert race_manager.status is RaceStatus.PAUSED
     assert race_manager.get_race_time() > 0.0
     await asyncio.sleep(1)
     assert race_manager.get_race_time() == pause_time
 
     race_manager.stop_race()
-    assert race_manager.status == RaceStatus.STOPPED
+    assert race_manager.status is RaceStatus.STOPPED
     await asyncio.sleep(1)
     assert race_manager.get_race_time() > 0.0
     assert race_manager.get_race_time() == pause_time

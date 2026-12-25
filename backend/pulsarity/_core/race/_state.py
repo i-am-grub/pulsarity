@@ -2,7 +2,7 @@
 
 import logging
 import secrets
-from enum import Flag, auto, unique
+from enum import Enum, auto, unique
 from typing import TYPE_CHECKING, NamedTuple, final
 
 import pulsarity._core.events.server as server_evts
@@ -18,7 +18,7 @@ rng = secrets.SystemRandom()
 
 
 @unique
-class RaceStatus(Flag):
+class RaceStatus(Enum):
     """Current status of system."""
 
     READY = auto()
@@ -35,16 +35,30 @@ class RaceStatus(Flag):
     """Racing is paused"""
     STOPPED = auto()
     """System no longer listening for lap crossings"""
-    UNDERWAY = RACING | OVERTIME
-    """Shortcut for `RACING` or `OVERTIME`"""
-    FINISHED = OVERTIME | STOPPED
-    """Shortcut for `OVERTIME` or `STOPPED`"""
-    SUSPENDED = READY | SCHEDULED | STAGING | PAUSED | STOPPED
-    """Shortcut for a race not being actively underway"""
-    PRERACE = READY | SCHEDULED | STAGING
-    """Shortcut for pre-race statuses"""
-    PREPERATION = SCHEDULED | STAGING
-    """Shortcut for race preperation statuses"""
+
+    @property
+    def is_underway(self) -> bool:
+        """Whether the race is actively underway (`RACING` or `OVERTIME`)."""
+        return self is RaceStatus.RACING or self is RaceStatus.OVERTIME
+
+    @property
+    def is_finished(self) -> bool:
+        """Whether the main race duration has finished (`OVERTIME` or `STOPPED`)."""
+        return self is RaceStatus.OVERTIME or self is RaceStatus.STOPPED
+
+    @property
+    def is_prerace(self) -> bool:
+        """Whether the race has not yet started (`READY`, `SCHEDULED`, or `STAGING`)."""
+        return (
+            self is RaceStatus.READY
+            or self is RaceStatus.SCHEDULED
+            or self is RaceStatus.STAGING
+        )
+
+    @property
+    def is_preparation(self) -> bool:
+        """Whether the race is in pre-start preparation (`SCHEDULED` or `STAGING`)."""
+        return self is RaceStatus.SCHEDULED or self is RaceStatus.STAGING
 
 
 class _RaceEventRecord(NamedTuple):
@@ -103,7 +117,7 @@ class RaceStateManager:
                 race_duration += timestamp - race_period_start
 
             elif status is RaceStatus.STOPPED:
-                if last_status is not None and last_status in RaceStatus.UNDERWAY:
+                if last_status is not None and last_status.is_underway:
                     race_duration += timestamp - race_period_start
                 break
 
@@ -121,7 +135,7 @@ class RaceStateManager:
         Returns:
             The race time
         """
-        if self.status in RaceStatus.PRERACE:
+        if self.status.is_prerace:
             return 0.0
 
         if not self._race_records:
@@ -131,7 +145,7 @@ class RaceStateManager:
         duration = self._get_duration_cache()
 
         last_status, timestamp = self._race_records[-1]
-        if last_status in RaceStatus.UNDERWAY:
+        if last_status.is_underway:
             return duration + (ctx.evt_loop.time() - timestamp)
 
         return duration
@@ -161,7 +175,7 @@ class RaceStateManager:
             The finish timestamp
         """
         for record in self._race_records:
-            if record.status in RaceStatus.FINISHED:
+            if record.status.is_finished:
                 return record.timestamp
         msg = "Race not finished"
         raise RuntimeError(msg)
@@ -228,7 +242,7 @@ class RaceStateManager:
             self._program_handle.cancel()
             self._program_handle = None
 
-        if self.status in RaceStatus.PREPERATION:
+        if self.status.is_preparation:
             self._status = RaceStatus.READY
             self._race_records.clear()
             logger.info("Stopped race before start. Race manager reset")
@@ -246,7 +260,7 @@ class RaceStateManager:
 
         elif self.status is RaceStatus.PAUSED:
             for record in reversed(self._race_records):
-                if record.status in RaceStatus.UNDERWAY:
+                if record.status.is_underway:
                     break
             else:
                 msg = "Underway status not found in paused race records"
@@ -263,7 +277,7 @@ class RaceStateManager:
 
     def pause_race(self) -> None:
         """Pause the race."""
-        if self.status in RaceStatus.UNDERWAY:
+        if self.status.is_underway:
             ctx.event_broker.trigger_background(server_evts.RacePause())
             self._set_status(RaceStatus.PAUSED)
             logger.info("Race paused")
@@ -283,7 +297,7 @@ class RaceStateManager:
             raise RuntimeError(msg)
 
         for record in reversed(self._race_records):
-            if record.status in RaceStatus.UNDERWAY:
+            if record.status.is_underway:
                 break
         else:
             msg = "Underway status not found in paused race records"
@@ -376,6 +390,8 @@ class RaceStateManager:
 
         else:
             self._program_handle = None
+            self._set_status(RaceStatus.OVERTIME)
+            logger.info("Entering unlimited race overtime")
 
     def _stop(self) -> None:
         """Put the system into race stop mode."""
