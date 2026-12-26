@@ -11,7 +11,7 @@ export default withVueTs(
 			"dist/**",
 			"docs/**",
 			"eslint.config.mjs",
-			"frontend/src/protobuf/pulsarity_pb.*",
+			"frontend/src/protobuf/**",
 			"node_modules/**",
 			"vite.config.ts",
 			"vitest.config.ts",

@@ -1,5 +1,17 @@
+import { create, toBinary } from "@bufbuild/protobuf";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import {
+	HeatSchema,
+	HeatsSchema,
+	PilotSchema,
+	PilotsSchema,
+	RaceClassSchema,
+	RaceClassesSchema,
+	RaceEventSchema,
+	RaceEventsSchema,
+	RoundSchema,
+	RoundsSchema,
+} from "@/protobuf/database_pb";
 import {
 	getHeat,
 	getHeats,
@@ -28,12 +40,15 @@ describe("HTTP database API", () => {
 	});
 
 	it("decodes a single pilot with attributes", async () => {
-		const pilotBytes = pulsarity.db.Pilot.encode({
-			id: 7,
-			displayCallsign: "VIPER",
-			displayName: "Viper One",
-			attributes: [{ name: "pro" }, { name: "local" }],
-		}).finish();
+		const pilotBytes = toBinary(
+			PilotSchema,
+			create(PilotSchema, {
+				id: 7,
+				displayCallsign: "VIPER",
+				displayName: "Viper One",
+				attributes: [{ name: "pro" }, { name: "local" }],
+			}),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(pilotBytes));
 
 		expect(await getPilot(7)).toStrictEqual({
@@ -48,12 +63,15 @@ describe("HTTP database API", () => {
 	});
 
 	it("decodes paginated pilots with custom cursor and limit", async () => {
-		const pilotsBytes = pulsarity.db.Pilots.encode({
-			pilots: [
-				{ id: 1, displayCallsign: "A", displayName: "Alpha" },
-				{ id: 2, displayCallsign: "B", displayName: "Bravo" },
-			],
-		}).finish();
+		const pilotsBytes = toBinary(
+			PilotsSchema,
+			create(PilotsSchema, {
+				pilots: [
+					{ id: 1, displayCallsign: "A", displayName: "Alpha" },
+					{ id: 2, displayCallsign: "B", displayName: "Bravo" },
+				],
+			}),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(pilotsBytes));
 
 		expect(await getPilots(10, 50)).toStrictEqual([
@@ -69,7 +87,7 @@ describe("HTTP database API", () => {
 	it.each([
 		{
 			label: "epoch zero",
-			date: { seconds: 0, nanos: 0 },
+			date: { seconds: 0n, nanos: 0 },
 			expected: new Date(0),
 		},
 		{
@@ -79,41 +97,44 @@ describe("HTTP database API", () => {
 		},
 		{
 			label: "sub-millisecond nanos (< 1_000_000) truncate to 0ms",
-			date: { seconds: 10, nanos: 999_999 },
+			date: { seconds: 10n, nanos: 999_999 },
 			expected: new Date(10_000),
 		},
 		{
 			label: "exact millisecond boundary (1_000_000 nanos === 1ms)",
-			date: { seconds: 10, nanos: 1_000_000 },
+			date: { seconds: 10n, nanos: 1_000_000 },
 			expected: new Date(10_001),
 		},
 		{
 			label: "high nanos (123_999_999) truncate toward zero",
-			date: { seconds: 1_700_000_000, nanos: 123_999_999 },
+			date: { seconds: 1_700_000_000n, nanos: 123_999_999 },
 			expected: new Date(1_700_000_000 * 1000 + 123),
 		},
 		{
 			label: "max valid nanos (999_999_999 === 999ms)",
-			date: { seconds: 10, nanos: 999_999_999 },
+			date: { seconds: 10n, nanos: 999_999_999 },
 			expected: new Date(10_999),
 		},
 		{
 			label: "pre-1970 negative seconds with positive nanos",
-			date: { seconds: -1, nanos: 500_000_000 },
+			date: { seconds: -1n, nanos: 500_000_000 },
 			expected: new Date(-500),
 		},
 		{
 			label: "negative seconds and negative nanos truncate toward zero",
-			date: { seconds: -1, nanos: -1_500_000 },
+			date: { seconds: -1n, nanos: -1_500_000 },
 			expected: new Date(-1_001),
 		},
 	])("decodes RaceEvent timestamp for $label", async ({ date, expected }) => {
-		const encoded = pulsarity.db.RaceEvent.encode({
-			id: 3,
-			name: "Spring Cup",
-			date,
-			attributes: [{ name: "outdoor" }],
-		}).finish();
+		const encoded = toBinary(
+			RaceEventSchema,
+			create(RaceEventSchema, {
+				id: 3,
+				name: "Spring Cup",
+				date,
+				attributes: [{ name: "outdoor" }],
+			}),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(encoded));
 
 		expect(await getRaceEvent(3)).toStrictEqual({
@@ -125,9 +146,12 @@ describe("HTTP database API", () => {
 	});
 
 	it("decodes paginated race events with omitted dates", async () => {
-		const eventsWithoutDate = pulsarity.db.RaceEvents.encode({
-			events: [{ id: 4, name: "TBD Event" }],
-		}).finish();
+		const eventsWithoutDate = toBinary(
+			RaceEventsSchema,
+			create(RaceEventsSchema, {
+				events: [{ id: 4, name: "TBD Event" }],
+			}),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(eventsWithoutDate));
 
 		expect(await getRaceEvents()).toStrictEqual([
@@ -142,7 +166,10 @@ describe("HTTP database API", () => {
 	it("decodes single and paginated race classes", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.db.RaceClass.encode({ id: 11, name: "Open" }).finish(),
+				toBinary(
+					RaceClassSchema,
+					create(RaceClassSchema, { id: 11, name: "Open" }),
+				),
 			),
 		);
 		expect(await getRaceClass(11)).toStrictEqual({
@@ -153,9 +180,12 @@ describe("HTTP database API", () => {
 
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.db.RaceClasses.encode({
-					raceclasses: [{ id: 12, name: "Spec" }],
-				}).finish(),
+				toBinary(
+					RaceClassesSchema,
+					create(RaceClassesSchema, {
+						raceclasses: [{ id: 12, name: "Spec" }],
+					}),
+				),
 			),
 		);
 		expect(await getRaceClasses(3, 5, 10)).toStrictEqual([
@@ -170,11 +200,14 @@ describe("HTTP database API", () => {
 	it("decodes single and paginated rounds", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.db.Round.encode({
-					id: 20,
-					roundNum: 1,
-					attributes: [{ name: "seed" }],
-				}).finish(),
+				toBinary(
+					RoundSchema,
+					create(RoundSchema, {
+						id: 20,
+						roundNum: 1,
+						attributes: [{ name: "seed" }],
+					}),
+				),
 			),
 		);
 		expect(await getRound(20)).toStrictEqual({
@@ -185,9 +218,12 @@ describe("HTTP database API", () => {
 
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.db.Rounds.encode({
-					rounds: [{ id: 21, roundNum: 2, attributes: [{ name: "qual" }] }],
-				}).finish(),
+				toBinary(
+					RoundsSchema,
+					create(RoundsSchema, {
+						rounds: [{ id: 21, roundNum: 2, attributes: [{ name: "qual" }] }],
+					}),
+				),
 			),
 		);
 		expect(await getRounds(11)).toStrictEqual([
@@ -202,7 +238,7 @@ describe("HTTP database API", () => {
 	it("decodes single and paginated heats", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.db.Heat.encode({ id: 31, heatNum: 4 }).finish(),
+				toBinary(HeatSchema, create(HeatSchema, { id: 31, heatNum: 4 })),
 			),
 		);
 		expect(await getHeat(31)).toStrictEqual({
@@ -213,9 +249,12 @@ describe("HTTP database API", () => {
 
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.db.Heats.encode({
-					heats: [{ id: 32, heatNum: 5 }],
-				}).finish(),
+				toBinary(
+					HeatsSchema,
+					create(HeatsSchema, {
+						heats: [{ id: 32, heatNum: 5 }],
+					}),
+				),
 			),
 		);
 		expect(await getHeats(21, 1, 15)).toStrictEqual([
@@ -242,27 +281,27 @@ describe("HTTP database API", () => {
 	it.each([
 		{
 			label: "getPilots",
-			bytes: () => pulsarity.db.Pilots.encode({}).finish(),
+			bytes: () => toBinary(PilotsSchema, create(PilotsSchema)),
 			call: () => getPilots(),
 		},
 		{
 			label: "getRaceEvents",
-			bytes: () => pulsarity.db.RaceEvents.encode({}).finish(),
+			bytes: () => toBinary(RaceEventsSchema, create(RaceEventsSchema)),
 			call: () => getRaceEvents(),
 		},
 		{
 			label: "getRaceClasses",
-			bytes: () => pulsarity.db.RaceClasses.encode({}).finish(),
+			bytes: () => toBinary(RaceClassesSchema, create(RaceClassesSchema)),
 			call: () => getRaceClasses(1),
 		},
 		{
 			label: "getRounds",
-			bytes: () => pulsarity.db.Rounds.encode({}).finish(),
+			bytes: () => toBinary(RoundsSchema, create(RoundsSchema)),
 			call: () => getRounds(1),
 		},
 		{
 			label: "getHeats",
-			bytes: () => pulsarity.db.Heats.encode({}).finish(),
+			bytes: () => toBinary(HeatsSchema, create(HeatsSchema)),
 			call: () => getHeats(1),
 		},
 	])(
@@ -277,9 +316,12 @@ describe("HTTP database API", () => {
 	it("normalizes omitted wire fields to zero/empty defaults and preserves empty-string attribute names", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.db.Pilot.encode({
-					attributes: [{ name: "" }, { name: "tag" }],
-				}).finish(),
+				toBinary(
+					PilotSchema,
+					create(PilotSchema, {
+						attributes: [{ name: "" }, { name: "tag" }],
+					}),
+				),
 			),
 		);
 		expect(await getPilot(0)).toStrictEqual({
@@ -290,7 +332,7 @@ describe("HTTP database API", () => {
 		});
 
 		fetchMock.mockResolvedValueOnce(
-			protobufResponse(pulsarity.db.RaceEvent.encode({}).finish()),
+			protobufResponse(toBinary(RaceEventSchema, create(RaceEventSchema))),
 		);
 		expect(await getRaceEvent(0)).toStrictEqual({
 			id: 0,
@@ -300,7 +342,7 @@ describe("HTTP database API", () => {
 		});
 
 		fetchMock.mockResolvedValueOnce(
-			protobufResponse(pulsarity.db.RaceClass.encode({}).finish()),
+			protobufResponse(toBinary(RaceClassSchema, create(RaceClassSchema))),
 		);
 		expect(await getRaceClass(0)).toStrictEqual({
 			id: 0,
@@ -309,7 +351,7 @@ describe("HTTP database API", () => {
 		});
 
 		fetchMock.mockResolvedValueOnce(
-			protobufResponse(pulsarity.db.Round.encode({}).finish()),
+			protobufResponse(toBinary(RoundSchema, create(RoundSchema))),
 		);
 		expect(await getRound(0)).toStrictEqual({
 			id: 0,
@@ -318,7 +360,7 @@ describe("HTTP database API", () => {
 		});
 
 		fetchMock.mockResolvedValueOnce(
-			protobufResponse(pulsarity.db.Heat.encode({}).finish()),
+			protobufResponse(toBinary(HeatSchema, create(HeatSchema))),
 		);
 		expect(await getHeat(0)).toStrictEqual({
 			id: 0,

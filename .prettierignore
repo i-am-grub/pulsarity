@@ -1,4 +1,4 @@
-frontend/src/protobuf/pulsarity_pb.*
+frontend/src/protobuf/
 backend/pulsarity/frontend/
 node_modules/
 dist/

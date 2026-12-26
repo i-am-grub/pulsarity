@@ -1,5 +1,6 @@
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import { EventID, WebsocketEventSchema } from "@/protobuf/websocket_pb";
 import {
 	computeReconnectDelayMs,
 	createWebSocketConnection,
@@ -72,8 +73,11 @@ class FakeWebSocket {
 	}
 }
 
-function encodeEvent(eventId: pulsarity.ws.EventID): ArrayBuffer {
-	const encoded = pulsarity.ws.WebsocketEvent.encode({ eventId }).finish();
+function encodeEvent(eventId: EventID): ArrayBuffer {
+	const encoded = toBinary(
+		WebsocketEventSchema,
+		create(WebsocketEventSchema, { eventId }),
+	);
 	const copy = new Uint8Array(new ArrayBuffer(encoded.byteLength));
 	copy.set(encoded);
 	return copy.buffer;
@@ -227,7 +231,7 @@ describe("createWebSocketConnection", () => {
 
 		staleOnOpen?.(new Event("open"));
 		staleOnMessage?.({
-			data: encodeEvent(pulsarity.ws.EventID.EVENT_RACE_START),
+			data: encodeEvent(EventID.EVENT_RACE_START),
 		} as MessageEvent<unknown>);
 		staleOnError?.(new Event("error"));
 		staleOnClose?.({ code: 1006, reason: "" } as CloseEvent);
@@ -330,20 +334,20 @@ describe("createWebSocketConnection", () => {
 			"Ignoring non-binary WebSocket frame.",
 		);
 
-		ws?.emitMessage(encodeEvent(pulsarity.ws.EventID.EVENT_HEARTBEAT));
+		ws?.emitMessage(encodeEvent(EventID.EVENT_HEARTBEAT));
 
 		const invalid = new Uint8Array([0x08, 0x80]).buffer;
 		ws?.emitMessage(invalid);
 		expect(errorSpy).toHaveBeenCalled();
 
-		ws?.emitMessage(encodeEvent(pulsarity.ws.EventID.EVENT_RACE_START));
+		ws?.emitMessage(encodeEvent(EventID.EVENT_RACE_START));
 
 		expect(payloads).toHaveLength(1);
 		const firstPayload = payloads[0];
 		expect(firstPayload).toBeDefined();
 		if (firstPayload) {
-			const decoded = pulsarity.ws.WebsocketEvent.decode(firstPayload);
-			expect(decoded.eventId).toBe(pulsarity.ws.EventID.EVENT_RACE_START);
+			const decoded = fromBinary(WebsocketEventSchema, firstPayload);
+			expect(decoded.eventId).toBe(EventID.EVENT_RACE_START);
 		}
 	});
 

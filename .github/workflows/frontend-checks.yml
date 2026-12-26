@@ -53,6 +53,9 @@ jobs:
     - name: Install dependencies
       run: bun install --frozen-lockfile
 
+    - name: Generate frontend protobufs
+      run: bun run proto:gen
+
     - name: Run Prettier format check
       id: prettier
       continue-on-error: true

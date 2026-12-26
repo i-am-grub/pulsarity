@@ -1,16 +1,19 @@
 <!-- Presentational numeric input field -->
 
 <script setup lang="ts">
-	import { useId } from "vue";
-	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import { computed, useId } from "vue";
+	import type { UIValueField } from "@/protobuf/ui_pb";
 	import FieldWrapper from "./FieldWrapper.vue";
 
 	const { field, disabled } = defineProps<{
-		field: pulsarity.ui.UIValueField;
+		field: UIValueField;
 		disabled?: boolean;
 	}>();
 
 	const inputId = useId();
+	const numberData = computed(() =>
+		field.value.case === "number" ? field.value.value : undefined,
+	);
 </script>
 
 <template>
@@ -18,10 +21,10 @@
 		<input
 			:id="inputId"
 			type="number"
-			:value="field.number?.value ?? ''"
-			:min="field.number?.min ?? undefined"
-			:max="field.number?.max ?? undefined"
-			:step="field.number?.step ?? undefined"
+			:value="numberData?.value ?? ''"
+			:min="numberData?.min"
+			:max="numberData?.max"
+			:step="numberData?.step"
 			:disabled="disabled"
 		/>
 	</FieldWrapper>

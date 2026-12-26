@@ -2,7 +2,12 @@
 
 <script setup lang="ts">
 	import { computed } from "vue";
-	import { pulsarity } from "@/protobuf/pulsarity_pb";
+	import {
+		type UIButtonField,
+		UIElementType,
+		type UIMarkdownField,
+		type UIValueField,
+	} from "@/protobuf/ui_pb";
 	import { useUIElementStore } from "@/stores/ui_elements";
 	import ButtonField from "./ButtonField.vue";
 	import MarkdownField from "./MarkdownField.vue";
@@ -19,17 +24,17 @@
 		| {
 				readonly kind: "markdown";
 				readonly key: string;
-				readonly field: pulsarity.ui.UIMarkdownField;
+				readonly field: UIMarkdownField;
 		  }
 		| {
 				readonly kind: "button";
 				readonly key: string;
-				readonly field: pulsarity.ui.UIButtonField;
+				readonly field: UIButtonField;
 		  }
 		| {
 				readonly kind: "value";
 				readonly key: string;
-				readonly field: pulsarity.ui.UIValueField;
+				readonly field: UIValueField;
 		  };
 
 	const {
@@ -80,13 +85,10 @@
 		}
 
 		for (const entry of tree.elements) {
-			const elementId = entry.elementId;
-			if (elementId === null || elementId === undefined) {
-				continue;
-			}
+			const { elementId } = entry;
 
 			switch (entry.type) {
-				case pulsarity.ui.UIElementType.ELEMENT_TYPE_VALUE: {
+				case UIElementType.ELEMENT_TYPE_VALUE: {
 					const field = uiStore.valueFields.get(elementId);
 					if (field?.visible) {
 						resolved.push({
@@ -97,7 +99,7 @@
 					}
 					break;
 				}
-				case pulsarity.ui.UIElementType.ELEMENT_TYPE_MARKDOWN: {
+				case UIElementType.ELEMENT_TYPE_MARKDOWN: {
 					const field = uiStore.markdownFields.get(elementId);
 					if (field?.visible) {
 						resolved.push({
@@ -108,7 +110,7 @@
 					}
 					break;
 				}
-				case pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON: {
+				case UIElementType.ELEMENT_TYPE_BUTTON: {
 					const field = uiStore.buttonFields.get(elementId);
 					if (field?.visible) {
 						resolved.push({
@@ -119,7 +121,7 @@
 					}
 					break;
 				}
-				case pulsarity.ui.UIElementType.ELEMENT_TYPE_ETREE: {
+				case UIElementType.ELEMENT_TYPE_ETREE: {
 					if (depth < MAX_TREE_DEPTH && !nextAncestors.value.has(elementId)) {
 						const childTree = uiStore.elementTreeValues.get(elementId);
 						if (childTree?.visible) {

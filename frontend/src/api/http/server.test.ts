@@ -1,5 +1,6 @@
+import { create, toBinary } from "@bufbuild/protobuf";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import { LocalizationDataSchema, ServerDataSchema } from "@/protobuf/http_pb";
 import { getLocalizationPack, getServerData } from "./server";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -17,12 +18,15 @@ describe("HTTP server API", () => {
 	});
 
 	it("decodes ServerData into ServerInfo", async () => {
-		const bytes = pulsarity.http.ServerData.encode({
-			version: "1.2.3",
-			serverName: "Club Timer",
-			languageVersion: "2026.1",
-			languagePacks: ["en-us", "fr-fr"],
-		}).finish();
+		const bytes = toBinary(
+			ServerDataSchema,
+			create(ServerDataSchema, {
+				version: "1.2.3",
+				serverName: "Club Timer",
+				languageVersion: "2026.1",
+				languagePacks: ["en-us", "fr-fr"],
+			}),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(bytes));
 
 		expect(await getServerData()).toStrictEqual({
@@ -37,7 +41,7 @@ describe("HTTP server API", () => {
 	});
 
 	it("decodes empty ServerData into empty defaults", async () => {
-		const bytes = pulsarity.http.ServerData.encode({}).finish();
+		const bytes = toBinary(ServerDataSchema, create(ServerDataSchema));
 		fetchMock.mockResolvedValueOnce(protobufResponse(bytes));
 
 		expect(await getServerData()).toStrictEqual({
@@ -49,10 +53,13 @@ describe("HTTP server API", () => {
 	});
 
 	it("decodes LocalizationData messages and pluralization tables", async () => {
-		const bytes = pulsarity.http.LocalizationData.encode({
-			messages: { welcome: "Welcome" },
-			pluralization: { heat: "1 heat | {n} heats" },
-		}).finish();
+		const bytes = toBinary(
+			LocalizationDataSchema,
+			create(LocalizationDataSchema, {
+				messages: { welcome: "Welcome" },
+				pluralization: { heat: "1 heat | {n} heats" },
+			}),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(bytes));
 
 		expect(await getLocalizationPack("en-us")).toStrictEqual({
@@ -62,7 +69,10 @@ describe("HTTP server API", () => {
 	});
 
 	it("decodes empty LocalizationData into empty record maps", async () => {
-		const bytes = pulsarity.http.LocalizationData.encode({}).finish();
+		const bytes = toBinary(
+			LocalizationDataSchema,
+			create(LocalizationDataSchema),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(bytes));
 
 		expect(await getLocalizationPack("en-us")).toStrictEqual({
@@ -90,7 +100,10 @@ describe("HTTP server API", () => {
 	])(
 		"URL-encodes locale key ($label) in getLocalizationPack",
 		async ({ key, expectedUrl }) => {
-			const bytes = pulsarity.http.LocalizationData.encode({}).finish();
+			const bytes = toBinary(
+				LocalizationDataSchema,
+				create(LocalizationDataSchema),
+			);
 			fetchMock.mockResolvedValueOnce(protobufResponse(bytes));
 
 			await getLocalizationPack(key);

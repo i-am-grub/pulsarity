@@ -1,6 +1,8 @@
+import { create } from "@bufbuild/protobuf";
+import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
-import { google, pulsarity } from "@/protobuf/pulsarity_pb";
+import { FieldType, UIValueFieldSchema } from "@/protobuf/ui_pb";
 import ValueField from "./ValueField.vue";
 
 describe("ValueField.vue", () => {
@@ -12,25 +14,22 @@ describe("ValueField.vue", () => {
 	});
 
 	it.each([
-		[pulsarity.ui.FieldType.FIELD_TYPE_TEXT, 'input[type="text"]'],
-		[pulsarity.ui.FieldType.FIELD_TYPE_NUMBER, 'input[type="number"]'],
-		[pulsarity.ui.FieldType.FIELD_TYPE_RANGE, 'input[type="range"]'],
-		[pulsarity.ui.FieldType.FIELD_TYPE_SELECT, "select"],
-		[pulsarity.ui.FieldType.FIELD_TYPE_CHECKBOX, 'input[type="checkbox"]'],
-		[pulsarity.ui.FieldType.FIELD_TYPE_PASSWORD, 'input[type="password"]'],
-		[
-			pulsarity.ui.FieldType.FIELD_TYPE_DATETIME,
-			'input[type="datetime-local"]',
-		],
-		[pulsarity.ui.FieldType.FIELD_TYPE_DATE, 'input[type="date"]'],
-		[pulsarity.ui.FieldType.FIELD_TYPE_TIME, 'input[type="time"]'],
-		[pulsarity.ui.FieldType.FIELD_TYPE_EMAIL, 'input[type="email"]'],
-		[pulsarity.ui.FieldType.FIELD_TYPE_TEL, 'input[type="tel"]'],
-		[pulsarity.ui.FieldType.FIELD_TYPE_URL, 'input[type="url"]'],
+		[FieldType.TEXT, 'input[type="text"]'],
+		[FieldType.NUMBER, 'input[type="number"]'],
+		[FieldType.RANGE, 'input[type="range"]'],
+		[FieldType.SELECT, "select"],
+		[FieldType.CHECKBOX, 'input[type="checkbox"]'],
+		[FieldType.PASSWORD, 'input[type="password"]'],
+		[FieldType.DATETIME, 'input[type="datetime-local"]'],
+		[FieldType.DATE, 'input[type="date"]'],
+		[FieldType.TIME, 'input[type="time"]'],
+		[FieldType.EMAIL, 'input[type="email"]'],
+		[FieldType.TEL, 'input[type="tel"]'],
+		[FieldType.URL, 'input[type="url"]'],
 	])(
 		"dispatches fieldType %s to matching control (%s) with label association",
 		(fieldType, selector) => {
-			const field = pulsarity.ui.UIValueField.create({
+			const field = create(UIValueFieldSchema, {
 				elementId: 1,
 				description: "Field Label",
 				fieldType,
@@ -53,17 +52,17 @@ describe("ValueField.vue", () => {
 	it.each([
 		{
 			label: "visible is false",
-			field: pulsarity.ui.UIValueField.create({
+			field: create(UIValueFieldSchema, {
 				elementId: 2,
-				fieldType: pulsarity.ui.FieldType.FIELD_TYPE_TEXT,
+				fieldType: FieldType.TEXT,
 				visible: false,
 			}),
 		},
 		{
-			label: "FIELD_TYPE_UNKNOWN",
-			field: pulsarity.ui.UIValueField.create({
+			label: "FieldType.UNKNOWN",
+			field: create(UIValueFieldSchema, {
 				elementId: 3,
-				fieldType: pulsarity.ui.FieldType.FIELD_TYPE_UNKNOWN,
+				fieldType: FieldType.UNKNOWN,
 				visible: true,
 			}),
 		},
@@ -76,14 +75,17 @@ describe("ValueField.vue", () => {
 	});
 
 	it("binds SelectField option IDs and selected value", () => {
-		const field = pulsarity.ui.UIValueField.create({
+		const field = create(UIValueFieldSchema, {
 			elementId: 4,
 			description: "Mode",
-			fieldType: pulsarity.ui.FieldType.FIELD_TYPE_SELECT,
+			fieldType: FieldType.SELECT,
 			visible: true,
-			select: {
-				mapping: { "0": "Manual", "1": "Automatic" },
-				selected: 1,
+			value: {
+				case: "select",
+				value: {
+					mapping: { 0: "Manual", 1: "Automatic" },
+					selected: 1,
+				},
 			},
 		});
 
@@ -100,12 +102,15 @@ describe("ValueField.vue", () => {
 	});
 
 	it("omits unset numeric constraints on NumberField and renders output readout on RangeField", () => {
-		const numberField = pulsarity.ui.UIValueField.create({
+		const numberField = create(UIValueFieldSchema, {
 			elementId: 5,
 			description: "Laps",
-			fieldType: pulsarity.ui.FieldType.FIELD_TYPE_NUMBER,
+			fieldType: FieldType.NUMBER,
 			visible: true,
-			number: { value: 3 },
+			value: {
+				case: "number",
+				value: { value: 3 },
+			},
 		});
 
 		wrapper = mount(ValueField, { props: { field: numberField } });
@@ -116,12 +121,15 @@ describe("ValueField.vue", () => {
 		expect(numInput.attributes("step")).toBeUndefined();
 		wrapper.unmount();
 
-		const rangeField = pulsarity.ui.UIValueField.create({
+		const rangeField = create(UIValueFieldSchema, {
 			elementId: 6,
 			description: "Volume",
-			fieldType: pulsarity.ui.FieldType.FIELD_TYPE_RANGE,
+			fieldType: FieldType.RANGE,
 			visible: true,
-			number: { value: 75, min: 0, max: 100, step: 5 },
+			value: {
+				case: "number",
+				value: { value: 75, min: 0, max: 100, step: 5 },
+			},
 		});
 
 		wrapper = mount(ValueField, { props: { field: rangeField } });
@@ -135,12 +143,15 @@ describe("ValueField.vue", () => {
 	});
 
 	it("binds CheckboxField checked state cleanly", () => {
-		const field = pulsarity.ui.UIValueField.create({
+		const field = create(UIValueFieldSchema, {
 			elementId: 7,
 			description: "Enabled",
-			fieldType: pulsarity.ui.FieldType.FIELD_TYPE_CHECKBOX,
+			fieldType: FieldType.CHECKBOX,
 			visible: true,
-			boolean: true,
+			value: {
+				case: "boolean",
+				value: true,
+			},
 		});
 
 		wrapper = mount(ValueField, { props: { field } });
@@ -149,14 +160,17 @@ describe("ValueField.vue", () => {
 	});
 
 	it("formats DateField, TimeField (with step=1 and no debug text), and DatetimeField accurately", () => {
-		const dateField = pulsarity.ui.UIValueField.create({
+		const dateField = create(UIValueFieldSchema, {
 			elementId: 8,
 			description: "Event Date",
-			fieldType: pulsarity.ui.FieldType.FIELD_TYPE_DATE,
+			fieldType: FieldType.DATE,
 			visible: true,
-			datetime: google.protobuf.Timestamp.create({
-				seconds: Math.trunc(Date.UTC(2026, 6, 4) / 1000),
-			}),
+			value: {
+				case: "datetime",
+				value: create(TimestampSchema, {
+					seconds: BigInt(Math.trunc(Date.UTC(2026, 6, 4) / 1000)),
+				}),
+			},
 		});
 		wrapper = mount(ValueField, { props: { field: dateField } });
 		expect(
@@ -164,14 +178,17 @@ describe("ValueField.vue", () => {
 		).toBe("2026-07-04");
 		wrapper.unmount();
 
-		const timeField = pulsarity.ui.UIValueField.create({
+		const timeField = create(UIValueFieldSchema, {
 			elementId: 9,
 			description: "Start Time",
-			fieldType: pulsarity.ui.FieldType.FIELD_TYPE_TIME,
+			fieldType: FieldType.TIME,
 			visible: true,
-			datetime: google.protobuf.Timestamp.create({
-				seconds: 9 * 3600 + 5 * 60 + 7,
-			}),
+			value: {
+				case: "datetime",
+				value: create(TimestampSchema, {
+					seconds: BigInt(9 * 3600 + 5 * 60 + 7),
+				}),
+			},
 		});
 		wrapper = mount(ValueField, { props: { field: timeField } });
 		const timeInput = wrapper.get('input[type="time"]');
@@ -180,10 +197,10 @@ describe("ValueField.vue", () => {
 		expect(wrapper.text()).toBe("Start Time");
 		wrapper.unmount();
 
-		const unsetTimeField = pulsarity.ui.UIValueField.create({
+		const unsetTimeField = create(UIValueFieldSchema, {
 			elementId: 10,
 			description: "Unset Time",
-			fieldType: pulsarity.ui.FieldType.FIELD_TYPE_TIME,
+			fieldType: FieldType.TIME,
 			visible: true,
 		});
 		wrapper = mount(ValueField, { props: { field: unsetTimeField } });

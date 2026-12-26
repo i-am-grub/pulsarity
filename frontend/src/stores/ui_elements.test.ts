@@ -1,7 +1,15 @@
+import { create } from "@bufbuild/protobuf";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAllUIElements, type UIData } from "@/api/http";
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import {
+	UIButtonFieldSchema,
+	UIElementTreeEntrySchema,
+	UIElementTreeSchema,
+	UIElementType,
+	UIMarkdownFieldSchema,
+	UIValueFieldSchema,
+} from "@/protobuf/ui_pb";
 import { useUIElementStore } from "./ui_elements";
 
 vi.mock("@/api/http", () => ({
@@ -16,13 +24,13 @@ function makeSnapshot(id: number, route: string): UIData {
 		etrees: new Map([
 			[
 				id,
-				pulsarity.ui.UIElementTree.create({
+				create(UIElementTreeSchema, {
 					elementId: id,
 					visible: true,
 					elements: [
-						pulsarity.ui.UIElementTreeEntry.create({
+						create(UIElementTreeEntrySchema, {
 							elementId: id + 1,
-							type: pulsarity.ui.UIElementType.ELEMENT_TYPE_MARKDOWN,
+							type: UIElementType.ELEMENT_TYPE_MARKDOWN,
 						}),
 					],
 				}),
@@ -31,7 +39,7 @@ function makeSnapshot(id: number, route: string): UIData {
 		markdown: new Map([
 			[
 				id + 1,
-				pulsarity.ui.UIMarkdownField.create({
+				create(UIMarkdownFieldSchema, {
 					elementId: id + 1,
 					text: `md-${String(id)}`,
 				}),
@@ -40,7 +48,7 @@ function makeSnapshot(id: number, route: string): UIData {
 		buttons: new Map([
 			[
 				id + 2,
-				pulsarity.ui.UIButtonField.create({
+				create(UIButtonFieldSchema, {
 					elementId: id + 2,
 					text: `btn-${String(id)}`,
 				}),
@@ -49,7 +57,7 @@ function makeSnapshot(id: number, route: string): UIData {
 		values: new Map([
 			[
 				id + 3,
-				pulsarity.ui.UIValueField.create({
+				create(UIValueFieldSchema, {
 					elementId: id + 3,
 					description: `val-${String(id)}`,
 				}),

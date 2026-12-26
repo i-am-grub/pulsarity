@@ -31,7 +31,7 @@ brittle internal mocks.
 ### 2. Pick the Lowest Effective Test Layer
 
 -   **Pure TypeScript first:** Test domain logic, formatters, reducers, route
-    guards, and `protobufjs` boundary mappers directly in plain `.test.ts`
+    guards, and Protobuf boundary mappers directly in plain `.test.ts`
     files without mounting Vue components or touching the DOM.
 -   **Composables and stores:** Test Pinia 4 setup stores with a fresh
     `setActivePinia(createPinia())` per test. Test composables inside

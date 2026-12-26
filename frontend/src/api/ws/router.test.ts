@@ -1,11 +1,10 @@
+import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import { EventID, WebsocketEventSchema } from "@/protobuf/websocket_pb";
 import * as wsClient from "./client";
 import { initWebsocketRouter, routeWebsocketEvent } from "./router";
 
-const allEventIds = Object.values(pulsarity.ws.EventID).filter(
-	(value): value is pulsarity.ws.EventID => typeof value === "number",
-);
+const allEventIds = Object.values(EventID);
 
 describe("routeWebsocketEvent", () => {
 	it.each(allEventIds)(
@@ -17,7 +16,7 @@ describe("routeWebsocketEvent", () => {
 			const warnSpy = vi
 				.spyOn(console, "warn")
 				.mockImplementation(() => undefined);
-			const message = pulsarity.ws.WebsocketEvent.create({ eventId });
+			const message = create(WebsocketEventSchema, { eventId });
 
 			expect(() => {
 				routeWebsocketEvent(message);
@@ -35,7 +34,7 @@ describe("routeWebsocketEvent", () => {
 		const warnSpy = vi
 			.spyOn(console, "warn")
 			.mockImplementation(() => undefined);
-		const message = pulsarity.ws.WebsocketEvent.create();
+		const message = create(WebsocketEventSchema);
 		Object.assign(message, { eventId });
 
 		expect(() => {
@@ -67,8 +66,8 @@ describe("routeWebsocketEvent", () => {
 			vi.spyOn(console, "log").mockImplementationOnce(() => {
 				throw thrown;
 			});
-			const message = pulsarity.ws.WebsocketEvent.create({
-				eventId: pulsarity.ws.EventID.EVENT_STARTUP,
+			const message = create(WebsocketEventSchema, {
+				eventId: EventID.EVENT_STARTUP,
 			});
 
 			expect(() => {
@@ -76,7 +75,7 @@ describe("routeWebsocketEvent", () => {
 			}).not.toThrow();
 			expect(errorSpy).toHaveBeenCalledWith(
 				"Failed to process WebSocket message:",
-				pulsarity.ws.EventID.EVENT_STARTUP,
+				EventID.EVENT_STARTUP,
 				expectedMessage,
 			);
 		},

@@ -21,6 +21,10 @@
 -   `frontend/` contains the Vue frontend source (`package.json`, `bun.lock`,
     `vite.config.ts`, `tsconfig*.json`, and `.prettierignore` live at the
     repository root; `bun run build` outputs to `backend/pulsarity/frontend/`).
+    Generated frontend protobuf modules under `frontend/src/protobuf/` are
+    gitignored and generated via `bun run proto:gen` (using
+    `frontend/buf.gen.json`, also run automatically on `bun install` via
+    `prepare`).
 -   `localization/` is a standalone `uv` workspace member
     (`pulsarity-localization`) with intentionally unpinned dependencies in
     `localization/pyproject.toml` and an `MIT` license (root project is
@@ -60,17 +64,21 @@
 -   All REST API and WebSocket payloads use Protocol Buffers defined in
     `protobuf/`.
 -   Follow the regeneration workflow in `protobuf/README.md` when modifying
-    `.proto` files, and commit regenerated files alongside `.proto` changes.
+    `.proto` files, committing regenerated Python files under
+    `backend/pulsarity/_core/_protobuf/` alongside `.proto` changes (frontend
+    TypeScript protobuf files under `frontend/src/protobuf/` are gitignored and
+    regenerated locally and in CI via `bun run proto:gen`).
 -   **Python import path fix:** Generated files in
     `backend/pulsarity/_core/_protobuf/` may require manual edits after `protoc`
     to fix import paths when a `.proto` file imports another custom `.proto`
     file (for example, `import pulsarity._core._protobuf.ui_pb2 as ui__pb2`). Do
     not make other manual edits to generated files.
 -   Verify protobuf changes with `uv run ty check`, `uv run pytest`,
-    `bun run proto:gen`, and `bun run type-check` after regenerating.
+    `bun run proto:gen`, `bun run type-check`, and `bun run test` after
+    regenerating.
 -   **Backend HTTP/WS payload changes:** Because the frontend relies on synced
     protobuf schemas and lightweight boundary mappers (including direct decoded
-    `protobufjs` instances on bulk/hot paths), verify affected consumers under
+    Protobuf-ES messages on bulk/hot paths), verify affected consumers under
     `frontend/src/api/` whenever changing backend HTTP/WS response shapes,
     status codes, or omitted submessages.
 
