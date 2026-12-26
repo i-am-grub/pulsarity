@@ -45,6 +45,7 @@ source_suffix = {
 
 html_theme = "sphinx_book_theme"
 html_static_path = ["_static"]
+html_css_files = ["mermaid-theme.css"]
 
 html_theme_options = {
     "repository_url": "https://github.com/i-am-grub/pulsarity",
@@ -52,6 +53,18 @@ html_theme_options = {
     "use_repository_button": True,
     "use_edit_page_button": True,
     "use_issues_button": True,
+}
+
+# -- Options for Mermaid -----------------------------------------------------
+
+mermaid_light_theme = "neutral"
+mermaid_dark_theme = "dark"
+mermaid_init_config = {
+    "startOnLoad": False,
+    "fontFamily": (
+        "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "
+        "'Helvetica Neue', Arial, sans-serif"
+    ),
 }
 
 

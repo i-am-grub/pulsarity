@@ -1,0 +1,255 @@
+/*
+ * Mermaid theme overrides aligned with sphinx-book-theme (PyData Sphinx Theme)
+ * design tokens for both light and dark modes.
+ */
+
+html[data-theme="light"] {
+    --mermaid-linked-bg: #e8f1fd;
+    --mermaid-linked-bg-hover: #d6e6fb;
+    --mermaid-cluster-bg: #f8f9fa;
+    --mermaid-note-bg: #fef7e6;
+}
+
+html[data-theme="dark"] {
+    --mermaid-linked-bg: #182942;
+    --mermaid-linked-bg-hover: #213759;
+    --mermaid-cluster-bg: #1a1f27;
+    --mermaid-note-bg: #2c2313;
+}
+
+/* Container */
+pre.mermaid {
+    background: transparent !important;
+    border: none !important;
+}
+
+.mermaid svg {
+    font-family: var(--pst-font-family-base) !important;
+}
+
+/* Flowchart & State nodes */
+.mermaid svg .node rect,
+.mermaid svg .node circle,
+.mermaid svg .node ellipse,
+.mermaid svg .node polygon,
+.mermaid svg .node path,
+.mermaid svg .basic.label-container {
+    fill: var(--pst-color-surface) !important;
+    stroke: var(--pst-color-border) !important;
+}
+
+.mermaid svg .node .label,
+.mermaid svg .nodeLabel,
+.mermaid svg .nodeLabel p,
+.mermaid svg .nodeLabel span,
+.mermaid svg .label text {
+    color: var(--pst-color-text-base) !important;
+    fill: var(--pst-color-text-base) !important;
+}
+
+/* Clickable / linked nodes */
+.mermaid svg .node.linked rect,
+.mermaid svg .node.linked circle,
+.mermaid svg .node.linked ellipse,
+.mermaid svg .node.linked polygon,
+.mermaid svg .node.linked path,
+.mermaid svg .node.clickable rect,
+.mermaid svg .node.clickable circle,
+.mermaid svg .node.clickable ellipse,
+.mermaid svg .node.clickable polygon,
+.mermaid svg .node.clickable path {
+    fill: var(--mermaid-linked-bg) !important;
+    stroke: var(--pst-color-primary) !important;
+    transition: fill 0.15s ease, stroke 0.15s ease;
+}
+
+.mermaid svg a:hover .node rect,
+.mermaid svg a:hover .node circle,
+.mermaid svg a:hover .node ellipse,
+.mermaid svg a:hover .node polygon,
+.mermaid svg a:hover .node path,
+.mermaid svg .node.clickable:hover rect,
+.mermaid svg .node.clickable:hover polygon,
+.mermaid svg .node.clickable:hover path {
+    fill: var(--mermaid-linked-bg-hover) !important;
+    stroke: var(--pst-color-primary) !important;
+}
+
+/* Unlinked / dashed nodes */
+.mermaid svg .node.unlinked rect,
+.mermaid svg .node.unlinked circle,
+.mermaid svg .node.unlinked ellipse,
+.mermaid svg .node.unlinked polygon,
+.mermaid svg .node.unlinked path {
+    fill: var(--pst-color-surface) !important;
+    stroke: var(--pst-color-border) !important;
+    stroke-dasharray: 5 5 !important;
+}
+
+/* Subgraphs / clusters */
+.mermaid svg .cluster rect {
+    fill: var(--mermaid-cluster-bg) !important;
+    stroke: var(--pst-color-border) !important;
+}
+
+.mermaid svg .cluster-label .nodeLabel,
+.mermaid svg .cluster-label span,
+.mermaid svg .cluster-label p {
+    color: var(--pst-color-text-muted) !important;
+    fill: var(--pst-color-text-muted) !important;
+    font-weight: 600;
+}
+
+/* Edges, transitions, and arrowheads */
+.mermaid svg .flowchart-link,
+.mermaid svg .edge-pattern-solid,
+.mermaid svg .edge-pattern-dotted,
+.mermaid svg .transition,
+.mermaid svg .relationshipLine {
+    stroke: var(--pst-color-text-muted) !important;
+}
+
+.mermaid svg .marker,
+.mermaid svg marker path,
+.mermaid svg .arrowheadPath {
+    fill: var(--pst-color-text-muted) !important;
+    stroke: var(--pst-color-text-muted) !important;
+}
+
+.mermaid svg .edgeLabel,
+.mermaid svg .edgeLabel p,
+.mermaid svg .edgeLabel span,
+.mermaid svg .labelBkg {
+    background-color: var(--pst-color-background) !important;
+    color: var(--pst-color-text-muted) !important;
+    fill: var(--pst-color-text-muted) !important;
+}
+
+.mermaid svg .edgeLabel rect {
+    fill: var(--pst-color-background) !important;
+    opacity: 0.9 !important;
+}
+
+/* Sequence diagrams */
+.mermaid svg rect.actor {
+    fill: var(--pst-color-surface) !important;
+    stroke: var(--pst-color-primary) !important;
+}
+
+.mermaid svg text.actor,
+.mermaid svg text.actor > tspan {
+    fill: var(--pst-color-text-base) !important;
+    stroke: none !important;
+}
+
+.mermaid svg .actor-line {
+    stroke: var(--pst-color-border) !important;
+}
+
+.mermaid svg .messageLine0,
+.mermaid svg .messageLine1 {
+    stroke: var(--pst-color-text-muted) !important;
+}
+
+.mermaid svg .messageText {
+    fill: var(--pst-color-text-base) !important;
+    stroke: none !important;
+}
+
+.mermaid svg .note {
+    fill: var(--mermaid-note-bg) !important;
+    stroke: var(--pst-color-secondary) !important;
+}
+
+.mermaid svg .noteText,
+.mermaid svg .noteText > tspan {
+    fill: var(--pst-color-text-base) !important;
+    stroke: none !important;
+}
+
+.mermaid svg .loopLine {
+    stroke: var(--pst-color-border) !important;
+}
+
+.mermaid svg .labelBox {
+    fill: var(--pst-color-surface) !important;
+    stroke: var(--pst-color-border) !important;
+}
+
+.mermaid svg .labelText,
+.mermaid svg .labelText > tspan,
+.mermaid svg .loopText,
+.mermaid svg .loopText > tspan {
+    fill: var(--pst-color-text-base) !important;
+    stroke: none !important;
+}
+
+/* ER diagrams */
+.mermaid svg .entityBox,
+.mermaid svg .er.entityBox {
+    fill: var(--pst-color-surface) !important;
+    stroke: var(--pst-color-primary) !important;
+}
+
+.mermaid svg .attributeBoxOdd,
+.mermaid svg .er.attributeBoxOdd,
+.mermaid svg .row-rect-odd path {
+    fill: var(--pst-color-background) !important;
+    stroke: var(--pst-color-border) !important;
+}
+
+.mermaid svg .attributeBoxEven,
+.mermaid svg .er.attributeBoxEven,
+.mermaid svg .row-rect-even path {
+    fill: var(--pst-color-surface) !important;
+    stroke: var(--pst-color-border) !important;
+}
+
+.mermaid svg .entityLabel,
+.mermaid svg .er.entityLabel {
+    fill: var(--pst-color-text-base) !important;
+}
+
+.mermaid svg .relationshipLabelBox,
+.mermaid svg .er.relationshipLabelBox {
+    fill: var(--pst-color-background) !important;
+    opacity: 0.9 !important;
+}
+
+.mermaid svg .relationshipLabel,
+.mermaid svg .er.relationshipLabel {
+    fill: var(--pst-color-text-muted) !important;
+}
+
+/* State diagram start / end markers */
+.mermaid svg .state-start,
+.mermaid svg circle.state-start {
+    fill: var(--pst-color-primary) !important;
+    stroke: var(--pst-color-primary) !important;
+}
+
+.mermaid svg .state-end,
+.mermaid svg circle.state-end {
+    fill: var(--pst-color-primary) !important;
+    stroke: var(--pst-color-background) !important;
+}
+
+/* sphinxcontrib-mermaid fullscreen controls & modal */
+.mermaid-fullscreen-btn,
+.mermaid-fullscreen-close {
+    background: var(--pst-color-surface) !important;
+    border-color: var(--pst-color-border) !important;
+    color: var(--pst-color-text-base) !important;
+}
+
+.mermaid-fullscreen-btn:hover,
+.mermaid-fullscreen-close:hover {
+    background: var(--mermaid-linked-bg) !important;
+    border-color: var(--pst-color-primary) !important;
+    color: var(--pst-color-primary) !important;
+}
+
+.mermaid-container-fullscreen {
+    background: var(--pst-color-background) !important;
+    border: 1px solid var(--pst-color-border);
+}
