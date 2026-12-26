@@ -1,5 +1,11 @@
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import {
+	AuthenticatedResponseSchema,
+	LoginRequestSchema,
+	LoginResponseSchema,
+	ResetPasswordRequestSchema,
+} from "@/protobuf/http_pb";
 import { authCheck, loginUser, logoutUser, resetPassword } from "./auth";
 import { HttpErrorCode } from "./client";
 
@@ -18,16 +24,19 @@ describe("HTTP auth API", () => {
 	});
 
 	it("authCheck decodes AuthenticatedResponse and maps dispayName to displayName", async () => {
-		const encoded = pulsarity.http.AuthenticatedResponse.encode({
-			status: true,
-			userinfo: {
-				authenticated: true,
-				authId: "a-1",
-				username: "ace",
-				dispayName: "Ace Pilot",
-				permissions: ["read_websocket", "write_websocket"],
-			},
-		}).finish();
+		const encoded = toBinary(
+			AuthenticatedResponseSchema,
+			create(AuthenticatedResponseSchema, {
+				status: true,
+				userinfo: {
+					authenticated: true,
+					authId: "a-1",
+					username: "ace",
+					dispayName: "Ace Pilot",
+					permissions: ["read_websocket", "write_websocket"],
+				},
+			}),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(encoded));
 
 		expect(await authCheck()).toStrictEqual({
@@ -43,19 +52,20 @@ describe("HTTP auth API", () => {
 	});
 
 	it("authCheck maps omitted userinfo submessage to null", async () => {
-		const emptyEncoded = pulsarity.http.AuthenticatedResponse.encode({
-			status: false,
-		}).finish();
+		const emptyEncoded = toBinary(
+			AuthenticatedResponseSchema,
+			create(AuthenticatedResponseSchema, { status: false }),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(emptyEncoded));
 
 		expect(await authCheck()).toStrictEqual({ status: false, user: null });
 	});
 
 	it("authCheck normalizes an empty userinfo submessage to default field values", async () => {
-		const encoded = pulsarity.http.AuthenticatedResponse.encode({
-			status: false,
-			userinfo: {},
-		}).finish();
+		const encoded = toBinary(
+			AuthenticatedResponseSchema,
+			create(AuthenticatedResponseSchema, { status: false, userinfo: {} }),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(encoded));
 
 		expect(await authCheck()).toStrictEqual({
@@ -71,16 +81,19 @@ describe("HTTP auth API", () => {
 	});
 
 	it("loginUser encodes credentials and decodes LoginResponse", async () => {
-		const responseBytes = pulsarity.http.LoginResponse.encode({
-			passwordResetRequired: true,
-			userinfo: {
-				authenticated: true,
-				authId: "a-2",
-				username: "admin",
-				dispayName: "Administrator",
-				permissions: ["read_websocket"],
-			},
-		}).finish();
+		const responseBytes = toBinary(
+			LoginResponseSchema,
+			create(LoginResponseSchema, {
+				passwordResetRequired: true,
+				userinfo: {
+					authenticated: true,
+					authId: "a-2",
+					username: "admin",
+					dispayName: "Administrator",
+					permissions: ["read_websocket"],
+				},
+			}),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(responseBytes));
 
 		const result = await loginUser("admin", "secret");
@@ -98,7 +111,8 @@ describe("HTTP auth API", () => {
 
 		const [url, init] = fetchMock.mock.calls[0] ?? [];
 		expect(url).toBe("/api/login");
-		const sentRequest = pulsarity.http.LoginRequest.decode(
+		const sentRequest = fromBinary(
+			LoginRequestSchema,
 			init?.body as Uint8Array,
 		);
 		expect(sentRequest.username).toBe("admin");
@@ -106,9 +120,10 @@ describe("HTTP auth API", () => {
 	});
 
 	it("loginUser maps omitted userinfo submessage to null", async () => {
-		const responseBytes = pulsarity.http.LoginResponse.encode({
-			passwordResetRequired: false,
-		}).finish();
+		const responseBytes = toBinary(
+			LoginResponseSchema,
+			create(LoginResponseSchema, { passwordResetRequired: false }),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(responseBytes));
 
 		expect(await loginUser("admin", "secret")).toStrictEqual({
@@ -150,7 +165,8 @@ describe("HTTP auth API", () => {
 
 		const [url, init] = fetchMock.mock.calls[0] ?? [];
 		expect(url).toBe("/api/reset-password");
-		const sent = pulsarity.http.ResetPasswordRequest.decode(
+		const sent = fromBinary(
+			ResetPasswordRequestSchema,
 			init?.body as Uint8Array,
 		);
 		expect(sent.oldPassword).toBe("old-pw");

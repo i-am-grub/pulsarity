@@ -1,4 +1,9 @@
-import type { pulsarity } from "@/protobuf/pulsarity_pb";
+import type {
+	UIButtonField,
+	UIElementTree,
+	UIMarkdownField,
+	UIValueField,
+} from "@/protobuf/ui_pb";
 import { defineStore } from "pinia";
 import { shallowReactive } from "vue";
 import { getAllUIElements, type HttpRequestOptions } from "@/api/http";
@@ -22,34 +27,28 @@ export const useUIElementStore = defineStore("uiElements", () => {
 
 	// Element tree ID to decoded element tree payload
 	const elementTreeValuesState = shallowReactive(
-		new Map<number, pulsarity.ui.UIElementTree>(),
+		new Map<number, UIElementTree>(),
 	);
 
 	// Markdown element IDs to their decoded field payloads
 	const markdownFieldsState = shallowReactive(
-		new Map<number, pulsarity.ui.UIMarkdownField>(),
+		new Map<number, UIMarkdownField>(),
 	);
 
 	// Button element IDs to their decoded field payloads
-	const buttonFieldsState = shallowReactive(
-		new Map<number, pulsarity.ui.UIButtonField>(),
-	);
+	const buttonFieldsState = shallowReactive(new Map<number, UIButtonField>());
 
 	// Value field element IDs to their decoded field payloads
-	const valueFieldsState = shallowReactive(
-		new Map<number, pulsarity.ui.UIValueField>(),
-	);
+	const valueFieldsState = shallowReactive(new Map<number, UIValueField>());
 
 	const elementTreeMapping: ReadonlyMap<string, readonly number[]> =
 		elementTreeMappingState;
-	const elementTreeValues: ReadonlyMap<number, pulsarity.ui.UIElementTree> =
+	const elementTreeValues: ReadonlyMap<number, UIElementTree> =
 		elementTreeValuesState;
-	const markdownFields: ReadonlyMap<number, pulsarity.ui.UIMarkdownField> =
+	const markdownFields: ReadonlyMap<number, UIMarkdownField> =
 		markdownFieldsState;
-	const buttonFields: ReadonlyMap<number, pulsarity.ui.UIButtonField> =
-		buttonFieldsState;
-	const valueFields: ReadonlyMap<number, pulsarity.ui.UIValueField> =
-		valueFieldsState;
+	const buttonFields: ReadonlyMap<number, UIButtonField> = buttonFieldsState;
+	const valueFields: ReadonlyMap<number, UIValueField> = valueFieldsState;
 
 	/**
 	 * Load a combined snapshot of all UI elements from the server.

@@ -1,4 +1,9 @@
-import type { google } from "@/protobuf/pulsarity_pb";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+
+/**
+ * Timestamp-like shape accepted by formatting helpers.
+ */
+export type TimestampInput = Partial<Pick<Timestamp, "seconds" | "nanos">>;
 
 function pad2(value: number): string {
 	return String(value).padStart(2, "0");
@@ -8,9 +13,7 @@ function pad4(value: number): string {
 	return String(value).padStart(4, "0");
 }
 
-function toValidDate(
-	ts: google.protobuf.Timestamp.$Properties | null | undefined,
-): Date | undefined {
+function toValidDate(ts: TimestampInput | null | undefined): Date | undefined {
 	const ms = timestampToMs(ts);
 	if (ms === undefined) {
 		return undefined;
@@ -25,12 +28,12 @@ function toValidDate(
  * Returns `undefined` when the timestamp is absent or non-finite.
  */
 export function timestampToMs(
-	ts: google.protobuf.Timestamp.$Properties | null | undefined,
+	ts: TimestampInput | null | undefined,
 ): number | undefined {
 	if (ts === null || ts === undefined) {
 		return undefined;
 	}
-	const seconds = Number(ts.seconds ?? 0);
+	const seconds = Number(ts.seconds ?? 0n);
 	const nanos = ts.nanos ?? 0;
 	if (!Number.isFinite(seconds) || !Number.isFinite(nanos)) {
 		return undefined;
@@ -42,9 +45,7 @@ export function timestampToMs(
  * Formats a UTC-midnight Protocol Buffer Timestamp as an HTML `date` value
  * (`YYYY-MM-DD`), or `""` when unset or out of range.
  */
-export function formatUtcDate(
-	ts: google.protobuf.Timestamp.$Properties | null | undefined,
-): string {
+export function formatUtcDate(ts: TimestampInput | null | undefined): string {
 	const date = toValidDate(ts);
 	if (!date) {
 		return "";
@@ -56,9 +57,7 @@ export function formatUtcDate(
  * Formats a UTC seconds-since-midnight Protocol Buffer Timestamp as an HTML
  * `time` value (`HH:MM:SS`), or `""` when unset or out of range.
  */
-export function formatUtcTime(
-	ts: google.protobuf.Timestamp.$Properties | null | undefined,
-): string {
+export function formatUtcTime(ts: TimestampInput | null | undefined): string {
 	const date = toValidDate(ts);
 	if (!date) {
 		return "";
@@ -72,7 +71,7 @@ export function formatUtcTime(
  * range.
  */
 export function formatLocalDatetime(
-	ts: google.protobuf.Timestamp.$Properties | null | undefined,
+	ts: TimestampInput | null | undefined,
 ): string {
 	const date = toValidDate(ts);
 	if (!date) {

@@ -1,4 +1,11 @@
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import {
+	AuthenticatedResponseSchema,
+	LoginRequestSchema,
+	LoginResponseSchema,
+	ResetPasswordRequestSchema,
+	type UserInfo as UserInfoProto,
+} from "@/protobuf/http_pb";
 import {
 	fetchProtobuf,
 	fetchVoid,
@@ -53,18 +60,16 @@ const RESET_PASSWORD_ERROR_MAP = {
 	},
 } as const satisfies Record<number, StatusErrorEntry>;
 
-function toUserInfo(
-	wire: pulsarity.http.UserInfo.$Properties | null | undefined,
-): UserInfo | null {
+function toUserInfo(wire: UserInfoProto | undefined): UserInfo | null {
 	if (!wire) {
 		return null;
 	}
 	return {
-		authenticated: wire.authenticated ?? false,
-		authId: wire.authId ?? "",
-		username: wire.username ?? "",
-		displayName: wire.dispayName ?? "",
-		permissions: [...(wire.permissions ?? [])],
+		authenticated: wire.authenticated,
+		authId: wire.authId,
+		username: wire.username,
+		displayName: wire.dispayName,
+		permissions: [...wire.permissions],
 	};
 }
 
@@ -78,7 +83,7 @@ export async function authCheck(
 ): Promise<AuthStatus> {
 	const wire = await fetchProtobuf(
 		"/api/auth-check",
-		(bytes) => pulsarity.http.AuthenticatedResponse.decode(bytes),
+		(bytes) => fromBinary(AuthenticatedResponseSchema, bytes),
 		options,
 	);
 	return {
@@ -100,8 +105,8 @@ export async function loginUser(
 	password: string,
 	options?: HttpRequestOptions,
 ): Promise<LoginResult> {
-	const message = pulsarity.http.LoginRequest.create({ username, password });
-	const encoded = pulsarity.http.LoginRequest.encode(message).finish();
+	const message = create(LoginRequestSchema, { username, password });
+	const encoded = toBinary(LoginRequestSchema, message);
 	const response = await postProtobuf(
 		"/api/login",
 		encoded,
@@ -110,7 +115,7 @@ export async function loginUser(
 	);
 
 	const buffer = await response.arrayBuffer();
-	const wire = pulsarity.http.LoginResponse.decode(new Uint8Array(buffer));
+	const wire = fromBinary(LoginResponseSchema, new Uint8Array(buffer));
 	return {
 		passwordResetRequired: wire.passwordResetRequired,
 		user: toUserInfo(wire.userinfo),
@@ -140,11 +145,11 @@ export async function resetPassword(
 	newPassword: string,
 	options?: HttpRequestOptions,
 ): Promise<void> {
-	const message = pulsarity.http.ResetPasswordRequest.create({
+	const message = create(ResetPasswordRequestSchema, {
 		oldPassword,
 		newPassword,
 	});
-	const encoded = pulsarity.http.ResetPasswordRequest.encode(message).finish();
+	const encoded = toBinary(ResetPasswordRequestSchema, message);
 	await postProtobuf(
 		"/api/reset-password",
 		encoded,

@@ -1,5 +1,16 @@
+import { create, toBinary } from "@bufbuild/protobuf";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import {
+	FieldType,
+	UIButtonFieldsSchema,
+	UIDataSchema,
+	UIElementTreesSchema,
+	UIElementType,
+	UIETreeMappingSchema,
+	UIMarkdownFieldsSchema,
+	UIPagesSchema,
+	UIValueFieldsSchema,
+} from "@/protobuf/ui_pb";
 import {
 	getAllUIElements,
 	getButtonFields,
@@ -25,13 +36,16 @@ describe("HTTP UI API", () => {
 	});
 
 	it("decodes dynamic UI pages and defaults omitted page fields", async () => {
-		const bytes = pulsarity.ui.UIPages.encode({
-			pages: [
-				{ elementId: 1, parentName: "home", name: "custom" },
-				{ elementId: 2, parentName: "admin", name: "tools" },
-				{},
-			],
-		}).finish();
+		const bytes = toBinary(
+			UIPagesSchema,
+			create(UIPagesSchema, {
+				pages: [
+					{ elementId: 1, parentName: "home", name: "custom" },
+					{ elementId: 2, parentName: "admin", name: "tools" },
+					{},
+				],
+			}),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(bytes));
 
 		expect(await getPages()).toStrictEqual([
@@ -43,7 +57,7 @@ describe("HTTP UI API", () => {
 
 	it("returns an empty array when UIPages has no entries", async () => {
 		fetchMock.mockResolvedValueOnce(
-			protobufResponse(pulsarity.ui.UIPages.encode({}).finish()),
+			protobufResponse(toBinary(UIPagesSchema, create(UIPagesSchema))),
 		);
 
 		expect(await getPages()).toStrictEqual([]);
@@ -52,12 +66,15 @@ describe("HTTP UI API", () => {
 	it("decodes getETreeMappings preserving elementIds order and empty lists", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.ui.UIETreeMapping.encode({
-					mapping: {
-						home: { elementIds: [10, 0, 11] },
-						empty_route: { elementIds: [] },
-					},
-				}).finish(),
+				toBinary(
+					UIETreeMappingSchema,
+					create(UIETreeMappingSchema, {
+						mapping: {
+							home: { elementIds: [10, 0, 11] },
+							empty_route: { elementIds: [] },
+						},
+					}),
+				),
 			),
 		);
 
@@ -70,31 +87,34 @@ describe("HTTP UI API", () => {
 	it("decodes getETreeData including elementId 0, visibility, empty elements, and duplicate-ID override", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.ui.UIElementTrees.encode({
-					etrees: [
-						{ elementId: 0, visible: false, elements: [] },
-						{
-							elementId: 10,
-							visible: false,
-							elements: [
-								{
-									elementId: 100,
-									type: pulsarity.ui.UIElementType.ELEMENT_TYPE_MARKDOWN,
-								},
-							],
-						},
-						{
-							elementId: 10,
-							visible: true,
-							elements: [
-								{
-									elementId: 200,
-									type: pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON,
-								},
-							],
-						},
-					],
-				}).finish(),
+				toBinary(
+					UIElementTreesSchema,
+					create(UIElementTreesSchema, {
+						etrees: [
+							{ elementId: 0, visible: false, elements: [] },
+							{
+								elementId: 10,
+								visible: false,
+								elements: [
+									{
+										elementId: 100,
+										type: UIElementType.ELEMENT_TYPE_MARKDOWN,
+									},
+								],
+							},
+							{
+								elementId: 10,
+								visible: true,
+								elements: [
+									{
+										elementId: 200,
+										type: UIElementType.ELEMENT_TYPE_BUTTON,
+									},
+								],
+							},
+						],
+					}),
+				),
 			),
 		);
 
@@ -110,13 +130,16 @@ describe("HTTP UI API", () => {
 	it("decodes getMarkdownFields including elementId 0 and duplicate-ID override", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.ui.UIMarkdownFields.encode({
-					fields: [
-						{ elementId: 0, text: "Zero" },
-						{ elementId: 100, text: "# First" },
-						{ elementId: 100, text: "# Updated" },
-					],
-				}).finish(),
+				toBinary(
+					UIMarkdownFieldsSchema,
+					create(UIMarkdownFieldsSchema, {
+						fields: [
+							{ elementId: 0, text: "Zero" },
+							{ elementId: 100, text: "# First" },
+							{ elementId: 100, text: "# Updated" },
+						],
+					}),
+				),
 			),
 		);
 
@@ -129,13 +152,16 @@ describe("HTTP UI API", () => {
 	it("decodes getButtonFields including elementId 0 and duplicate-ID override", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.ui.UIButtonFields.encode({
-					fields: [
-						{ elementId: 0, text: "Root" },
-						{ elementId: 101, text: "Old" },
-						{ elementId: 101, text: "Save" },
-					],
-				}).finish(),
+				toBinary(
+					UIButtonFieldsSchema,
+					create(UIButtonFieldsSchema, {
+						fields: [
+							{ elementId: 0, text: "Root" },
+							{ elementId: 101, text: "Old" },
+							{ elementId: 101, text: "Save" },
+						],
+					}),
+				),
 			),
 		);
 
@@ -148,28 +174,31 @@ describe("HTTP UI API", () => {
 	it("decodes getValueFields including elementId 0 and duplicate-ID override", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
-				pulsarity.ui.UIValueFields.encode({
-					fields: [
-						{
-							elementId: 0,
-							description: "Zero",
-							fieldType: pulsarity.ui.FieldType.FIELD_TYPE_TEXT,
-							visible: true,
-						},
-						{
-							elementId: 102,
-							description: "Stale",
-							fieldType: pulsarity.ui.FieldType.FIELD_TYPE_NUMBER,
-							visible: false,
-						},
-						{
-							elementId: 102,
-							description: "Laps",
-							fieldType: pulsarity.ui.FieldType.FIELD_TYPE_NUMBER,
-							visible: true,
-						},
-					],
-				}).finish(),
+				toBinary(
+					UIValueFieldsSchema,
+					create(UIValueFieldsSchema, {
+						fields: [
+							{
+								elementId: 0,
+								description: "Zero",
+								fieldType: FieldType.TEXT,
+								visible: true,
+							},
+							{
+								elementId: 102,
+								description: "Stale",
+								fieldType: FieldType.NUMBER,
+								visible: false,
+							},
+							{
+								elementId: 102,
+								description: "Laps",
+								fieldType: FieldType.NUMBER,
+								visible: true,
+							},
+						],
+					}),
+				),
 			),
 		);
 
@@ -187,27 +216,28 @@ describe("HTTP UI API", () => {
 	}>([
 		{
 			label: "getETreeMappings",
-			bytes: () => pulsarity.ui.UIETreeMapping.encode({}).finish(),
+			bytes: () => toBinary(UIETreeMappingSchema, create(UIETreeMappingSchema)),
 			call: () => getETreeMappings(),
 		},
 		{
 			label: "getETreeData",
-			bytes: () => pulsarity.ui.UIElementTrees.encode({}).finish(),
+			bytes: () => toBinary(UIElementTreesSchema, create(UIElementTreesSchema)),
 			call: () => getETreeData(),
 		},
 		{
 			label: "getMarkdownFields",
-			bytes: () => pulsarity.ui.UIMarkdownFields.encode({}).finish(),
+			bytes: () =>
+				toBinary(UIMarkdownFieldsSchema, create(UIMarkdownFieldsSchema)),
 			call: () => getMarkdownFields(),
 		},
 		{
 			label: "getButtonFields",
-			bytes: () => pulsarity.ui.UIButtonFields.encode({}).finish(),
+			bytes: () => toBinary(UIButtonFieldsSchema, create(UIButtonFieldsSchema)),
 			call: () => getButtonFields(),
 		},
 		{
 			label: "getValueFields",
-			bytes: () => pulsarity.ui.UIValueFields.encode({}).finish(),
+			bytes: () => toBinary(UIValueFieldsSchema, create(UIValueFieldsSchema)),
 			call: () => getValueFields(),
 		},
 	])(
@@ -221,25 +251,28 @@ describe("HTTP UI API", () => {
 	);
 
 	it("decodes a full combined UIData snapshot", async () => {
-		const fullBytes = pulsarity.ui.UIData.encode({
-			mappings: { mapping: { admin: { elementIds: [5] } } },
-			etrees: {
-				etrees: [
-					{
-						elementId: 5,
-						elements: [
-							{
-								elementId: 6,
-								type: pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON,
-							},
-						],
-					},
-				],
-			},
-			markdown: { fields: [{ elementId: 7, text: "hi" }] },
-			buttons: { fields: [{ elementId: 6, text: "Go" }] },
-			values: { fields: [{ elementId: 8, description: "Name" }] },
-		}).finish();
+		const fullBytes = toBinary(
+			UIDataSchema,
+			create(UIDataSchema, {
+				mappings: { mapping: { admin: { elementIds: [5] } } },
+				etrees: {
+					etrees: [
+						{
+							elementId: 5,
+							elements: [
+								{
+									elementId: 6,
+									type: UIElementType.ELEMENT_TYPE_BUTTON,
+								},
+							],
+						},
+					],
+				},
+				markdown: { fields: [{ elementId: 7, text: "hi" }] },
+				buttons: { fields: [{ elementId: 6, text: "Go" }] },
+				values: { fields: [{ elementId: 8, description: "Name" }] },
+			}),
+		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(fullBytes));
 
 		const snapshot = await getAllUIElements();
@@ -252,7 +285,7 @@ describe("HTTP UI API", () => {
 	});
 
 	it("returns empty maps when UIData submessages are omitted", async () => {
-		const emptyBytes = pulsarity.ui.UIData.encode({}).finish();
+		const emptyBytes = toBinary(UIDataSchema, create(UIDataSchema));
 		fetchMock.mockResolvedValueOnce(protobufResponse(emptyBytes));
 
 		const emptySnapshot = await getAllUIElements();

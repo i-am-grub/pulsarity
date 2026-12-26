@@ -1,5 +1,9 @@
+import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import { computed, readonly, shallowRef } from "vue";
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import {
+	type WebsocketEvent,
+	WebsocketEventSchema,
+} from "@/protobuf/websocket_pb";
 import { createWebSocketConnection } from "./connection";
 import {
 	assertNever,
@@ -12,7 +16,7 @@ import {
 	type WorkerToClientMessage,
 } from "./types";
 
-export type WsEventDispatcher = (message: pulsarity.ws.WebsocketEvent) => void;
+export type WsEventDispatcher = (message: WebsocketEvent) => void;
 
 const wsModeState = shallowRef<WebSocketModeType>(WebSocketMode.OFF);
 const wsConnectionStateRef = shallowRef<WebSocketConnectionStateType>(
@@ -57,9 +61,9 @@ function applyStatus(
 }
 
 function dispatchEventPayload(payload: Uint8Array): void {
-	let message: pulsarity.ws.WebsocketEvent;
+	let message: WebsocketEvent;
 	try {
-		message = pulsarity.ws.WebsocketEvent.decode(payload);
+		message = fromBinary(WebsocketEventSchema, payload);
 	} catch (error) {
 		console.error("Failed to decode WebSocket event payload:", error);
 		return;
@@ -239,11 +243,11 @@ export function setWebsocketMode(mode: WebSocketModeType): void {
  * connection, or `false` if the client is not currently connected in duplex
  * mode.
  */
-export function sendEventMessage(event: pulsarity.ws.WebsocketEvent): boolean {
+export function sendEventMessage(event: WebsocketEvent): boolean {
 	if (!isDuplexConnected.value) {
 		return false;
 	}
 
-	const encoded = pulsarity.ws.WebsocketEvent.encode(event).finish();
+	const encoded = toBinary(WebsocketEventSchema, event);
 	return transport.send(toOwnedUint8Array(encoded));
 }

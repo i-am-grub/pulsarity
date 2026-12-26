@@ -103,6 +103,7 @@ logs
 .ruff_cache
 
 # Frontend / JS / Bun
+frontend/src/protobuf/
 node_modules/
 dist-ssr/
 *.local

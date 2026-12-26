@@ -1,4 +1,23 @@
-import { type google, pulsarity } from "@/protobuf/pulsarity_pb";
+import { fromBinary } from "@bufbuild/protobuf";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import {
+	type Attribute as AttributeProto,
+	type Heat as HeatProto,
+	HeatSchema,
+	HeatsSchema,
+	type Pilot as PilotProto,
+	PilotSchema,
+	PilotsSchema,
+	type RaceClass as RaceClassProto,
+	RaceClassSchema,
+	RaceClassesSchema,
+	type RaceEvent as RaceEventProto,
+	RaceEventSchema,
+	RaceEventsSchema,
+	type Round as RoundProto,
+	RoundSchema,
+	RoundsSchema,
+} from "@/protobuf/database_pb";
 import {
 	buildCursorUrl,
 	fetchOptionalProtobuf,
@@ -54,69 +73,58 @@ export interface Heat {
 }
 
 function toAttributes(
-	attributes: readonly pulsarity.db.Attribute.$Properties[] | null | undefined,
+	attributes: readonly AttributeProto[],
 ): readonly string[] {
-	if (!attributes || attributes.length === 0) {
-		return [];
-	}
-	const result: string[] = [];
-	for (const attr of attributes) {
-		if (typeof attr.name === "string") {
-			result.push(attr.name);
-		}
-	}
-	return result;
+	return attributes.map((attr) => attr.name);
 }
 
-function toDate(
-	timestamp: google.protobuf.Timestamp.$Properties | null | undefined,
-): Date | null {
+function toDate(timestamp: Timestamp | undefined): Date | null {
 	if (!timestamp) {
 		return null;
 	}
-	const seconds = Number(timestamp.seconds ?? 0);
-	const nanos = timestamp.nanos ?? 0;
+	const seconds = Number(timestamp.seconds);
+	const nanos = timestamp.nanos;
 	return new Date(seconds * 1000 + Math.trunc(nanos / 1_000_000));
 }
 
-function toPilot(wire: pulsarity.db.Pilot.$Properties): Pilot {
+function toPilot(wire: PilotProto): Pilot {
 	return {
-		id: wire.id ?? 0,
-		displayCallsign: wire.displayCallsign ?? "",
-		displayName: wire.displayName ?? "",
+		id: wire.id,
+		displayCallsign: wire.displayCallsign,
+		displayName: wire.displayName,
 		attributes: toAttributes(wire.attributes),
 	};
 }
 
-function toRaceEvent(wire: pulsarity.db.RaceEvent.$Properties): RaceEvent {
+function toRaceEvent(wire: RaceEventProto): RaceEvent {
 	return {
-		id: wire.id ?? 0,
-		name: wire.name ?? "",
+		id: wire.id,
+		name: wire.name,
 		date: toDate(wire.date),
 		attributes: toAttributes(wire.attributes),
 	};
 }
 
-function toRaceClass(wire: pulsarity.db.RaceClass.$Properties): RaceClass {
+function toRaceClass(wire: RaceClassProto): RaceClass {
 	return {
-		id: wire.id ?? 0,
-		name: wire.name ?? "",
+		id: wire.id,
+		name: wire.name,
 		attributes: toAttributes(wire.attributes),
 	};
 }
 
-function toRound(wire: pulsarity.db.Round.$Properties): Round {
+function toRound(wire: RoundProto): Round {
 	return {
-		id: wire.id ?? 0,
-		roundNum: wire.roundNum ?? 0,
+		id: wire.id,
+		roundNum: wire.roundNum,
 		attributes: toAttributes(wire.attributes),
 	};
 }
 
-function toHeat(wire: pulsarity.db.Heat.$Properties): Heat {
+function toHeat(wire: HeatProto): Heat {
 	return {
-		id: wire.id ?? 0,
-		heatNum: wire.heatNum ?? 0,
+		id: wire.id,
+		heatNum: wire.heatNum,
 		attributes: toAttributes(wire.attributes),
 	};
 }
@@ -134,7 +142,7 @@ export async function getPilot(
 ): Promise<Pilot | null> {
 	const wire = await fetchOptionalProtobuf(
 		`/api/pilots/${String(id)}`,
-		(bytes) => pulsarity.db.Pilot.decode(bytes),
+		(bytes) => fromBinary(PilotSchema, bytes),
 		options,
 	);
 	return wire ? toPilot(wire) : null;
@@ -154,7 +162,7 @@ export async function getPilots(
 ): Promise<readonly Pilot[]> {
 	const wire = await fetchProtobuf(
 		buildCursorUrl("/api/pilots/", idCursor, limit),
-		(bytes) => pulsarity.db.Pilots.decode(bytes),
+		(bytes) => fromBinary(PilotsSchema, bytes),
 		options,
 	);
 	return wire.pilots.map(toPilot);
@@ -173,7 +181,7 @@ export async function getRaceEvent(
 ): Promise<RaceEvent | null> {
 	const wire = await fetchOptionalProtobuf(
 		`/api/events/${String(id)}`,
-		(bytes) => pulsarity.db.RaceEvent.decode(bytes),
+		(bytes) => fromBinary(RaceEventSchema, bytes),
 		options,
 	);
 	return wire ? toRaceEvent(wire) : null;
@@ -193,7 +201,7 @@ export async function getRaceEvents(
 ): Promise<readonly RaceEvent[]> {
 	const wire = await fetchProtobuf(
 		buildCursorUrl("/api/events/", idCursor, limit),
-		(bytes) => pulsarity.db.RaceEvents.decode(bytes),
+		(bytes) => fromBinary(RaceEventsSchema, bytes),
 		options,
 	);
 	return wire.events.map(toRaceEvent);
@@ -212,7 +220,7 @@ export async function getRaceClass(
 ): Promise<RaceClass | null> {
 	const wire = await fetchOptionalProtobuf(
 		`/api/raceclasses/${String(id)}`,
-		(bytes) => pulsarity.db.RaceClass.decode(bytes),
+		(bytes) => fromBinary(RaceClassSchema, bytes),
 		options,
 	);
 	return wire ? toRaceClass(wire) : null;
@@ -238,7 +246,7 @@ export async function getRaceClasses(
 			idCursor,
 			limit,
 		),
-		(bytes) => pulsarity.db.RaceClasses.decode(bytes),
+		(bytes) => fromBinary(RaceClassesSchema, bytes),
 		options,
 	);
 	return wire.raceclasses.map(toRaceClass);
@@ -257,7 +265,7 @@ export async function getRound(
 ): Promise<Round | null> {
 	const wire = await fetchOptionalProtobuf(
 		`/api/rounds/${String(id)}`,
-		(bytes) => pulsarity.db.Round.decode(bytes),
+		(bytes) => fromBinary(RoundSchema, bytes),
 		options,
 	);
 	return wire ? toRound(wire) : null;
@@ -283,7 +291,7 @@ export async function getRounds(
 			idCursor,
 			limit,
 		),
-		(bytes) => pulsarity.db.Rounds.decode(bytes),
+		(bytes) => fromBinary(RoundsSchema, bytes),
 		options,
 	);
 	return wire.rounds.map(toRound);
@@ -302,7 +310,7 @@ export async function getHeat(
 ): Promise<Heat | null> {
 	const wire = await fetchOptionalProtobuf(
 		`/api/heats/${String(id)}`,
-		(bytes) => pulsarity.db.Heat.decode(bytes),
+		(bytes) => fromBinary(HeatSchema, bytes),
 		options,
 	);
 	return wire ? toHeat(wire) : null;
@@ -324,7 +332,7 @@ export async function getHeats(
 ): Promise<readonly Heat[]> {
 	const wire = await fetchProtobuf(
 		buildCursorUrl(`/api/rounds/${String(roundId)}/heats`, idCursor, limit),
-		(bytes) => pulsarity.db.Heats.decode(bytes),
+		(bytes) => fromBinary(HeatsSchema, bytes),
 		options,
 	);
 	return wire.heats.map(toHeat);

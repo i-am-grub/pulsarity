@@ -2,28 +2,31 @@
 
 <script setup lang="ts">
 	import { computed, useId } from "vue";
-	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import type { UIValueField } from "@/protobuf/ui_pb";
 	import FieldWrapper from "./FieldWrapper.vue";
 
 	const { field, disabled } = defineProps<{
-		field: pulsarity.ui.UIValueField;
+		field: UIValueField;
 		disabled?: boolean;
 	}>();
 
 	const inputId = useId();
 
+	const selectData = computed(() =>
+		field.value.case === "select" ? field.value.value : undefined,
+	);
+
 	const options = computed<readonly (readonly [string, string])[]>(() =>
-		Object.entries(field.select?.mapping ?? {}),
+		Object.entries(selectData.value?.mapping ?? {}),
 	);
 
 	const selectedKey = computed<string>(() => {
-		const selected = field.select?.selected;
-		const mapping = field.select?.mapping;
-		if (selected === null || selected === undefined || !mapping) {
+		const select = selectData.value;
+		if (!select) {
 			return "";
 		}
-		const key = String(selected);
-		return Object.hasOwn(mapping, key) ? key : "";
+		const key = String(select.selected);
+		return Object.hasOwn(select.mapping, key) ? key : "";
 	});
 </script>
 

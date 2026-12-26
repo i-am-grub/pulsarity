@@ -1,16 +1,19 @@
 <!-- Presentational boolean checkbox field -->
 
 <script setup lang="ts">
-	import { useId } from "vue";
-	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import { computed, useId } from "vue";
+	import type { UIValueField } from "@/protobuf/ui_pb";
 	import FieldWrapper from "./FieldWrapper.vue";
 
 	const { field, disabled } = defineProps<{
-		field: pulsarity.ui.UIValueField;
+		field: UIValueField;
 		disabled?: boolean;
 	}>();
 
 	const inputId = useId();
+	const checked = computed(
+		() => field.value.case === "boolean" && field.value.value,
+	);
 </script>
 
 <template>
@@ -18,7 +21,7 @@
 		<input
 			:id="inputId"
 			type="checkbox"
-			:checked="Boolean(field.boolean)"
+			:checked="checked"
 			:disabled="disabled"
 		/>
 	</FieldWrapper>

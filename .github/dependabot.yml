@@ -53,7 +53,7 @@ updates:
           - "happy-dom"
       protobuf:
         patterns:
-          - "protobufjs*"
+          - "@bufbuild/*"
       prod-deps:
         dependency-type: "production"
         update-types:

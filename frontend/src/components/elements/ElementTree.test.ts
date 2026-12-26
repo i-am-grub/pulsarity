@@ -1,8 +1,19 @@
+import { create } from "@bufbuild/protobuf";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia, type Pinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAllUIElements, type UIData } from "@/api/http";
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import {
+	FieldType,
+	UIButtonFieldSchema,
+	type UIElementTree,
+	type UIElementTreeEntry,
+	UIElementTreeEntrySchema,
+	UIElementTreeSchema,
+	UIElementType,
+	UIMarkdownFieldSchema,
+	UIValueFieldSchema,
+} from "@/protobuf/ui_pb";
 import { useUIElementStore } from "@/stores/ui_elements";
 import ElementTree from "./ElementTree.vue";
 import ElementTreeContainer from "./ElementTreeContainer.vue";
@@ -15,21 +26,18 @@ const mockedGetAllUIElements = vi.mocked(getAllUIElements);
 
 function makeTree(
 	elementId: number,
-	entries: readonly pulsarity.ui.UIElementTreeEntry[],
+	entries: readonly UIElementTreeEntry[],
 	visible = true,
-): pulsarity.ui.UIElementTree {
-	return pulsarity.ui.UIElementTree.create({
+): UIElementTree {
+	return create(UIElementTreeSchema, {
 		elementId,
 		visible,
 		elements: [...entries],
 	});
 }
 
-function makeEntry(
-	elementId: number,
-	type: pulsarity.ui.UIElementType,
-): pulsarity.ui.UIElementTreeEntry {
-	return pulsarity.ui.UIElementTreeEntry.create({ elementId, type });
+function makeEntry(elementId: number, type: UIElementType): UIElementTreeEntry {
+	return create(UIElementTreeEntrySchema, { elementId, type });
 }
 
 describe("ElementTree.vue", () => {
@@ -64,22 +72,22 @@ describe("ElementTree.vue", () => {
 				[
 					1,
 					makeTree(1, [
-						makeEntry(10, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON),
-						makeEntry(11, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON),
-						makeEntry(12, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON),
-						makeEntry(13, pulsarity.ui.UIElementType.ELEMENT_TYPE_VALUE),
-						makeEntry(14, pulsarity.ui.UIElementType.ELEMENT_TYPE_VALUE),
-						makeEntry(15, pulsarity.ui.UIElementType.ELEMENT_TYPE_UNKNOWN),
-						makeEntry(16, pulsarity.ui.UIElementType.ELEMENT_TYPE_MARKDOWN),
-						makeEntry(17, pulsarity.ui.UIElementType.ELEMENT_TYPE_MARKDOWN),
-						makeEntry(18, pulsarity.ui.UIElementType.ELEMENT_TYPE_ETREE),
+						makeEntry(10, UIElementType.ELEMENT_TYPE_BUTTON),
+						makeEntry(11, UIElementType.ELEMENT_TYPE_BUTTON),
+						makeEntry(12, UIElementType.ELEMENT_TYPE_BUTTON),
+						makeEntry(13, UIElementType.ELEMENT_TYPE_VALUE),
+						makeEntry(14, UIElementType.ELEMENT_TYPE_VALUE),
+						makeEntry(15, UIElementType.ELEMENT_TYPE_UNKNOWN),
+						makeEntry(16, UIElementType.ELEMENT_TYPE_MARKDOWN),
+						makeEntry(17, UIElementType.ELEMENT_TYPE_MARKDOWN),
+						makeEntry(18, UIElementType.ELEMENT_TYPE_ETREE),
 					]),
 				],
 			]),
 			markdown: new Map([
 				[
 					16,
-					pulsarity.ui.UIMarkdownField.create({
+					create(UIMarkdownFieldSchema, {
 						elementId: 16,
 						visible: true,
 						text: "Hello Markdown",
@@ -87,7 +95,7 @@ describe("ElementTree.vue", () => {
 				],
 				[
 					17,
-					pulsarity.ui.UIMarkdownField.create({
+					create(UIMarkdownFieldSchema, {
 						elementId: 17,
 						visible: false,
 						text: "Hidden Markdown",
@@ -97,7 +105,7 @@ describe("ElementTree.vue", () => {
 			buttons: new Map([
 				[
 					10,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
 						text: "Start Race",
@@ -105,7 +113,7 @@ describe("ElementTree.vue", () => {
 				],
 				[
 					12,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 12,
 						visible: false,
 						text: "Hidden Button",
@@ -115,21 +123,21 @@ describe("ElementTree.vue", () => {
 			values: new Map([
 				[
 					13,
-					pulsarity.ui.UIValueField.create({
+					create(UIValueFieldSchema, {
 						elementId: 13,
 						description: "Race Name",
-						text: "Finals",
-						fieldType: pulsarity.ui.FieldType.FIELD_TYPE_TEXT,
+						value: { case: "text", value: "Finals" },
+						fieldType: FieldType.TEXT,
 						visible: true,
 					}),
 				],
 				[
 					14,
-					pulsarity.ui.UIValueField.create({
+					create(UIValueFieldSchema, {
 						elementId: 14,
 						description: "Hidden Value",
-						text: "Secret",
-						fieldType: pulsarity.ui.FieldType.FIELD_TYPE_TEXT,
+						value: { case: "text", value: "Secret" },
+						fieldType: FieldType.TEXT,
 						visible: false,
 					}),
 				],
@@ -167,7 +175,7 @@ describe("ElementTree.vue", () => {
 					51,
 					makeTree(
 						51,
-						[makeEntry(60, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON)],
+						[makeEntry(60, UIElementType.ELEMENT_TYPE_BUTTON)],
 						false,
 					),
 				],
@@ -175,7 +183,7 @@ describe("ElementTree.vue", () => {
 			buttons: new Map([
 				[
 					60,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 60,
 						visible: true,
 						text: "Invisible Tree Button",
@@ -198,29 +206,24 @@ describe("ElementTree.vue", () => {
 				[
 					1,
 					makeTree(1, [
-						makeEntry(10, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON),
-						makeEntry(2, pulsarity.ui.UIElementType.ELEMENT_TYPE_ETREE),
-						makeEntry(99, pulsarity.ui.UIElementType.ELEMENT_TYPE_ETREE),
+						makeEntry(10, UIElementType.ELEMENT_TYPE_BUTTON),
+						makeEntry(2, UIElementType.ELEMENT_TYPE_ETREE),
+						makeEntry(99, UIElementType.ELEMENT_TYPE_ETREE),
 					]),
 				],
 				[
 					2,
 					makeTree(2, [
-						makeEntry(20, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON),
-						makeEntry(3, pulsarity.ui.UIElementType.ELEMENT_TYPE_ETREE),
+						makeEntry(20, UIElementType.ELEMENT_TYPE_BUTTON),
+						makeEntry(3, UIElementType.ELEMENT_TYPE_ETREE),
 					]),
 				],
-				[
-					3,
-					makeTree(3, [
-						makeEntry(30, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON),
-					]),
-				],
+				[3, makeTree(3, [makeEntry(30, UIElementType.ELEMENT_TYPE_BUTTON)])],
 				[
 					99,
 					makeTree(
 						99,
-						[makeEntry(90, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON)],
+						[makeEntry(90, UIElementType.ELEMENT_TYPE_BUTTON)],
 						false,
 					),
 				],
@@ -228,7 +231,7 @@ describe("ElementTree.vue", () => {
 			buttons: new Map([
 				[
 					10,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
 						text: "Root",
@@ -236,7 +239,7 @@ describe("ElementTree.vue", () => {
 				],
 				[
 					20,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 20,
 						visible: true,
 						text: "Group",
@@ -244,7 +247,7 @@ describe("ElementTree.vue", () => {
 				],
 				[
 					30,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 30,
 						visible: true,
 						text: "Too Deep",
@@ -252,7 +255,7 @@ describe("ElementTree.vue", () => {
 				],
 				[
 					90,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 90,
 						visible: true,
 						text: "Hidden Subtree",
@@ -285,15 +288,15 @@ describe("ElementTree.vue", () => {
 				[
 					1,
 					makeTree(1, [
-						makeEntry(10, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON),
-						makeEntry(1, pulsarity.ui.UIElementType.ELEMENT_TYPE_ETREE),
+						makeEntry(10, UIElementType.ELEMENT_TYPE_BUTTON),
+						makeEntry(1, UIElementType.ELEMENT_TYPE_ETREE),
 					]),
 				],
 			]),
 			buttons: new Map([
 				[
 					10,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
 						text: "Self Safe",
@@ -318,15 +321,15 @@ describe("ElementTree.vue", () => {
 				[
 					1,
 					makeTree(1, [
-						makeEntry(10, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON),
-						makeEntry(10, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON),
+						makeEntry(10, UIElementType.ELEMENT_TYPE_BUTTON),
+						makeEntry(10, UIElementType.ELEMENT_TYPE_BUTTON),
 					]),
 				],
 			]),
 			buttons: new Map([
 				[
 					10,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
 						text: "Repeat",
@@ -364,17 +367,13 @@ describe("ElementTreeContainer.vue", () => {
 			etrees: new Map([
 				[
 					1,
-					makeTree(
-						1,
-						[makeEntry(10, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON)],
-						true,
-					),
+					makeTree(1, [makeEntry(10, UIElementType.ELEMENT_TYPE_BUTTON)], true),
 				],
 				[
 					2,
 					makeTree(
 						2,
-						[makeEntry(20, pulsarity.ui.UIElementType.ELEMENT_TYPE_BUTTON)],
+						[makeEntry(20, UIElementType.ELEMENT_TYPE_BUTTON)],
 						false,
 					),
 				],
@@ -383,7 +382,7 @@ describe("ElementTreeContainer.vue", () => {
 			buttons: new Map([
 				[
 					10,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
 						text: "Visible Root",
@@ -391,7 +390,7 @@ describe("ElementTreeContainer.vue", () => {
 				],
 				[
 					20,
-					pulsarity.ui.UIButtonField.create({
+					create(UIButtonFieldSchema, {
 						elementId: 20,
 						visible: true,
 						text: "Hidden Root",

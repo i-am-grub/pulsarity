@@ -1,10 +1,10 @@
 <!-- Presentational button field -->
 
 <script setup lang="ts">
-	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import type { UIButtonField } from "@/protobuf/ui_pb";
 
 	const { field, disabled } = defineProps<{
-		field: pulsarity.ui.UIButtonField;
+		field: UIButtonField;
 		disabled?: boolean;
 	}>();
 </script>

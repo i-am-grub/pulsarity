@@ -181,15 +181,15 @@ contract between the frontend and backend.
 -   Follow [Protobuf Best Practices](https://protobuf.dev/best-practices/) when
     modifying definitions in `protobuf/`.
 -   Follow the regeneration, import-path fix, and verification workflow in
-    [protobuf/README.md](protobuf/README.md) whenever modifying `.proto` files,
-    and commit the updated generated files alongside your changes:
-    -   **Regenerate Python files:**
+    [protobuf/README.md](protobuf/README.md) whenever modifying `.proto` files:
+    -   **Regenerate and commit Python files:**
 
         ```bash
         protoc --proto_path=protobuf --python_out=backend/pulsarity/_core/_protobuf --pyi_out=backend/pulsarity/_core/_protobuf protobuf/*.proto
         ```
 
-    -   **Regenerate frontend TypeScript/JavaScript files:**
+    -   **Regenerate frontend TypeScript files** (gitignored; also generated
+        automatically by `bun install` via `prepare` and explicitly in CI):
 
         ```bash
         bun run proto:gen

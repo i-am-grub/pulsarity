@@ -44,11 +44,15 @@ uv run ty check
 uv run pytest
 ```
 
-## Compiling JavaScript/TypeScript Protocol Buffers
+## Compiling TypeScript Protocol Buffers
 
-With frontend dependencies installed (`bun install`), regenerate the static
-JavaScript module and TypeScript declaration file
-(`frontend/src/protobuf/pulsarity_pb.js` and `frontend/src/protobuf/pulsarity_pb.d.ts`)
+Frontend TypeScript modules under `frontend/src/protobuf/` (`*_pb.ts`) are
+generated using [Buf](https://buf.build/) and
+[Protobuf-ES](https://github.com/bufbuild/protobuf-es) (`frontend/buf.gen.json`).
+These generated files are gitignored and generated automatically during
+`bun install` (via the `prepare` script).
+
+Whenever `.proto` definitions change, regenerate the frontend TypeScript modules
 from the repository root:
 
 ```bash
@@ -60,4 +64,5 @@ After regenerating, verify the changes from the repository root:
 ```bash
 bun run type-check
 bun run build
+bun run test
 ```

@@ -2,17 +2,19 @@
 
 <script setup lang="ts">
 	import { computed, useId } from "vue";
-	import type { pulsarity } from "@/protobuf/pulsarity_pb";
+	import type { UIValueField } from "@/protobuf/ui_pb";
 	import { formatUtcTime } from "../formatting";
 	import FieldWrapper from "./FieldWrapper.vue";
 
 	const { field, disabled } = defineProps<{
-		field: pulsarity.ui.UIValueField;
+		field: UIValueField;
 		disabled?: boolean;
 	}>();
 
 	const inputId = useId();
-	const formattedTime = computed(() => formatUtcTime(field.datetime));
+	const formattedTime = computed(() =>
+		field.value.case === "datetime" ? formatUtcTime(field.value.value) : "",
+	);
 </script>
 
 <template>

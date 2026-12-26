@@ -2,7 +2,7 @@
 
 <script setup lang="ts">
 	import { computed } from "vue";
-	import { pulsarity } from "@/protobuf/pulsarity_pb";
+	import { FieldType, type UIValueField } from "@/protobuf/ui_pb";
 	import CheckboxField from "./value_fields/CheckboxField.vue";
 	import DateField from "./value_fields/DateField.vue";
 	import DatetimeField from "./value_fields/DatetimeField.vue";
@@ -14,30 +14,21 @@
 	import type { TextInputType } from "./types";
 
 	const { field, disabled } = defineProps<{
-		field: pulsarity.ui.UIValueField;
+		field: UIValueField;
 		disabled?: boolean;
 	}>();
 
-	const TEXT_INPUT_TYPES = {
-		[pulsarity.ui.FieldType.FIELD_TYPE_TEXT]: "text",
-		[pulsarity.ui.FieldType.FIELD_TYPE_EMAIL]: "email",
-		[pulsarity.ui.FieldType.FIELD_TYPE_PASSWORD]: "password",
-		[pulsarity.ui.FieldType.FIELD_TYPE_TEL]: "tel",
-		[pulsarity.ui.FieldType.FIELD_TYPE_URL]: "url",
-	} as const satisfies Partial<Record<pulsarity.ui.FieldType, TextInputType>>;
+	const TEXT_INPUT_TYPES: ReadonlyMap<FieldType, TextInputType> = new Map([
+		[FieldType.TEXT, "text"],
+		[FieldType.EMAIL, "email"],
+		[FieldType.PASSWORD, "password"],
+		[FieldType.TEL, "tel"],
+		[FieldType.URL, "url"],
+	]);
 
-	const textInputType = computed<TextInputType | undefined>(() => {
-		switch (field.fieldType) {
-			case pulsarity.ui.FieldType.FIELD_TYPE_TEXT:
-			case pulsarity.ui.FieldType.FIELD_TYPE_EMAIL:
-			case pulsarity.ui.FieldType.FIELD_TYPE_PASSWORD:
-			case pulsarity.ui.FieldType.FIELD_TYPE_TEL:
-			case pulsarity.ui.FieldType.FIELD_TYPE_URL:
-				return TEXT_INPUT_TYPES[field.fieldType];
-			default:
-				return undefined;
-		}
-	});
+	const textInputType = computed<TextInputType | undefined>(() =>
+		TEXT_INPUT_TYPES.get(field.fieldType),
+	);
 </script>
 
 <template>
@@ -49,37 +40,37 @@
 			:disabled="disabled"
 		/>
 		<NumberField
-			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_NUMBER"
+			v-else-if="field.fieldType === FieldType.NUMBER"
 			:field="field"
 			:disabled="disabled"
 		/>
 		<RangeField
-			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_RANGE"
+			v-else-if="field.fieldType === FieldType.RANGE"
 			:field="field"
 			:disabled="disabled"
 		/>
 		<SelectField
-			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_SELECT"
+			v-else-if="field.fieldType === FieldType.SELECT"
 			:field="field"
 			:disabled="disabled"
 		/>
 		<CheckboxField
-			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_CHECKBOX"
+			v-else-if="field.fieldType === FieldType.CHECKBOX"
 			:field="field"
 			:disabled="disabled"
 		/>
 		<DatetimeField
-			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_DATETIME"
+			v-else-if="field.fieldType === FieldType.DATETIME"
 			:field="field"
 			:disabled="disabled"
 		/>
 		<DateField
-			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_DATE"
+			v-else-if="field.fieldType === FieldType.DATE"
 			:field="field"
 			:disabled="disabled"
 		/>
 		<TimeField
-			v-else-if="field.fieldType === pulsarity.ui.FieldType.FIELD_TYPE_TIME"
+			v-else-if="field.fieldType === FieldType.TIME"
 			:field="field"
 			:disabled="disabled"
 		/>

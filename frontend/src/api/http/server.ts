@@ -1,4 +1,5 @@
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import { fromBinary } from "@bufbuild/protobuf";
+import { LocalizationDataSchema, ServerDataSchema } from "@/protobuf/http_pb";
 import {
 	fetchOptionalProtobuf,
 	fetchProtobuf,
@@ -33,7 +34,7 @@ export async function getServerData(
 ): Promise<ServerInfo> {
 	const wire = await fetchProtobuf(
 		"/api/server-info",
-		(bytes) => pulsarity.http.ServerData.decode(bytes),
+		(bytes) => fromBinary(ServerDataSchema, bytes),
 		options,
 	);
 	return {
@@ -57,7 +58,7 @@ export async function getLocalizationPack(
 ): Promise<LocalizationPack | null> {
 	const wire = await fetchOptionalProtobuf(
 		`/api/localization-pack/${encodeURIComponent(key)}`,
-		(bytes) => pulsarity.http.LocalizationData.decode(bytes),
+		(bytes) => fromBinary(LocalizationDataSchema, bytes),
 		options,
 	);
 	if (wire === null) {

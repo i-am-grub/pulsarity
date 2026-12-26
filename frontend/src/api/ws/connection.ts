@@ -1,4 +1,5 @@
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import { fromBinary } from "@bufbuild/protobuf";
+import { EventID, WebsocketEventSchema } from "@/protobuf/websocket_pb";
 import {
 	WebSocketConnectionState,
 	type WebSocketConnectionStateType,
@@ -142,8 +143,8 @@ export function createWebSocketConnection(
 
 		const payload = new Uint8Array(evt.data);
 		try {
-			const decoded = pulsarity.ws.WebsocketEvent.decode(payload);
-			if (decoded.eventId === pulsarity.ws.EventID.EVENT_HEARTBEAT) {
+			const decoded = fromBinary(WebsocketEventSchema, payload);
+			if (decoded.eventId === EventID.EVENT_HEARTBEAT) {
 				return;
 			}
 		} catch (error) {

@@ -1,4 +1,22 @@
-import { pulsarity } from "@/protobuf/pulsarity_pb";
+import { fromBinary } from "@bufbuild/protobuf";
+import {
+	type UIButtonField,
+	type UIButtonFields,
+	UIButtonFieldsSchema,
+	UIDataSchema,
+	type UIElementTree,
+	type UIElementTrees,
+	UIElementTreesSchema,
+	type UIETreeMapping,
+	UIETreeMappingSchema,
+	type UIMarkdownField,
+	type UIMarkdownFields,
+	UIMarkdownFieldsSchema,
+	UIPagesSchema,
+	type UIValueField,
+	type UIValueFields,
+	UIValueFieldsSchema,
+} from "@/protobuf/ui_pb";
 import { fetchProtobuf, type HttpRequestOptions } from "./client";
 
 /**
@@ -15,69 +33,61 @@ export interface UIPage {
  */
 export interface UIData {
 	readonly mappings: ReadonlyMap<string, readonly number[]>;
-	readonly etrees: ReadonlyMap<number, pulsarity.ui.UIElementTree>;
-	readonly markdown: ReadonlyMap<number, pulsarity.ui.UIMarkdownField>;
-	readonly buttons: ReadonlyMap<number, pulsarity.ui.UIButtonField>;
-	readonly values: ReadonlyMap<number, pulsarity.ui.UIValueField>;
+	readonly etrees: ReadonlyMap<number, UIElementTree>;
+	readonly markdown: ReadonlyMap<number, UIMarkdownField>;
+	readonly buttons: ReadonlyMap<number, UIButtonField>;
+	readonly values: ReadonlyMap<number, UIValueField>;
 }
 
 function toETreeMappings(
-	wire: pulsarity.ui.UIETreeMapping.$Properties | null | undefined,
+	wire: UIETreeMapping | undefined,
 ): ReadonlyMap<string, readonly number[]> {
 	const result = new Map<string, readonly number[]>();
-	if (!wire?.mapping) {
+	if (!wire) {
 		return result;
 	}
 	for (const [key, value] of Object.entries(wire.mapping)) {
-		result.set(key, value.elementIds ?? []);
+		result.set(key, [...value.elementIds]);
 	}
 	return result;
 }
 
 function toETreeData(
-	wire: pulsarity.ui.UIElementTrees.$Properties | null | undefined,
-): ReadonlyMap<number, pulsarity.ui.UIElementTree> {
-	const result = new Map<number, pulsarity.ui.UIElementTree>();
+	wire: UIElementTrees | undefined,
+): ReadonlyMap<number, UIElementTree> {
+	const result = new Map<number, UIElementTree>();
 	for (const tree of wire?.etrees ?? []) {
-		if (tree instanceof pulsarity.ui.UIElementTree) {
-			result.set(tree.elementId, tree);
-		}
+		result.set(tree.elementId, tree);
 	}
 	return result;
 }
 
 function toMarkdownFields(
-	wire: pulsarity.ui.UIMarkdownFields.$Properties | null | undefined,
-): ReadonlyMap<number, pulsarity.ui.UIMarkdownField> {
-	const result = new Map<number, pulsarity.ui.UIMarkdownField>();
+	wire: UIMarkdownFields | undefined,
+): ReadonlyMap<number, UIMarkdownField> {
+	const result = new Map<number, UIMarkdownField>();
 	for (const field of wire?.fields ?? []) {
-		if (field instanceof pulsarity.ui.UIMarkdownField) {
-			result.set(field.elementId, field);
-		}
+		result.set(field.elementId, field);
 	}
 	return result;
 }
 
 function toButtonFields(
-	wire: pulsarity.ui.UIButtonFields.$Properties | null | undefined,
-): ReadonlyMap<number, pulsarity.ui.UIButtonField> {
-	const result = new Map<number, pulsarity.ui.UIButtonField>();
+	wire: UIButtonFields | undefined,
+): ReadonlyMap<number, UIButtonField> {
+	const result = new Map<number, UIButtonField>();
 	for (const field of wire?.fields ?? []) {
-		if (field instanceof pulsarity.ui.UIButtonField) {
-			result.set(field.elementId, field);
-		}
+		result.set(field.elementId, field);
 	}
 	return result;
 }
 
 function toValueFields(
-	wire: pulsarity.ui.UIValueFields.$Properties | null | undefined,
-): ReadonlyMap<number, pulsarity.ui.UIValueField> {
-	const result = new Map<number, pulsarity.ui.UIValueField>();
+	wire: UIValueFields | undefined,
+): ReadonlyMap<number, UIValueField> {
+	const result = new Map<number, UIValueField>();
 	for (const field of wire?.fields ?? []) {
-		if (field instanceof pulsarity.ui.UIValueField) {
-			result.set(field.elementId, field);
-		}
+		result.set(field.elementId, field);
 	}
 	return result;
 }
@@ -92,13 +102,13 @@ export async function getPages(
 ): Promise<readonly UIPage[]> {
 	const wire = await fetchProtobuf(
 		"/api/ui-pages",
-		(bytes) => pulsarity.ui.UIPages.decode(bytes),
+		(bytes) => fromBinary(UIPagesSchema, bytes),
 		options,
 	);
 	return wire.pages.map((page) => ({
-		elementId: page.elementId ?? 0,
-		parentName: page.parentName ?? "",
-		name: page.name ?? "",
+		elementId: page.elementId,
+		parentName: page.parentName,
+		name: page.name,
 	}));
 }
 
@@ -112,7 +122,7 @@ export async function getETreeMappings(
 ): Promise<ReadonlyMap<string, readonly number[]>> {
 	const wire = await fetchProtobuf(
 		"/api/etree-mappings",
-		(bytes) => pulsarity.ui.UIETreeMapping.decode(bytes),
+		(bytes) => fromBinary(UIETreeMappingSchema, bytes),
 		options,
 	);
 	return toETreeMappings(wire);
@@ -125,10 +135,10 @@ export async function getETreeMappings(
  */
 export async function getETreeData(
 	options?: HttpRequestOptions,
-): Promise<ReadonlyMap<number, pulsarity.ui.UIElementTree>> {
+): Promise<ReadonlyMap<number, UIElementTree>> {
 	const wire = await fetchProtobuf(
 		"/api/etrees",
-		(bytes) => pulsarity.ui.UIElementTrees.decode(bytes),
+		(bytes) => fromBinary(UIElementTreesSchema, bytes),
 		options,
 	);
 	return toETreeData(wire);
@@ -141,10 +151,10 @@ export async function getETreeData(
  */
 export async function getMarkdownFields(
 	options?: HttpRequestOptions,
-): Promise<ReadonlyMap<number, pulsarity.ui.UIMarkdownField>> {
+): Promise<ReadonlyMap<number, UIMarkdownField>> {
 	const wire = await fetchProtobuf(
 		"/api/markdown-fields",
-		(bytes) => pulsarity.ui.UIMarkdownFields.decode(bytes),
+		(bytes) => fromBinary(UIMarkdownFieldsSchema, bytes),
 		options,
 	);
 	return toMarkdownFields(wire);
@@ -157,10 +167,10 @@ export async function getMarkdownFields(
  */
 export async function getButtonFields(
 	options?: HttpRequestOptions,
-): Promise<ReadonlyMap<number, pulsarity.ui.UIButtonField>> {
+): Promise<ReadonlyMap<number, UIButtonField>> {
 	const wire = await fetchProtobuf(
 		"/api/button-fields",
-		(bytes) => pulsarity.ui.UIButtonFields.decode(bytes),
+		(bytes) => fromBinary(UIButtonFieldsSchema, bytes),
 		options,
 	);
 	return toButtonFields(wire);
@@ -173,10 +183,10 @@ export async function getButtonFields(
  */
 export async function getValueFields(
 	options?: HttpRequestOptions,
-): Promise<ReadonlyMap<number, pulsarity.ui.UIValueField>> {
+): Promise<ReadonlyMap<number, UIValueField>> {
 	const wire = await fetchProtobuf(
 		"/api/value-fields",
-		(bytes) => pulsarity.ui.UIValueFields.decode(bytes),
+		(bytes) => fromBinary(UIValueFieldsSchema, bytes),
 		options,
 	);
 	return toValueFields(wire);
@@ -192,7 +202,7 @@ export async function getAllUIElements(
 ): Promise<UIData> {
 	const wire = await fetchProtobuf(
 		"/api/all-elements",
-		(bytes) => pulsarity.ui.UIData.decode(bytes),
+		(bytes) => fromBinary(UIDataSchema, bytes),
 		options,
 	);
 	return {

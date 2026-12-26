@@ -14,21 +14,24 @@
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"preview": "vite preview",
-		"proto:gen": "bun run pbjs -t static-module -w esm -o frontend/src/protobuf/pulsarity_pb.js --dts protobuf/*.proto && bun run pbts -o frontend/src/protobuf/pulsarity_pb.d.ts frontend/src/protobuf/pulsarity_pb.js"
+		"prepare": "bun run proto:gen",
+		"proto:gen": "buf generate protobuf --template frontend/buf.gen.json"
 	},
 	"prettier": {
 		"useTabs": true,
 		"vueIndentScriptAndStyle": true
 	},
 	"dependencies": {
+		"@bufbuild/protobuf": "2.17.0",
+		"@crazydos/vue-markdown": "1.1.4",
 		"pinia": "4.1.1",
-		"protobufjs": "8.8.1",
 		"vue": "3.5.48",
 		"vue-i18n": "11.6.0",
-		"vue-router": "5.7.7",
-		"@crazydos/vue-markdown": "1.1.4"
+		"vue-router": "5.7.7"
 	},
 	"devDependencies": {
+		"@bufbuild/buf": "1.76.0",
+		"@bufbuild/protoc-gen-es": "2.17.0",
 		"@eslint/js": "10.0.1",
 		"@types/node": "26.6.12",
 		"@vitejs/plugin-vue": "6.1.2",
@@ -40,7 +43,6 @@
 		"eslint-plugin-vue": "10.14.0",
 		"happy-dom": "21.0.4",
 		"prettier": "3.10.3",
-		"protobufjs-cli": "2.7.1",
 		"typescript": "6.0.3",
 		"vite": "8.4.6",
 		"vitest": "5.1.2",
