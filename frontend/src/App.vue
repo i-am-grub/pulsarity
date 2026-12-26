@@ -1,6 +1,7 @@
 <script setup lang="ts">
 	import { onMounted, onUnmounted, ref } from "vue";
 	import { RouterView } from "vue-router";
+	import { useScrollRestoration } from "vue-router/experimental";
 	import { useServerStore } from "@/stores/server_data";
 	import { closeWebsocketConnection } from "@/api/ws/client";
 	import { loadLocalizationPack } from "@/i18n";
@@ -9,6 +10,7 @@
 
 	const serverStore = useServerStore();
 	const uiStore = useUIElementStore();
+	useScrollRestoration();
 
 	const isLoading = ref(true);
 
