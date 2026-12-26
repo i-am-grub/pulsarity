@@ -130,7 +130,7 @@ Run these from the repository root:
     Run `uv run pulsarity` in a separate terminal for full-stack development.
     If you change the backend port away from `5000`, update
     `server.proxy["/api"].target` and `server.proxy["/docs"].target` in
-    `vite.config.ts` to match.
+    `frontend/vite.config.ts` to match.
 
 -   **Build the production bundle** (outputs to
     `backend/pulsarity/frontend/index.html`, which `uv run pulsarity`
@@ -255,12 +255,13 @@ contract between the frontend and backend.
     frequently accessed.
 -   **Formatting:** Code is formatted with Prettier. Run `bun run format`
     before committing.
--   **Linting:** ESLint is configured in `eslint.config.mjs` with strict Vue and
-    type-checked TypeScript rules. Run `bun run lint` before opening a PR (or
-    `bun run lint:fix` to auto-fix).
--   **Testing:** Unit and component tests are configured in `vitest.config.ts`
-    using Vitest, `happy-dom`, and `@vue/test-utils`. Colocate tests next to
-    source files (`*.test.ts`) and run `bun run test` before opening a PR.
+-   **Linting:** ESLint is configured in `frontend/eslint.config.mjs` with
+    strict Vue and type-checked TypeScript rules. Run `bun run lint` before
+    opening a PR (or `bun run lint:fix` to auto-fix).
+-   **Testing:** Unit and component tests are configured in
+    `frontend/vite.config.ts` using Vitest, `happy-dom`, and `@vue/test-utils`.
+    Colocate tests next to source files (`*.test.ts`) and run `bun run test`
+    before opening a PR.
 
 ### Localization
 

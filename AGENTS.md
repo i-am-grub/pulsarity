@@ -18,13 +18,13 @@
     as `pulsarity.api`). `backend/pulsarity/_core/` is internal.
 -   `backend/pulsarity/_core/_protobuf/` contains generated Python protobuf code
     and `.pyi` stubs.
--   `frontend/` contains the Vue frontend source (`package.json`, `bun.lock`,
-    `vite.config.ts`, `tsconfig*.json`, and `.prettierignore` live at the
-    repository root; `bun run build` outputs to `backend/pulsarity/frontend/`).
-    Generated frontend protobuf modules under `frontend/src/protobuf/` are
-    gitignored and generated via `bun run proto:gen` (using
-    `frontend/buf.gen.json`, also run automatically on `bun install` via
-    `prepare`).
+-   `frontend/` contains the Vue frontend source and configs (`vite.config.ts`,
+    `eslint.config.mjs`, `tsconfig*.json`, and `buf.gen.json`); `package.json`,
+    `bun.lock`, and `.prettierignore` live at the repository root so all
+    `bun run` commands work from the root (`bun run build` outputs to
+    `backend/pulsarity/frontend/`). Generated frontend protobuf modules under
+    `frontend/src/protobuf/` are gitignored and generated via `bun run proto:gen`
+    (also run automatically on `bun install` via `prepare`).
 -   `localization/` is a standalone `uv` workspace member
     (`pulsarity-localization`) with intentionally unpinned dependencies in
     `localization/pyproject.toml` and an `MIT` license (root project is

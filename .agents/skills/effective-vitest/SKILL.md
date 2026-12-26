@@ -113,7 +113,7 @@ describe("HeatBanner", () => {
     names instead of copy-pasting test blocks.
 -   **Use typed fixture factories:** Build domain records with small
     `make*` factory helpers that accept `Partial<T>` overrides. Keep tests
-    strictly typed (`tsconfig.vitest.json`, `eslint --max-warnings 0`) with
+    strictly typed (`frontend/tsconfig.vitest.json`, `eslint --max-warnings 0`) with
     `import type`, no `any`, and no non-null assertions (`!`).
 
 ### 6. Prefer Fakes and Narrow Stubs Over Deep Mocks

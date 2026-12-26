@@ -1,15 +1,15 @@
-import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { Features } from "lightningcss";
 import { fileURLToPath, URL } from "node:url";
+import { defineConfig } from "vitest/config";
 
 // https://vite.dev/config/
 export default defineConfig({
-	root: fileURLToPath(new URL("./frontend", import.meta.url)),
+	root: fileURLToPath(new URL(".", import.meta.url)),
 	plugins: [vue()],
 	build: {
 		outDir: fileURLToPath(
-			new URL("./backend/pulsarity/frontend", import.meta.url),
+			new URL("../backend/pulsarity/frontend", import.meta.url),
 		),
 		emptyOutDir: true,
 	},
@@ -39,7 +39,14 @@ export default defineConfig({
 	},
 	resolve: {
 		alias: {
-			"@": fileURLToPath(new URL("./frontend/src", import.meta.url)),
+			"@": fileURLToPath(new URL("./src", import.meta.url)),
 		},
+	},
+	test: {
+		environment: "happy-dom",
+		include: ["src/**/*.test.ts"],
+		restoreMocks: true,
+		clearMocks: true,
+		unstubGlobals: true,
 	},
 });

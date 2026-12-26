@@ -3,8 +3,9 @@ FROM oven/bun:1-slim AS frontend-builder
 
 WORKDIR /pulsarity
 
-COPY package.json bun.lock vite.config.ts tsconfig.json tsconfig.app.json ./
+COPY package.json bun.lock ./
 COPY frontend ./frontend
+COPY protobuf ./protobuf
 
 RUN bun install --frozen-lockfile && bun run build
 
