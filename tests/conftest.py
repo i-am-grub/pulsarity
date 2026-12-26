@@ -63,6 +63,10 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     ctx.restart_app = False
     ctx.shutdown_app = asyncio.Event()
 
+    # Make sure there are not objects pre-registered before
+    # the test starts.
+    clear_register()
+
     yield
 
     await background.shutdown(5)
