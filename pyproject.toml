@@ -17,14 +17,14 @@ dynamic = ["version"]
 
 dependencies = [
     # Main dependencies
-    "starlette==1.10.0",
+    "starlette==1.11.1",
     "starsessions==2.2.1",
     "granian==2.8.10",
     "cryptography==51.0.1",
     "argon2-cffi==25.1.0",
     "tortoise-orm==1.1.9",
     "anyio==4.16.0",
-    "protobuf==7.37.0",
+    "protobuf==7.37.1",
     "async-lru==2.5.0",
     "packaging==26.4",
     "httpx2[http2,ws]==2.18.1",
@@ -49,11 +49,11 @@ dependencies = [
     "hyperframe==6.1.0",                     # httpx2
     "wsproto==1.3.2",                        # httpx2
     "pywin32==312; platform_system == 'Windows'", # serialx
-    "semver==3.2.1",                         # pulsarity-localization
+    "semver==3.2.2",                         # pulsarity-localization
 ]
 
 [project.optional-dependencies]
-uv = ["uv==0.13.15"]
+uv = ["uv==0.14.0"]
 
 
 [project.urls]
