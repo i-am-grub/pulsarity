@@ -34,6 +34,10 @@ updates:
       prefix: "chore(deps)"
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: "typescript"
+        versions:
+          - ">= 7.0.0"
     groups:
       eslint-toolchain:
         dependency-type: "development"
