@@ -95,17 +95,17 @@ dev = [
     "pytest-cov==7.1.0",
     "pytest-randomly==5.1.0",
     # Linting
-    "types-protobuf==7.35.1.20261122",
-    "ruff==0.17.7",
-    "ty==1.4.0",
+    "types-protobuf==7.37.0.20261218",
+    "ruff==0.17.8",
+    "ty==1.5.0",
 ]
 docs = [
     "sphinx==9.2.0",
-    "myst-parser==5.2.0",
+    "myst-parser==5.2.1",
     "sphinx-book-theme==1.4.0",
     "sphinx-copybutton==0.5.2",
     "sphinx-substitution-extensions==2026.12.12",
-    "sphinx-autodoc-typehints==3.17.10",
+    "sphinx-autodoc-typehints==3.17.13",
     "sphinxcontrib-mermaid==2.1.1",
 ]
 profile = ["viztracer==1.1.1", "memray==1.21.0"]
