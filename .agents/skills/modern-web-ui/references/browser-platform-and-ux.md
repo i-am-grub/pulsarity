@@ -6,23 +6,41 @@ the Baseline Widely Available policy.
 ## 1. Locale-Aware Formatting with `Intl`
 
 Use the built-in `Intl` APIs instead of hand-rolled string formatting or heavy
-formatting libraries. Cache formatter instances when formatting inside loops:
+formatting libraries. Pass the app's active locale (rather than `undefined`,
+which falls back to the browser's default) whenever the app supports runtime
+locale switching, and cache formatter instances keyed by locale when formatting
+inside loops:
 
 ```ts
-const numberFormatter = new Intl.NumberFormat(undefined, {
-	maximumFractionDigits: 2,
-});
+const numberFormatters = new Map<string, Intl.NumberFormat>();
+const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
 
-const relativeFormatter = new Intl.RelativeTimeFormat(undefined, {
-	numeric: "auto",
-});
-
-export function formatMetric(value: number): string {
-	return numberFormatter.format(value);
+function getNumberFormatter(locale: string): Intl.NumberFormat {
+	let formatter = numberFormatters.get(locale);
+	if (!formatter) {
+		formatter = new Intl.NumberFormat(locale, {
+			maximumFractionDigits: 2,
+		});
+		numberFormatters.set(locale, formatter);
+	}
+	return formatter;
 }
 
-export function formatMinutesAgo(minutes: number): string {
-	return relativeFormatter.format(-Math.round(minutes), "minute");
+function getRelativeFormatter(locale: string): Intl.RelativeTimeFormat {
+	let formatter = relativeFormatters.get(locale);
+	if (!formatter) {
+		formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+		relativeFormatters.set(locale, formatter);
+	}
+	return formatter;
+}
+
+export function formatMetric(value: number, locale: string): string {
+	return getNumberFormatter(locale).format(value);
+}
+
+export function formatMinutesAgo(minutes: number, locale: string): string {
+	return getRelativeFormatter(locale).format(-Math.round(minutes), "minute");
 }
 ```
 

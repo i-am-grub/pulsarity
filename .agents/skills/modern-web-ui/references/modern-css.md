@@ -6,7 +6,10 @@ features.
 ## 1. Cascade Layers and Design Tokens
 
 Declare explicit cascade layers once at the entry stylesheet so reset, token,
-component, and utility rules never fight over specificity:
+component, and utility rules never fight over specificity. Because unlayered
+styles always override `@layer` styles regardless of specificity, only place
+component rules inside `@layer` once the global reset and base rules are also
+layered:
 
 ```css
 @layer reset, tokens, base, components, utilities;
@@ -100,18 +103,19 @@ relying solely on box-shadows that disappear in Windows High Contrast Mode
 
 ## 5. Progressive Enhancement with `@supports`
 
-Gate Newly Available CSS features behind `@supports` so Baseline Widely
-Available browsers get a clean, functional fallback:
+Gate Newly Available or Limited Availability CSS features behind `@supports` so
+Baseline Widely Available browsers get a clean, functional fallback:
 
 ```css
-.callout {
-	background-color: var(--surface-subtle);
-	border: 1px solid var(--border-default);
+.auto-textarea {
+	min-block-size: 5rem;
+	resize: vertical;
 }
 
-@supports (background-color: color-mix(in oklab, black, white)) {
-	.callout {
-		background-color: color-mix(in oklab, var(--accent) 12%, var(--surface));
+@supports (field-sizing: content) {
+	.auto-textarea {
+		field-sizing: content;
+		max-block-size: 16rem;
 	}
 }
 ```

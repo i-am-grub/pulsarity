@@ -133,5 +133,10 @@ Key localization rules:
     order differs across languages—use named placeholders in one message key.
 -   Use ICU / Vue I18n pluralization rules instead of `count === 1 ? ... : ...`
     in templates.
+-   Prefer `d()` and `n()` from `useI18n()` for dates and numbers in
+    components. For `Intl` APIs that Vue I18n does not wrap (such as
+    `Intl.RelativeTimeFormat`, `Intl.ListFormat`, or `Intl.Collator`), pass
+    `locale.value` from `useI18n()` instead of `undefined` so formatting tracks
+    runtime locale switches.
 -   Localize non-visual strings too: `aria-label`, `title`, `placeholder`,
     page titles, and status announcements.
