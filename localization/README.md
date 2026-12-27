@@ -13,4 +13,3 @@ Localization for the Pulsarity project.
     is introduced—whether in the frontend or in another locale file—an `en-us`
     entry must also be added to `en-us.json`.
 -   **Versioning:** Managed via `localization-v*` git tags.
--   **License:** Licensed under the MIT License.

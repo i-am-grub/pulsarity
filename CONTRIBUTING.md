@@ -4,9 +4,9 @@ Thank you for your interest in contributing! This guide covers the repository
 structure, development setup, architectural conventions, and pull request
 workflow.
 
-> **Note:** Pulsarity is in early development. Some directories and
-> documentation referenced for the upcoming frontend migration are noted as
-> planned below.
+> [!NOTE]
+> Pulsarity is in early development. Interfaces and internal layouts may evolve
+> rapidly.
 
 ## Repository Structure
 
@@ -21,13 +21,14 @@ workflow.
 ├── protobuf/                # Protocol Buffer definitions (.proto) and regeneration guide
 ├── tests/                   # Backend pytest suite
 ├── localization/            # Standalone uv workspace package (pulsarity-localization)
-└── docs/                    # Sphinx documentation (development/, project_dev/, plugin_dev/)
+└── docs/                    # Sphinx documentation (project_dev/, plugin_dev/)
 ```
 
-For a detailed breakdown of the backend package layout and subsystem
-responsibilities, see
-[Backend Architecture & Data-Flow Overview](docs/development/architecture.md)
-and [Backend Architecture](docs/project_dev/backend/index.md).
+For a detailed breakdown of the backend and frontend package layouts and
+subsystem responsibilities, see
+[Project Architecture](docs/project_dev/index.md),
+[Backend Architecture](docs/project_dev/backend/index.md), and
+[Frontend Architecture](docs/project_dev/frontend/index.md).
 
 ## Development Setup
 
@@ -172,6 +173,18 @@ Run these from the repository root:
 
 ## Development Guidelines
 
+### Simplicity & Code Hygiene
+
+-   **Prefer simpler solutions with less code:** Favor direct standard-library
+    and native web-platform solutions over speculative abstractions, single-use
+    wrappers, or unnecessary indirection.
+-   **Delete dead internal code:** When refactoring internal code
+    (`backend/pulsarity/_core/`, `frontend/src/`), update callers directly and
+    remove obsolete helpers, unused branches, and redundant overrides instead
+    of leaving compatibility shims behind. Keep cleanup scoped to the PR's
+    focus, and preserve backward/wire compatibility on public boundaries
+    (`backend/pulsarity/api/` and `protobuf/`).
+
 ### Protocol Buffers
 
 All REST API and WebSocket communication between the backend and frontend is
@@ -197,11 +210,10 @@ contract between the frontend and backend.
 
 ### Backend
 
--   **Documentation:** Current development guides live in `docs/development/`
-    and `docs/project_dev/backend/` (see
-    [Backend Architecture & Data-Flow Overview](docs/development/architecture.md)
-    and [Backend Architecture](docs/project_dev/backend/index.md); additional
-    frontend architecture docs under `docs/project_dev/frontend` are planned).
+-   **Documentation:** Current development guides live in `docs/project_dev/`
+    (see [Project Architecture](docs/project_dev/index.md),
+    [Backend Architecture](docs/project_dev/backend/index.md), and
+    [Frontend Architecture](docs/project_dev/frontend/index.md)).
 -   **Python Data Modeling:** Model domain records and configurations using
     Python standard library primitives (`dataclass`, `NamedTuple`, `TypedDict`,
     `Enum`/`Flag`, `dict`, `tuple`) with pure helper functions and lookup
@@ -247,8 +259,9 @@ contract between the frontend and backend.
 
 ### Frontend
 
--   **Documentation:** Dedicated frontend architecture docs are planned under
-    `docs/project_dev/frontend`.
+-   **Documentation:** See
+    [Frontend Architecture](docs/project_dev/frontend/index.md) for data flow,
+    Pinia stores, routing, and dynamic UI element conventions.
 -   **State & data management:** Favor readable data structures that support
     fast, efficient UI updates. Load data from the backend on demand and unload
     it when it is no longer needed; keep data in memory only if it is small and
@@ -278,8 +291,6 @@ cadence than the main application.
     and fallback locale pack. Whenever a new `messages` or `pluralization` key
     is introduced—whether in the frontend or in another locale file under
     `locals/`—an `en-us` entry must also be added to `en-us.json`.
--   Note licensing: the root project is licensed under **Apache-2.0**, while
-    `localization/` is licensed under **MIT**.
 
 ## Pull Request Workflow
 
