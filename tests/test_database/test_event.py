@@ -1,6 +1,4 @@
-"""
-Test the event database
-"""
+"""Tests for the event database models."""
 
 import pytest
 from pulsarity._core._protobuf import database_pb2
@@ -15,31 +13,27 @@ from pulsarity._core.database import (
     SignalHistory,
     Slot,
 )
-from pulsarity._core.race.manager import _SignalHistory, _sort_history
 from tortoise.exceptions import IntegrityError
 
 
-async def test_basic_race_event(basic_event: RaceEvent):
-    """
-    Test creating and deleting a race event
-    """
+async def test_race_event_create_and_delete(basic_event: RaceEvent) -> None:
+    """Creating and deleting a race event updates persisted rows."""
     assert await RaceEvent.all().count() == 1
-    assert basic_event is not None
     assert basic_event.id == 1
     assert await basic_event.raceclasses.all().count() == 0
     assert await basic_event.attributes.all().count() == 0
 
     await RaceEvent.delete(basic_event)
+
     assert await RaceEvent.get_by_id(1) is None
     assert await RaceEvent.all().count() == 0
 
 
-async def test_basic_raceclass(basic_event: RaceEvent, limited_schedule: RaceFormat):
-    """
-    Test creating and deleting raceclasses under a parent event
-    """
-    value = await basic_event.max_raceclass_num
-    assert value is None
+async def test_raceclass_create_tracks_max_num_and_delete(
+    basic_event: RaceEvent, limited_schedule: RaceFormat
+) -> None:
+    """Creating and deleting raceclasses updates max_raceclass_num."""
+    assert await basic_event.max_raceclass_num is None
 
     async with RaceClass.lock:
         next_num = await basic_event.get_next_raceclass_num()
@@ -50,8 +44,7 @@ async def test_basic_raceclass(basic_event: RaceEvent, limited_schedule: RaceFor
             raceformat=limited_schedule,
         )
 
-    max_num = await basic_event.max_raceclass_num
-    assert max_num == 1
+    assert await basic_event.max_raceclass_num == 1
 
     async with RaceClass.lock:
         next_num = await basic_event.get_next_raceclass_num()
@@ -63,219 +56,197 @@ async def test_basic_raceclass(basic_event: RaceEvent, limited_schedule: RaceFor
         )
 
     assert await basic_event.max_raceclass_num == 2
+
     await raceclass1.delete()
     assert await basic_event.max_raceclass_num == 2
+
     await raceclass2.delete()
     assert await basic_event.max_raceclass_num is None
 
 
-async def test_unique_raceclass(basic_event: RaceEvent, limited_schedule: RaceFormat):
-    """
-    Test creating a raceclass with non-unique parameters
-    """
-    value = await basic_event.max_raceclass_num
-    assert value is None
-
-    async with RaceClass.lock:
-        next_num = await basic_event.get_next_raceclass_num()
+async def test_raceclass_rejects_duplicate_num_in_event(
+    basic_event: RaceEvent,
+    basic_raceclass: RaceClass,
+    limited_schedule: RaceFormat,
+) -> None:
+    """Creating a raceclass with a duplicate raceclass_num in an event fails."""
+    with pytest.raises(
+        IntegrityError,
+        match=(
+            r"UNIQUE constraint failed: raceclass\.event_id, "
+            r"raceclass\.raceclass_num"
+        ),
+    ):
         await RaceClass.create(
-            name_="Test RaceClass",
+            name_="Duplicate RaceClass",
             event=basic_event,
-            raceclass_num=next_num,
-            raceformat=limited_schedule,
-        )
-
-    with pytest.raises(IntegrityError):
-        await RaceClass.create(
-            name_="Test RaceClass",
-            event=basic_event,
-            raceclass_num=next_num,
+            raceclass_num=basic_raceclass.raceclass_num,
             raceformat=limited_schedule,
         )
 
 
-async def test_basic_round(basic_raceclass: RaceClass):
-    """
-    Test creating and deleting rounds under a parent raceclass
-    """
-    value = await basic_raceclass.max_round_num
-    assert value is None
+async def test_round_create_tracks_max_num_and_delete(
+    basic_raceclass: RaceClass,
+) -> None:
+    """Creating and deleting rounds updates max_round_num."""
+    assert await basic_raceclass.max_round_num is None
 
     async with Round.lock:
         next_num = await basic_raceclass.get_next_round_num()
         round1 = await Round.create(raceclass=basic_raceclass, round_num=next_num)
 
-    max_num = await basic_raceclass.max_round_num
-    assert max_num == 1
+    assert await basic_raceclass.max_round_num == 1
 
     async with Round.lock:
         next_num = await basic_raceclass.get_next_round_num()
         round2 = await Round.create(raceclass=basic_raceclass, round_num=next_num)
 
     assert await basic_raceclass.max_round_num == 2
+
     await round1.delete()
     assert await basic_raceclass.max_round_num == 2
+
     await round2.delete()
     assert await basic_raceclass.max_round_num is None
 
 
-async def test_unique_round(basic_raceclass: RaceClass):
-    """
-    Test creating a round with non-unique parameters
-    """
-    value = await basic_raceclass.max_round_num
-    assert value is None
-
-    async with Round.lock:
-        next_num = await basic_raceclass.get_next_round_num()
-        await Round.create(raceclass=basic_raceclass, round_num=next_num)
-
-    with pytest.raises(IntegrityError):
-        await Round.create(raceclass=basic_raceclass, round_num=next_num)
+async def test_round_rejects_duplicate_num_in_raceclass(
+    basic_raceclass: RaceClass, basic_round: Round
+) -> None:
+    """Creating a round with a duplicate round_num in a raceclass fails."""
+    with pytest.raises(
+        IntegrityError,
+        match=r"UNIQUE constraint failed: round\.raceclass_id, round\.round_num",
+    ):
+        await Round.create(raceclass=basic_raceclass, round_num=basic_round.round_num)
 
 
-async def test_basic_heat(basic_round: Round):
-    """
-    Test creating and deleting heats under a parent round
-    """
-    value = await basic_round.max_heat_num
-    assert value is None
+async def test_heat_create_tracks_max_num_and_delete(basic_round: Round) -> None:
+    """Creating and deleting heats updates max_heat_num."""
+    assert await basic_round.max_heat_num is None
 
     async with Heat.lock:
         next_num = await basic_round.get_next_heat_num()
         heat1 = await Heat.create(round=basic_round, heat_num=next_num)
 
-    max_num = await basic_round.max_heat_num
-    assert max_num == 1
+    assert await basic_round.max_heat_num == 1
 
     async with Heat.lock:
         next_num = await basic_round.get_next_heat_num()
         heat2 = await Heat.create(round=basic_round, heat_num=next_num)
 
     assert await basic_round.max_heat_num == 2
+
     await heat1.delete()
     assert await basic_round.max_heat_num == 2
+
     await heat2.delete()
     assert await basic_round.max_heat_num is None
 
 
-async def test_unique_heat(basic_round: Round):
-    """
-    Test creating a heat with non-unique parameters
-    """
-    value = await basic_round.max_heat_num
-    assert value is None
-
-    async with Heat.lock:
-        next_num = await basic_round.get_next_heat_num()
-        await Heat.create(round=basic_round, heat_num=next_num)
-
-    with pytest.raises(IntegrityError):
-        await Heat.create(round=basic_round, heat_num=next_num)
+async def test_heat_rejects_duplicate_num_in_round(
+    basic_round: Round, basic_heat: Heat
+) -> None:
+    """Creating a heat with a duplicate heat_num in a round fails."""
+    with pytest.raises(
+        IntegrityError,
+        match=r"UNIQUE constraint failed: heat\.round_id, heat\.heat_num",
+    ):
+        await Heat.create(round=basic_round, heat_num=basic_heat.heat_num)
 
 
-async def test_basic_slot(basic_heat: Heat):
-    """
-    Test creating and deleting slots under a parent heat
-    """
+async def test_slot_create_and_delete(basic_heat: Heat) -> None:
+    """Creating and deleting slots updates the heat's slot count."""
     pilot1 = await Pilot.create(callsign="foo")
     pilot2 = await Pilot.create(callsign="bar")
 
     slot1 = await Slot.create(heat=basic_heat, index=0, pilot=pilot1)
-    num_slots = await basic_heat.slots.all().count()
-    assert num_slots == 1
+    assert await basic_heat.slots.all().count() == 1
 
     slot2 = await Slot.create(heat=basic_heat, index=1, pilot=pilot2)
-    num_slots = await basic_heat.slots.all().count()
-    assert num_slots == 2
+    assert await basic_heat.slots.all().count() == 2
 
     await slot1.delete()
     assert await basic_heat.slots.all().count() == 1
+
     await slot2.delete()
     assert await basic_heat.slots.all().count() == 0
 
 
-async def test_unique_slot(basic_heat: Heat):
-    """
-    Test creating a slot with non-unique parameters
-    """
-    pilot1 = await Pilot.create(callsign="foo")
-    pilot2 = await Pilot.create(callsign="bar")
+async def test_slot_rejects_duplicate_index_in_heat(
+    basic_heat: Heat, basic_slot: Slot
+) -> None:
+    """Creating a slot with an already-used index in the same heat fails."""
+    other_pilot = await Pilot.create(callsign="bar")
 
-    await Slot.create(heat=basic_heat, index=0, pilot=pilot1)
-
-    with pytest.raises(IntegrityError):
-        await Slot.create(heat=basic_heat, index=0, pilot=pilot2)
-
-    with pytest.raises(IntegrityError):
-        await Slot.create(heat=basic_heat, index=1, pilot=pilot1)
+    with pytest.raises(
+        IntegrityError,
+        match=r"UNIQUE constraint failed: slot\.heat_id, slot\.index",
+    ):
+        await Slot.create(heat=basic_heat, index=basic_slot.index, pilot=other_pilot)
 
 
-async def test_basic_lap(basic_slot: Slot):
-    """
-    Test creating and deleting laps under a parent slot
-    """
+async def test_slot_rejects_duplicate_pilot_in_heat(
+    basic_heat: Heat, basic_slot: Slot
+) -> None:
+    """Assigning the same pilot to two slots in the same heat fails."""
+    pilot = await basic_slot.pilot
 
+    with pytest.raises(
+        IntegrityError,
+        match=r"UNIQUE constraint failed: slot\.heat_id, slot\.pilot_id",
+    ):
+        await Slot.create(heat=basic_heat, index=basic_slot.index + 1, pilot=pilot)
+
+
+async def test_lap_create_and_delete(basic_slot: Slot) -> None:
+    """Creating and deleting laps updates the slot's lap count."""
     millis = 1000
 
     lap1 = await Lap.create(
         slot=basic_slot, millis=millis, timer_index=0, timer_identifier="foo"
     )
-    num_laps = await basic_slot.laps.all().count()
-    assert num_laps == 1
+    assert await basic_slot.laps.all().count() == 1
 
     lap2 = await Lap.create(
         slot=basic_slot, millis=millis, timer_index=1, timer_identifier="foo"
     )
-    num_laps = await basic_slot.laps.all().count()
-    assert num_laps == 2
+    assert await basic_slot.laps.all().count() == 2
 
     await lap1.delete()
     assert await basic_slot.laps.all().count() == 1
+
     await lap2.delete()
     assert await basic_slot.laps.all().count() == 0
 
 
-async def test_unique_lap(basic_slot: Slot):
-    """
-    Test creating a lap with non-unique parameters
-    """
+async def test_lap_rejects_duplicate_slot_timestamp_and_timer(
+    basic_slot: Slot,
+) -> None:
+    """Creating a duplicate lap for the same slot, timestamp, and timer fails."""
     millis = 1000
-
     await Lap.create(
         slot=basic_slot, millis=millis, timer_index=0, timer_identifier="foo"
     )
 
-    with pytest.raises(IntegrityError):
+    with pytest.raises(
+        IntegrityError,
+        match=r"UNIQUE constraint failed: lap\.slot_id, lap\.millis, lap\.timer_index",
+    ):
         await Lap.create(
             slot=basic_slot, millis=millis, timer_index=0, timer_identifier="foo"
         )
 
 
-async def test_cascade_delete(basic_slot: Slot):
-    """
-    Test raceclass deletion as a result of event deletion
-    """
-    slot = await Slot.get_by_id(basic_slot.id)
-    assert slot is not None
-
-    millis = 1000
+async def test_event_delete_cascades_to_descendants(basic_slot: Slot) -> None:
+    """Deleting a race event cascades to raceclasses, rounds, heats, slots, and laps."""
     lap = await Lap.create(
-        slot=basic_slot, millis=millis, timer_index=0, timer_identifier="foo"
+        slot=basic_slot, millis=1000, timer_index=0, timer_identifier="foo"
     )
-    assert await Lap.get_by_id(lap.id) is not None
-
-    heat = await slot.heat
-    assert heat is not None
-
+    heat = await basic_slot.heat
     round_ = await heat.round
-    assert round_ is not None
-
     raceclass = await round_.raceclass
-    assert raceclass is not None
-
     event = await raceclass.event
-    assert event is not None
 
     await event.delete()
 
@@ -283,28 +254,26 @@ async def test_cascade_delete(basic_slot: Slot):
     assert await RaceClass.get_by_id(raceclass.id) is None
     assert await Round.get_by_id(round_.id) is None
     assert await Heat.get_by_id(heat.id) is None
-    assert await Slot.get_by_id(slot.id) is None
+    assert await Slot.get_by_id(basic_slot.id) is None
     assert await Lap.get_by_id(lap.id) is None
 
 
-async def test_slot_history(basic_slot: Slot):
-    """
-    Test raceclass deletion as a result of event deletion
-    """
-    num = 5
-    history = _SignalHistory(list(range(num)), [0.1 * i for i in range(num)])
-    sorted_history = _sort_history(history)
+async def test_signal_history_persists_protobuf_payload(basic_slot: Slot) -> None:
+    """Creating a SignalHistory row persists and decodes its protobuf series."""
+    millis = [0, 100, 200, 300, 400]
+    values = [0.0, 0.1, 0.2, 0.3, 0.4]
 
-    history = await SignalHistory.create(
+    created = await SignalHistory.create(
         slot=basic_slot,
-        history=database_pb2.SignalHistory(
-            millis=sorted_history.millis, value=sorted_history.value
-        ),
+        history=database_pb2.SignalHistory(millis=millis, value=values),
         timer_identifier="foo",
-        timer_timer_index=0,
         timer_index=1,
     )
+    persisted = await SignalHistory.get_by_id(created.id)
 
-    assert history.id
-    assert len(history.history.millis) == num
-    assert len(history.history.value) == num
+    assert persisted is not None
+    assert persisted.id == created.id
+    assert persisted.timer_identifier == "foo"
+    assert persisted.timer_index == 1
+    assert list(persisted.history.millis) == millis
+    assert list(persisted.history.value) == pytest.approx(values)

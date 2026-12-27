@@ -11,13 +11,13 @@ if TYPE_CHECKING:
 
 
 async def test_webserver_unauthorized(client: AsyncClient) -> None:
-    """Verify accessing a privileged route without logging in returns 401."""
+    """Accessing a privileged route without logging in returns 401."""
     response = await client.get("/pilots")
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
 async def test_webserver_lack_permissions(client: AsyncClient) -> None:
-    """Verify authenticated access without the required permission returns 403."""
+    """Authenticated access without the required permission returns 403."""
     permissions = [
         permission
         for permission in await Permission.all()
@@ -32,20 +32,20 @@ async def test_webserver_lack_permissions(client: AsyncClient) -> None:
     await User.update_user_password(user.auth_id, "bar")
 
     message = http_pb2.LoginRequest(username="foo", password="bar")
-    response = await client.post(
+    login_resp = await client.post(
         "/login",
         content=message.SerializeToString(),
         headers={"Content-Type": "application/x-protobuf"},
     )
 
-    assert response.status_code == HTTPStatusCodes.OK
-    assert response.cookies
+    assert login_resp.status_code == HTTPStatusCodes.OK
+    assert "session" in login_resp.cookies
 
-    response = await client.get("/pilots")
-    assert response.status_code == HTTPStatusCodes.FORBIDDEN
+    pilots_resp = await client.get("/pilots")
+    assert pilots_resp.status_code == HTTPStatusCodes.FORBIDDEN
 
 
 async def test_webserver_authorized(authed_client: AsyncClient) -> None:
-    """Verify accessing a route with valid credentials and permissions returns 200."""
+    """Accessing a route with valid credentials and permissions returns 200."""
     response = await authed_client.get("/pilots")
     assert response.status_code == HTTPStatusCodes.OK

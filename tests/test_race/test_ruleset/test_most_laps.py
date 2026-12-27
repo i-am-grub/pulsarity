@@ -31,14 +31,11 @@ def _fmt(
 
 
 def test_most_laps_ranks_by_primary_count_including_holeshot() -> None:
-    """Verify holeshot crossings still outrank zero crossings."""
+    """Holeshot crossings outrank zero crossings and empty slots rank last."""
     ruleset = MostLapsRuleset(_fmt(holeshot=True))
 
-    # Empty slot 2 (0 crossings)
     assert ruleset.is_slot_done(2) is False
-    # Slot 0: holeshot only (1 crossing)
     ruleset.add_lap_record(0, _lap(1000, 0))
-    # Slot 1: holeshot + 1 completed lap (2 crossings)
     ruleset.add_lap_record(1, _lap(1000, 1))
     ruleset.add_lap_record(1, _lap(3000, 1))
 
@@ -52,19 +49,16 @@ def test_most_laps_ranks_by_primary_count_including_holeshot() -> None:
 
 
 def test_most_laps_ties_ignore_total_time_and_split_laps() -> None:
-    """Verify equal primary lap counts tie regardless of timestamps or splits."""
+    """Equal primary lap counts tie regardless of timestamps or splits."""
     ruleset = MostLapsRuleset(_fmt())
 
-    # Slot 0: 2 primary laps (slower) + split lap
     ruleset.add_lap_record(0, _lap(3000, 0))
     ruleset.add_lap_record(0, _lap(6000, 0))
     ruleset.add_lap_record(0, _lap(7000, 0, timer_index=1))
 
-    # Slot 1: 2 primary laps (faster)
     ruleset.add_lap_record(1, _lap(1000, 1))
     ruleset.add_lap_record(1, _lap(2000, 1))
 
-    # Slot 2: 1 primary lap + 3 split laps
     ruleset.add_lap_record(2, _lap(1000, 2))
     ruleset.add_lap_record(2, _lap(2000, 2, timer_index=1))
     ruleset.add_lap_record(2, _lap(3000, 2, timer_index=2))
@@ -72,24 +66,25 @@ def test_most_laps_ties_ignore_total_time_and_split_laps() -> None:
 
     results = ruleset.get_race_results()
     assert [r.position for r in results] == [1, 1, 3]
+    assert {r.slots for r in results[:2]} == {(0,), (1,)}
     assert results[2].slots == (2,)
 
 
 @pytest.mark.parametrize(
-    ("unlimited_time", "overtime_sec", "expected_first_overtime_counts"),
+    ("unlimited_time", "overtime_sec", "expected_positions"),
     [
-        pytest.param(False, 5, True, id="timed-overtime-enabled"),
-        pytest.param(False, -1, True, id="unlimited-overtime-enabled"),
-        pytest.param(False, 0, False, id="overtime-disabled"),
-        pytest.param(True, 5, False, id="unlimited-race-ignores-overtime"),
+        pytest.param(False, 5, [1, 1], id="timed-overtime-enabled"),
+        pytest.param(False, -1, [1, 1], id="unlimited-overtime-enabled"),
+        pytest.param(False, 0, [1, 2], id="overtime-disabled"),
+        pytest.param(True, 5, [1, 2], id="unlimited-race-ignores-overtime"),
     ],
 )
 def test_most_laps_overtime_convention_and_single_overtime_cap(
     unlimited_time: bool,
     overtime_sec: int,
-    expected_first_overtime_counts: bool,
+    expected_positions: list[int],
 ) -> None:
-    """Verify first overtime lap counts only when enabled and second is ignored."""
+    """First overtime lap counts only when enabled and second is always ignored."""
     ruleset = MostLapsRuleset(
         _fmt(
             race_time_sec=10,
@@ -98,31 +93,29 @@ def test_most_laps_overtime_convention_and_single_overtime_cap(
         )
     )
 
-    # Slot 0: 1 main lap + 2 overtime laps
     ruleset.add_lap_record(0, _lap(5000, 0))
     ruleset.add_lap_record(0, _lap(11000, 0))
     ruleset.add_lap_record(0, _lap(14000, 0))
 
-    # Slot 1: 2 main laps
     ruleset.add_lap_record(1, _lap(4000, 1))
     ruleset.add_lap_record(1, _lap(8000, 1))
 
     results = ruleset.get_race_results()
-    if expected_first_overtime_counts:
-        # Both slots have 2 valid laps (second overtime lap ignored) -> tie at 1
-        assert [r.position for r in results] == [1, 1]
+    assert [r.position for r in results] == expected_positions
+    if expected_positions == [1, 1]:
+        assert {r.slots for r in results} == {(0,), (1,)}
     else:
-        # Slot 0 only has 1 valid lap -> slot 1 wins outright
-        assert [(r.slots, r.position) for r in results] == [((1,), 1), ((0,), 2)]
+        assert [r.slots for r in results] == [(1,), (0,)]
 
 
 def test_most_laps_removal_and_out_of_order_insertion() -> None:
-    """Verify removing or inserting laps out of order updates rankings."""
+    """Removing laps (including the only lap) and out-of-order inserts update ranks."""
     ruleset = MostLapsRuleset(_fmt())
 
     key0 = ruleset.add_lap_record(0, _lap(4000, 0))
+    key1 = ruleset.add_lap_record(0, _lap(8000, 0))
     assert key0 is not None
-    ruleset.add_lap_record(0, _lap(8000, 0))
+    assert key1 is not None
     ruleset.add_lap_record(1, _lap(5000, 1))
 
     assert [(r.slots, r.position) for r in ruleset.get_race_results()] == [
@@ -130,13 +123,18 @@ def test_most_laps_removal_and_out_of_order_insertion() -> None:
         ((1,), 2),
     ]
 
-    # Removing one lap from slot 0 creates a tie
     ruleset.remove_lap_record(0, key0)
-    assert [r.position for r in ruleset.get_race_results()] == [1, 1]
+    results = ruleset.get_race_results()
+    assert [r.position for r in results] == [1, 1]
+    assert {r.slots for r in results} == {(0,), (1,)}
 
-    # Out-of-order earlier lap puts slot 1 in 1st
     ruleset.add_lap_record(1, _lap(2000, 1))
     assert [(r.slots, r.position) for r in ruleset.get_race_results()] == [
         ((1,), 1),
         ((0,), 2),
     ]
+
+    ruleset.remove_lap_record(0, key1)
+    slot0 = ruleset.get_slot_result(0)
+    assert slot0 is not None
+    assert slot0.data is None

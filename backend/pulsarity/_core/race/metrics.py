@@ -76,7 +76,7 @@ def calculate_average_lap_time_ms(
     total_time = calculate_total_time_ms(sorted_lap_data, holeshot)
     num_laps = calculate_num_laps(sorted_lap_data, holeshot)
 
-    if total_time and num_laps:
+    if num_laps:
         return total_time // num_laps
 
     return None
