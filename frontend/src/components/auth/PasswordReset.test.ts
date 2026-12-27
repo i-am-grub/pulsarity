@@ -83,6 +83,8 @@ describe("PasswordReset.vue", () => {
 		await newInput.setValue("new-secret");
 		await wrapper.get("form").trigger("submit");
 
+		expect((oldInput.element as HTMLInputElement).disabled).toBe(true);
+		expect((newInput.element as HTMLInputElement).disabled).toBe(true);
 		expect((submitBtn.element as HTMLButtonElement).disabled).toBe(true);
 		expect(submitBtn.text()).toBe("Setting password...");
 
@@ -94,8 +96,10 @@ describe("PasswordReset.vue", () => {
 			"new-secret",
 			undefined,
 		);
+		expect((oldInput.element as HTMLInputElement).disabled).toBe(false);
+		expect((newInput.element as HTMLInputElement).disabled).toBe(false);
 		expect((submitBtn.element as HTMLButtonElement).disabled).toBe(false);
-		expect(wrapper.find(".error").exists()).toBe(false);
+		expect(wrapper.get('[role="alert"]').text()).toBe("");
 	});
 
 	it("uses hidden prefilled input when oldPassword prop is provided and shows required-change banner", async () => {
@@ -131,7 +135,7 @@ describe("PasswordReset.vue", () => {
 		);
 	});
 
-	it("displays error message when password reset fails", async () => {
+	it("displays error message in role=alert when password reset fails", async () => {
 		mockedResetPassword.mockRejectedValueOnce(
 			new HttpApiError(
 				HttpErrorCode.PASSWORD_UNCHANGED,
@@ -148,7 +152,7 @@ describe("PasswordReset.vue", () => {
 		await wrapper.get("form").trigger("submit");
 		await flushPromises();
 
-		expect(wrapper.text()).toContain(
+		expect(wrapper.get('[role="alert"]').text()).toBe(
 			"New password can not be the same as the old password",
 		);
 	});

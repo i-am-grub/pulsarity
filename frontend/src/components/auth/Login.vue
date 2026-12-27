@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { ref } from "vue";
+	import { onBeforeUnmount, ref } from "vue";
 	import { useAuthenticationStore } from "@/stores/auth";
 	import { useAsyncAction } from "@/composables/useAsyncAction";
 
@@ -9,6 +9,7 @@
 
 	const username = ref("");
 	const password = ref("");
+	let hasEmittedSuccess = false;
 
 	const emit = defineEmits<{
 		success: [password: string];
@@ -22,10 +23,25 @@
 		authStore.runLoginUser(username.value, password.value),
 	);
 
+	function emitSuccessOnce(): void {
+		if (hasEmittedSuccess) {
+			return;
+		}
+		hasEmittedSuccess = true;
+		emit("success", password.value);
+	}
+
+	onBeforeUnmount(() => {
+		if (isLoading.value && authStore.isAuthenticated) {
+			emitSuccessOnce();
+		}
+	});
+
 	const handleSubmit = async () => {
+		hasEmittedSuccess = false;
 		const succeeded = await submitLogin();
 		if (succeeded) {
-			emit("success", password.value);
+			emitSuccessOnce();
 		}
 	};
 </script>

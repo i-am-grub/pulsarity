@@ -1,4 +1,5 @@
 <script setup lang="ts">
+	import { ref, watch } from "vue";
 	import { useServerStore } from "@/stores/server_data";
 	import { useAuthenticationStore } from "@/stores/auth";
 	import { useAsyncAction } from "@/composables/useAsyncAction";
@@ -13,11 +14,20 @@
 		authStore.runLogoutClient(),
 	);
 
-	let password: string | undefined = undefined;
+	const password = ref<string | undefined>(undefined);
 
 	function loginSuccessCallback(usedPassword: string) {
-		password = usedPassword;
+		password.value = usedPassword;
 	}
+
+	watch(
+		() => authStore.passwordResetRequired,
+		(required) => {
+			if (!required) {
+				password.value = undefined;
+			}
+		},
+	);
 </script>
 
 <template>

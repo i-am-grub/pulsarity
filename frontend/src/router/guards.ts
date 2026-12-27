@@ -5,11 +5,30 @@
 
 import { watch } from "vue";
 import type { RouteLocationNormalizedLoaded, Router } from "vue-router";
-import { i18n } from "@/i18n";
+import { i18n as defaultI18n } from "@/i18n";
 import { useAuthenticationStore } from "@/stores/auth";
 import type { DynamicRouteManager } from "./dynamicRoutes";
 
 const DEFAULT_DOCUMENT_TITLE = "Pulsarity";
+
+/**
+ * Minimal Vue I18n surface required for route title resolution and reactivity.
+ */
+export interface RouterI18n {
+	readonly global: {
+		readonly locale: { readonly value: string };
+		readonly te: (key: string) => boolean;
+		readonly t: (key: string) => string;
+		readonly getLocaleMessage: (locale: string) => unknown;
+	};
+}
+
+/**
+ * Optional dependencies for {@link createRouterGuards}.
+ */
+export interface RouterGuardOptions {
+	readonly i18n?: RouterI18n;
+}
 
 /**
  * Router initialization and guard registration helpers.
@@ -34,11 +53,12 @@ export interface RouterGuards {
  */
 export function resolveRouteTitle(
 	route: RouteLocationNormalizedLoaded,
+	i18nInstance: RouterI18n = defaultI18n,
 ): string {
 	for (let i = route.matched.length - 1; i >= 0; i -= 1) {
 		const meta = route.matched[i]?.meta;
-		if (meta?.titleKey && i18n.global.te(meta.titleKey)) {
-			return i18n.global.t(meta.titleKey);
+		if (meta?.titleKey && i18nInstance.global.te(meta.titleKey)) {
+			return i18nInstance.global.t(meta.titleKey);
 		}
 		if (meta?.title) {
 			return meta.title;
@@ -54,7 +74,9 @@ export function resolveRouteTitle(
 export function createRouterGuards(
 	router: Router,
 	dynamicRoutes: DynamicRouteManager,
+	options: RouterGuardOptions = {},
 ): RouterGuards {
+	const i18nInstance = options.i18n ?? defaultI18n;
 	let routerInitPromise: Promise<void> | null = null;
 	let isRouterInitialized = false;
 	let isRouterSetup = false;
@@ -127,16 +149,19 @@ export function createRouterGuards(
 		});
 
 		router.afterEach((to) => {
-			document.title = resolveRouteTitle(to);
+			document.title = resolveRouteTitle(to, i18nInstance);
 		});
 
 		watch(
 			() => [
-				i18n.global.locale.value,
-				i18n.global.getLocaleMessage(i18n.global.locale.value),
+				i18nInstance.global.locale.value,
+				i18nInstance.global.getLocaleMessage(i18nInstance.global.locale.value),
 			],
 			() => {
-				document.title = resolveRouteTitle(router.currentRoute.value);
+				document.title = resolveRouteTitle(
+					router.currentRoute.value,
+					i18nInstance,
+				);
 			},
 		);
 

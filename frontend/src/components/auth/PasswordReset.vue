@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { ref } from "vue";
+	import { ref, watch } from "vue";
 	import { useAuthenticationStore } from "@/stores/auth";
 	import { useAsyncAction } from "@/composables/useAsyncAction";
 
@@ -12,9 +12,15 @@
 	const password = ref("");
 	const newPassword = ref("");
 
-	if (props.oldPassword) {
-		password.value = props.oldPassword;
-	}
+	watch(
+		() => props.oldPassword,
+		(value) => {
+			if (value) {
+				password.value = value;
+			}
+		},
+		{ immediate: true },
+	);
 
 	const {
 		isLoading,
@@ -48,6 +54,7 @@
 				name="password"
 				autocomplete="current-password"
 				required
+				:disabled="isLoading"
 			/>
 		</template>
 
@@ -59,11 +66,12 @@
 			name="new-password"
 			autocomplete="new-password"
 			required
+			:disabled="isLoading"
 		/>
 
-		<div v-if="errorMessage" class="error">
+		<p class="error" role="alert" aria-atomic="true">
 			{{ errorMessage }}
-		</div>
+		</p>
 
 		<button type="submit" :disabled="isLoading">
 			{{ isLoading ? "Setting password..." : "Set new password" }}

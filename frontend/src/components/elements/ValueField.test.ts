@@ -5,6 +5,21 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FieldType, UIValueFieldSchema } from "@/protobuf/ui_pb";
 import ValueField from "./ValueField.vue";
 
+const FIELD_TYPE_CONTROLS = [
+	[FieldType.TEXT, 'input[type="text"]'],
+	[FieldType.NUMBER, 'input[type="number"]'],
+	[FieldType.RANGE, 'input[type="range"]'],
+	[FieldType.SELECT, "select"],
+	[FieldType.CHECKBOX, 'input[type="checkbox"]'],
+	[FieldType.PASSWORD, 'input[type="password"]'],
+	[FieldType.DATETIME, 'input[type="datetime-local"]'],
+	[FieldType.DATE, 'input[type="date"]'],
+	[FieldType.TIME, 'input[type="time"]'],
+	[FieldType.EMAIL, 'input[type="email"]'],
+	[FieldType.TEL, 'input[type="tel"]'],
+	[FieldType.URL, 'input[type="url"]'],
+] as const;
+
 describe("ValueField.vue", () => {
 	let wrapper: VueWrapper | undefined;
 
@@ -13,20 +28,7 @@ describe("ValueField.vue", () => {
 		wrapper = undefined;
 	});
 
-	it.each([
-		[FieldType.TEXT, 'input[type="text"]'],
-		[FieldType.NUMBER, 'input[type="number"]'],
-		[FieldType.RANGE, 'input[type="range"]'],
-		[FieldType.SELECT, "select"],
-		[FieldType.CHECKBOX, 'input[type="checkbox"]'],
-		[FieldType.PASSWORD, 'input[type="password"]'],
-		[FieldType.DATETIME, 'input[type="datetime-local"]'],
-		[FieldType.DATE, 'input[type="date"]'],
-		[FieldType.TIME, 'input[type="time"]'],
-		[FieldType.EMAIL, 'input[type="email"]'],
-		[FieldType.TEL, 'input[type="tel"]'],
-		[FieldType.URL, 'input[type="url"]'],
-	])(
+	it.each(FIELD_TYPE_CONTROLS)(
 		"dispatches fieldType %s to matching control (%s) with label association",
 		(fieldType, selector) => {
 			const field = create(UIValueFieldSchema, {
@@ -40,12 +42,32 @@ describe("ValueField.vue", () => {
 				props: { field },
 			});
 
-			const control = wrapper.find(selector);
-			const label = wrapper.find("label");
-			expect(control.exists()).toBe(true);
+			const control = wrapper.get(selector);
+			const label = wrapper.get("label");
+			const controlId = control.attributes("id");
 			expect(label.text()).toBe("Field Label");
-			expect(control.attributes("id")).toBeTruthy();
-			expect(label.attributes("for")).toBe(control.attributes("id"));
+			expect(controlId).toMatch(/.+/);
+			expect(label.attributes("for")).toBe(controlId);
+		},
+	);
+
+	it.each(FIELD_TYPE_CONTROLS)(
+		"forwards disabled prop to fieldType %s control (%s)",
+		(fieldType, selector) => {
+			const field = create(UIValueFieldSchema, {
+				elementId: 1,
+				description: "Disabled Field",
+				fieldType,
+				visible: true,
+			});
+
+			wrapper = mount(ValueField, {
+				props: { field, disabled: true },
+			});
+
+			const control = wrapper.get(selector).element as
+				HTMLInputElement | HTMLSelectElement;
+			expect(control.disabled).toBe(true);
 		},
 	);
 
@@ -101,7 +123,7 @@ describe("ValueField.vue", () => {
 		expect((select.element as HTMLSelectElement).value).toBe("1");
 	});
 
-	it("omits unset numeric constraints on NumberField and renders output readout on RangeField", () => {
+	it("omits unset numeric constraints on NumberField", () => {
 		const numberField = create(UIValueFieldSchema, {
 			elementId: 5,
 			description: "Laps",
@@ -114,13 +136,15 @@ describe("ValueField.vue", () => {
 		});
 
 		wrapper = mount(ValueField, { props: { field: numberField } });
+
 		const numInput = wrapper.get('input[type="number"]');
 		expect((numInput.element as HTMLInputElement).value).toBe("3");
 		expect(numInput.attributes("min")).toBeUndefined();
 		expect(numInput.attributes("max")).toBeUndefined();
 		expect(numInput.attributes("step")).toBeUndefined();
-		wrapper.unmount();
+	});
 
+	it("renders numeric constraints and associated output readout on RangeField", () => {
 		const rangeField = create(UIValueFieldSchema, {
 			elementId: 6,
 			description: "Volume",
@@ -133,6 +157,7 @@ describe("ValueField.vue", () => {
 		});
 
 		wrapper = mount(ValueField, { props: { field: rangeField } });
+
 		const rangeInput = wrapper.get('input[type="range"]');
 		const output = wrapper.get("output");
 		expect(rangeInput.attributes("min")).toBe("0");
@@ -159,7 +184,7 @@ describe("ValueField.vue", () => {
 		expect((checkbox.element as HTMLInputElement).checked).toBe(true);
 	});
 
-	it("formats DateField, TimeField (with step=1 and no debug text), and DatetimeField accurately", () => {
+	it("formats DateField as YYYY-MM-DD in UTC", () => {
 		const dateField = create(UIValueFieldSchema, {
 			elementId: 8,
 			description: "Event Date",
@@ -172,12 +197,15 @@ describe("ValueField.vue", () => {
 				}),
 			},
 		});
+
 		wrapper = mount(ValueField, { props: { field: dateField } });
+
 		expect(
 			(wrapper.get('input[type="date"]').element as HTMLInputElement).value,
 		).toBe("2026-07-04");
-		wrapper.unmount();
+	});
 
+	it("formats TimeField with step=1 and no stray text", () => {
 		const timeField = create(UIValueFieldSchema, {
 			elementId: 9,
 			description: "Start Time",
@@ -190,22 +218,66 @@ describe("ValueField.vue", () => {
 				}),
 			},
 		});
+
 		wrapper = mount(ValueField, { props: { field: timeField } });
+
 		const timeInput = wrapper.get('input[type="time"]');
 		expect(timeInput.attributes("step")).toBe("1");
 		expect((timeInput.element as HTMLInputElement).value).toBe("09:05:07");
 		expect(wrapper.text()).toBe("Start Time");
-		wrapper.unmount();
+	});
 
+	it("renders empty value for TimeField when timestamp is omitted", () => {
 		const unsetTimeField = create(UIValueFieldSchema, {
 			elementId: 10,
 			description: "Unset Time",
 			fieldType: FieldType.TIME,
 			visible: true,
 		});
+
 		wrapper = mount(ValueField, { props: { field: unsetTimeField } });
+
 		expect(
 			(wrapper.get('input[type="time"]').element as HTMLInputElement).value,
+		).toBe("");
+	});
+
+	it("formats DatetimeField as local YYYY-MM-DDTHH:MM and renders empty when unset", () => {
+		const localDate = new Date(2026, 2, 9, 8, 5, 0);
+		const datetimeField = create(UIValueFieldSchema, {
+			elementId: 11,
+			description: "Race Start",
+			fieldType: FieldType.DATETIME,
+			visible: true,
+			value: {
+				case: "datetime",
+				value: create(TimestampSchema, {
+					seconds: BigInt(Math.trunc(localDate.getTime() / 1000)),
+				}),
+			},
+		});
+
+		wrapper = mount(ValueField, { props: { field: datetimeField } });
+
+		expect(
+			(wrapper.get('input[type="datetime-local"]').element as HTMLInputElement)
+				.value,
+		).toBe("2026-03-09T08:05");
+	});
+
+	it("renders empty value for DatetimeField when timestamp is omitted", () => {
+		const unsetDatetimeField = create(UIValueFieldSchema, {
+			elementId: 12,
+			description: "Unset Datetime",
+			fieldType: FieldType.DATETIME,
+			visible: true,
+		});
+
+		wrapper = mount(ValueField, { props: { field: unsetDatetimeField } });
+
+		expect(
+			(wrapper.get('input[type="datetime-local"]').element as HTMLInputElement)
+				.value,
 		).toBe("");
 	});
 });

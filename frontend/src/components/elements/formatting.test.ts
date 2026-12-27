@@ -6,6 +6,7 @@ import {
 	formatUtcDate,
 	formatUtcTime,
 	timestampToMs,
+	type TimestampInput,
 } from "./formatting";
 
 describe("elements formatting helpers", () => {
@@ -14,14 +15,39 @@ describe("elements formatting helpers", () => {
 			expect(timestampToMs(ts)).toBeUndefined();
 		});
 
-		it("converts seconds and truncates nanos to milliseconds", () => {
-			expect(
-				timestampToMs({ seconds: 1_700_000_000n, nanos: 123_999_999 }),
-			).toBe(1_700_000_000_123);
-		});
-
-		it("defaults omitted seconds and nanos to 0", () => {
-			expect(timestampToMs({})).toBe(0);
+		it.each<{ label: string; input: TimestampInput; expected: number }>([
+			{
+				label: "omitted seconds and nanos default to 0",
+				input: {},
+				expected: 0,
+			},
+			{
+				label: "sub-millisecond nanos (< 1_000_000) truncate to 0ms",
+				input: { seconds: 10n, nanos: 999_999 },
+				expected: 10_000,
+			},
+			{
+				label: "exact millisecond boundary (1_000_000 nanos === 1ms)",
+				input: { seconds: 10n, nanos: 1_000_000 },
+				expected: 10_001,
+			},
+			{
+				label: "high nanos truncate toward zero",
+				input: { seconds: 1_700_000_000n, nanos: 123_999_999 },
+				expected: 1_700_000_000_123,
+			},
+			{
+				label: "pre-1970 negative seconds with positive nanos",
+				input: { seconds: -1n, nanos: 500_000_000 },
+				expected: -500,
+			},
+			{
+				label: "negative seconds and negative nanos truncate toward zero",
+				input: { seconds: -1n, nanos: -1_500_000 },
+				expected: -1_001,
+			},
+		])("converts $label", ({ input, expected }) => {
+			expect(timestampToMs(input)).toBe(expected);
 		});
 
 		it("accepts decoded protobuf Timestamp messages", () => {
@@ -32,11 +58,18 @@ describe("elements formatting helpers", () => {
 			expect(timestampToMs(ts)).toBe(3_661_500);
 		});
 
-		it("returns undefined for non-finite values", () => {
-			expect(timestampToMs({ seconds: 10n ** 400n })).toBeUndefined();
-			expect(
-				timestampToMs({ seconds: 10n, nanos: Number.POSITIVE_INFINITY }),
-			).toBeUndefined();
+		it.each<{ label: string; input: TimestampInput }>([
+			{ label: "overflowing bigint seconds", input: { seconds: 10n ** 400n } },
+			{
+				label: "positive infinity nanos",
+				input: { seconds: 10n, nanos: Number.POSITIVE_INFINITY },
+			},
+			{
+				label: "NaN nanos",
+				input: { seconds: 10n, nanos: Number.NaN },
+			},
+		])("returns undefined for non-finite $label", ({ input }) => {
+			expect(timestampToMs(input)).toBeUndefined();
 		});
 	});
 
@@ -45,14 +78,29 @@ describe("elements formatting helpers", () => {
 			expect(formatUtcDate(ts)).toBe("");
 		});
 
-		it("formats UTC midnight without shifting across local timezones", () => {
-			// 2026-07-04T00:00:00Z
-			const seconds = BigInt(Math.trunc(Date.UTC(2026, 6, 4) / 1000));
-			expect(formatUtcDate({ seconds })).toBe("2026-07-04");
-		});
-
-		it("formats Unix epoch 0 when explicitly provided", () => {
-			expect(formatUtcDate({ seconds: 0n })).toBe("1970-01-01");
+		it.each<{ label: string; seconds: bigint; expected: string }>([
+			{
+				label: "Unix epoch 0",
+				seconds: 0n,
+				expected: "1970-01-01",
+			},
+			{
+				label: "single-digit month and day padding",
+				seconds: BigInt(Math.trunc(Date.UTC(2026, 6, 4) / 1000)),
+				expected: "2026-07-04",
+			},
+			{
+				label: "pre-1970 date",
+				seconds: BigInt(Math.trunc(Date.UTC(1969, 11, 31) / 1000)),
+				expected: "1969-12-31",
+			},
+			{
+				label: "year below 1000 zero-padded to 4 digits",
+				seconds: BigInt(Math.trunc(Date.UTC(950, 0, 5) / 1000)),
+				expected: "0950-01-05",
+			},
+		])("formats $label without timezone shift", ({ seconds, expected }) => {
+			expect(formatUtcDate({ seconds })).toBe(expected);
 		});
 
 		it("returns empty string for out-of-range Date timestamps", () => {
@@ -65,19 +113,20 @@ describe("elements formatting helpers", () => {
 			expect(formatUtcTime(ts)).toBe("");
 		});
 
-		it("formats UTC seconds-since-midnight as HH:MM:SS", () => {
-			// 09:05:07
-			const seconds = BigInt(9 * 3600 + 5 * 60 + 7);
-			expect(formatUtcTime({ seconds })).toBe("09:05:07");
-		});
-
-		it("formats midnight (0 seconds) as 00:00:00", () => {
-			expect(formatUtcTime({ seconds: 0n })).toBe("00:00:00");
-		});
-
-		it("formats 23:59:59 correctly", () => {
-			const seconds = BigInt(23 * 3600 + 59 * 60 + 59);
-			expect(formatUtcTime({ seconds })).toBe("23:59:59");
+		it.each<{ label: string; seconds: bigint; expected: string }>([
+			{ label: "midnight (0s)", seconds: 0n, expected: "00:00:00" },
+			{
+				label: "single-digit hours, minutes, and seconds",
+				seconds: BigInt(9 * 3600 + 5 * 60 + 7),
+				expected: "09:05:07",
+			},
+			{
+				label: "end of day (23:59:59)",
+				seconds: BigInt(23 * 3600 + 59 * 60 + 59),
+				expected: "23:59:59",
+			},
+		])("formats $label as HH:MM:SS", ({ seconds, expected }) => {
+			expect(formatUtcTime({ seconds })).toBe(expected);
 		});
 
 		it("returns empty string for out-of-range Date timestamps", () => {

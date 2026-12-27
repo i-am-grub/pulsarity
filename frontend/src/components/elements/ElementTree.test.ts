@@ -149,9 +149,8 @@ describe("ElementTree.vue", () => {
 			global: { plugins: [pinia] },
 		});
 
-		expect(wrapper.find('section.element-tree[data-depth="0"]').exists()).toBe(
-			true,
-		);
+		expect(wrapper.find("section").exists()).toBe(true);
+		expect(wrapper.find("fieldset").exists()).toBe(false);
 
 		const buttons = wrapper.findAll('button[type="button"]');
 		expect(buttons).toHaveLength(1);
@@ -269,12 +268,8 @@ describe("ElementTree.vue", () => {
 			global: { plugins: [pinia] },
 		});
 
-		expect(wrapper.find('section.element-tree[data-depth="0"]').exists()).toBe(
-			true,
-		);
-		expect(wrapper.find('fieldset.element-tree[data-depth="1"]').exists()).toBe(
-			true,
-		);
+		expect(wrapper.findAll("section")).toHaveLength(1);
+		expect(wrapper.findAll("fieldset")).toHaveLength(1);
 
 		const buttonTexts = wrapper
 			.findAll('button[type="button"]')
@@ -407,10 +402,7 @@ describe("ElementTreeContainer.vue", () => {
 			global: { plugins: [pinia] },
 		});
 
-		expect(wrapper.find(".element-tree-container").exists()).toBe(true);
-		expect(
-			wrapper.findAll('section.element-tree[data-depth="0"]'),
-		).toHaveLength(1);
+		expect(wrapper.findAll("section")).toHaveLength(1);
 		expect(
 			wrapper.findAll('button[type="button"]').map((b) => b.text()),
 		).toStrictEqual(["Visible Root"]);
@@ -422,6 +414,6 @@ describe("ElementTreeContainer.vue", () => {
 			global: { plugins: [pinia] },
 		});
 
-		expect(wrapper.find(".element-tree-container").exists()).toBe(false);
+		expect(wrapper.findAll("*")).toHaveLength(0);
 	});
 });

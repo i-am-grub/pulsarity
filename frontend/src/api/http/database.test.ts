@@ -163,7 +163,7 @@ describe("HTTP database API", () => {
 		);
 	});
 
-	it("decodes single and paginated race classes", async () => {
+	it("decodes a single race class", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
 				toBinary(
@@ -172,12 +172,18 @@ describe("HTTP database API", () => {
 				),
 			),
 		);
+
 		expect(await getRaceClass(11)).toStrictEqual({
 			id: 11,
 			name: "Open",
 			attributes: [],
 		});
+		expect(fetchMock).toHaveBeenLastCalledWith("/api/raceclasses/11", {
+			signal: undefined,
+		});
+	});
 
+	it("decodes paginated race classes with custom cursor and limit", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
 				toBinary(
@@ -188,6 +194,7 @@ describe("HTTP database API", () => {
 				),
 			),
 		);
+
 		expect(await getRaceClasses(3, 5, 10)).toStrictEqual([
 			{ id: 12, name: "Spec", attributes: [] },
 		]);
@@ -197,7 +204,7 @@ describe("HTTP database API", () => {
 		);
 	});
 
-	it("decodes single and paginated rounds", async () => {
+	it("decodes a single round with attributes", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
 				toBinary(
@@ -210,12 +217,18 @@ describe("HTTP database API", () => {
 				),
 			),
 		);
+
 		expect(await getRound(20)).toStrictEqual({
 			id: 20,
 			roundNum: 1,
 			attributes: ["seed"],
 		});
+		expect(fetchMock).toHaveBeenLastCalledWith("/api/rounds/20", {
+			signal: undefined,
+		});
+	});
 
+	it("decodes paginated rounds with default cursor and limit", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
 				toBinary(
@@ -226,6 +239,7 @@ describe("HTTP database API", () => {
 				),
 			),
 		);
+
 		expect(await getRounds(11)).toStrictEqual([
 			{ id: 21, roundNum: 2, attributes: ["qual"] },
 		]);
@@ -235,18 +249,24 @@ describe("HTTP database API", () => {
 		);
 	});
 
-	it("decodes single and paginated heats", async () => {
+	it("decodes a single heat", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
 				toBinary(HeatSchema, create(HeatSchema, { id: 31, heatNum: 4 })),
 			),
 		);
+
 		expect(await getHeat(31)).toStrictEqual({
 			id: 31,
 			heatNum: 4,
 			attributes: [],
 		});
+		expect(fetchMock).toHaveBeenLastCalledWith("/api/heats/31", {
+			signal: undefined,
+		});
+	});
 
+	it("decodes paginated heats with custom cursor and limit", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
 				toBinary(
@@ -257,6 +277,7 @@ describe("HTTP database API", () => {
 				),
 			),
 		);
+
 		expect(await getHeats(21, 1, 15)).toStrictEqual([
 			{ id: 32, heatNum: 5, attributes: [] },
 		]);
@@ -313,59 +334,76 @@ describe("HTTP database API", () => {
 		},
 	);
 
-	it("normalizes omitted wire fields to zero/empty defaults and preserves empty-string attribute names", async () => {
-		fetchMock.mockResolvedValueOnce(
-			protobufResponse(
+	it.each<{
+		label: string;
+		bytes: () => Uint8Array;
+		call: () => Promise<unknown>;
+		expected: unknown;
+	}>([
+		{
+			label: "getPilot (preserving empty-string attribute names)",
+			bytes: () =>
 				toBinary(
 					PilotSchema,
 					create(PilotSchema, {
 						attributes: [{ name: "" }, { name: "tag" }],
 					}),
 				),
-			),
-		);
-		expect(await getPilot(0)).toStrictEqual({
-			id: 0,
-			displayCallsign: "",
-			displayName: "",
-			attributes: ["", "tag"],
-		});
+			call: () => getPilot(0),
+			expected: {
+				id: 0,
+				displayCallsign: "",
+				displayName: "",
+				attributes: ["", "tag"],
+			},
+		},
+		{
+			label: "getRaceEvent",
+			bytes: () => toBinary(RaceEventSchema, create(RaceEventSchema)),
+			call: () => getRaceEvent(0),
+			expected: {
+				id: 0,
+				name: "",
+				date: null,
+				attributes: [],
+			},
+		},
+		{
+			label: "getRaceClass",
+			bytes: () => toBinary(RaceClassSchema, create(RaceClassSchema)),
+			call: () => getRaceClass(0),
+			expected: {
+				id: 0,
+				name: "",
+				attributes: [],
+			},
+		},
+		{
+			label: "getRound",
+			bytes: () => toBinary(RoundSchema, create(RoundSchema)),
+			call: () => getRound(0),
+			expected: {
+				id: 0,
+				roundNum: 0,
+				attributes: [],
+			},
+		},
+		{
+			label: "getHeat",
+			bytes: () => toBinary(HeatSchema, create(HeatSchema)),
+			call: () => getHeat(0),
+			expected: {
+				id: 0,
+				heatNum: 0,
+				attributes: [],
+			},
+		},
+	])(
+		"normalizes omitted wire fields to defaults for $label",
+		async ({ bytes, call, expected }) => {
+			fetchMock.mockResolvedValueOnce(protobufResponse(bytes()));
 
-		fetchMock.mockResolvedValueOnce(
-			protobufResponse(toBinary(RaceEventSchema, create(RaceEventSchema))),
-		);
-		expect(await getRaceEvent(0)).toStrictEqual({
-			id: 0,
-			name: "",
-			date: null,
-			attributes: [],
-		});
-
-		fetchMock.mockResolvedValueOnce(
-			protobufResponse(toBinary(RaceClassSchema, create(RaceClassSchema))),
-		);
-		expect(await getRaceClass(0)).toStrictEqual({
-			id: 0,
-			name: "",
-			attributes: [],
-		});
-
-		fetchMock.mockResolvedValueOnce(
-			protobufResponse(toBinary(RoundSchema, create(RoundSchema))),
-		);
-		expect(await getRound(0)).toStrictEqual({
-			id: 0,
-			roundNum: 0,
-			attributes: [],
-		});
-
-		fetchMock.mockResolvedValueOnce(
-			protobufResponse(toBinary(HeatSchema, create(HeatSchema))),
-		);
-		expect(await getHeat(0)).toStrictEqual({
-			id: 0,
-			heatNum: 0,
-			attributes: [],
-		});
-	});
+			await expect(call()).resolves.toStrictEqual(expected);
+		},
+	);
 });
