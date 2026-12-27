@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from "pinia";
 import { defineComponent, effectScope, nextTick, type EffectScope } from "vue";
+import { createI18n } from "vue-i18n";
 import {
 	createMemoryHistory,
 	createRouter,
@@ -15,7 +16,6 @@ import {
 	logoutUser,
 	type UserInfo,
 } from "@/api/http";
-import { i18n } from "@/i18n";
 import { useAuthenticationStore } from "@/stores/auth";
 import { createDynamicRouteManager } from "./dynamicRoutes";
 import { createRouterGuards, resolveRouteTitle } from "./guards";
@@ -99,13 +99,21 @@ function createTestRouter(): Router {
 	});
 }
 
-describe("resolveRouteTitle", () => {
-	beforeEach(() => {
-		i18n.global.locale.value = "en-us";
-		i18n.global.setLocaleMessage("en-us", {});
-		i18n.global.setLocaleMessage("fr-fr", {});
+function createTestI18n(
+	locale = "en-us",
+	messages: Record<string, Record<string, Record<string, string>>> = {},
+) {
+	return createI18n({
+		legacy: false,
+		locale,
+		fallbackLocale: "en-us",
+		missingWarn: false,
+		fallbackWarn: false,
+		messages,
 	});
+}
 
+describe("resolveRouteTitle", () => {
 	it.each<{
 		label: string;
 		path: string;
@@ -157,15 +165,10 @@ describe("resolveRouteTitle", () => {
 	])(
 		"resolves $label",
 		({ path, locale, enMessages, frMessages, expected }) => {
-			if (enMessages) {
-				i18n.global.setLocaleMessage("en-us", enMessages);
-			}
-			if (frMessages) {
-				i18n.global.setLocaleMessage("fr-fr", frMessages);
-			}
-			if (locale) {
-				i18n.global.locale.value = locale;
-			}
+			const testI18n = createTestI18n(locale ?? "en-us", {
+				"en-us": enMessages ?? {},
+				"fr-fr": frMessages ?? {},
+			});
 
 			const router = createRouter({
 				history: createMemoryHistory(),
@@ -209,38 +212,42 @@ describe("resolveRouteTitle", () => {
 				path,
 			) as unknown as RouteLocationNormalizedLoaded;
 
-			expect(resolveRouteTitle(route)).toBe(expected);
+			expect(resolveRouteTitle(route, testI18n)).toBe(expected);
 		},
 	);
 
 	it("returns Pulsarity when matched array is empty", () => {
+		const testI18n = createTestI18n();
 		const emptyRoute = {
 			matched: [],
 		} as unknown as RouteLocationNormalizedLoaded;
 
-		expect(resolveRouteTitle(emptyRoute)).toBe("Pulsarity");
+		expect(resolveRouteTitle(emptyRoute, testI18n)).toBe("Pulsarity");
 	});
 });
 
 describe("createRouterGuards", () => {
 	let scope: EffectScope;
+	let testI18n: ReturnType<typeof createTestI18n>;
 
 	beforeEach(() => {
 		setActivePinia(createPinia());
-		i18n.global.locale.value = "en-us";
-		i18n.global.setLocaleMessage("en-us", {});
+		testI18n = createTestI18n();
 		document.title = "";
 		scope = effectScope();
 	});
 
 	afterEach(() => {
 		scope.stop();
+		document.title = "";
 	});
 
 	it("deduplicates concurrent initializeRouter calls and loads dynamic routes when authenticated", async () => {
 		const router = createTestRouter();
 		const dynamicRoutes = createDynamicRouteManager(router);
-		const guards = createRouterGuards(router, dynamicRoutes);
+		const guards = createRouterGuards(router, dynamicRoutes, {
+			i18n: testI18n,
+		});
 
 		mockedAuthCheck.mockResolvedValue({ status: true, user: makeUser() });
 		mockedGetPages.mockResolvedValue([
@@ -261,7 +268,9 @@ describe("createRouterGuards", () => {
 			.mockImplementation(() => undefined);
 		const router = createTestRouter();
 		const dynamicRoutes = createDynamicRouteManager(router);
-		const guards = createRouterGuards(router, dynamicRoutes);
+		const guards = createRouterGuards(router, dynamicRoutes, {
+			i18n: testI18n,
+		});
 
 		mockedAuthCheck.mockRejectedValueOnce(new Error("network down"));
 
@@ -273,7 +282,9 @@ describe("createRouterGuards", () => {
 	it("re-resolves an initial catch-all redirect once dynamic routes load", async () => {
 		const router = createTestRouter();
 		const dynamicRoutes = createDynamicRouteManager(router);
-		const guards = createRouterGuards(router, dynamicRoutes);
+		const guards = createRouterGuards(router, dynamicRoutes, {
+			i18n: testI18n,
+		});
 
 		mockedAuthCheck.mockResolvedValue({ status: true, user: makeUser() });
 		mockedGetPages.mockResolvedValue([
@@ -294,7 +305,9 @@ describe("createRouterGuards", () => {
 	it("keeps catch-all redirect on home_overview when initial path stays unknown after dynamic load", async () => {
 		const router = createTestRouter();
 		const dynamicRoutes = createDynamicRouteManager(router);
-		const guards = createRouterGuards(router, dynamicRoutes);
+		const guards = createRouterGuards(router, dynamicRoutes, {
+			i18n: testI18n,
+		});
 
 		mockedAuthCheck.mockResolvedValue({ status: true, user: makeUser() });
 		mockedGetPages.mockResolvedValue([
@@ -371,7 +384,9 @@ describe("createRouterGuards", () => {
 		}) => {
 			const router = createTestRouter();
 			const dynamicRoutes = createDynamicRouteManager(router);
-			const guards = createRouterGuards(router, dynamicRoutes);
+			const guards = createRouterGuards(router, dynamicRoutes, {
+				i18n: testI18n,
+			});
 
 			mockedAuthCheck.mockResolvedValue({ status: false, user: null });
 			mockedGetPages.mockResolvedValue([]);
@@ -401,7 +416,9 @@ describe("createRouterGuards", () => {
 	it("loads dynamic routes on login and clears/redirects away from dynamic routes on logout", async () => {
 		const router = createTestRouter();
 		const dynamicRoutes = createDynamicRouteManager(router);
-		const guards = createRouterGuards(router, dynamicRoutes);
+		const guards = createRouterGuards(router, dynamicRoutes, {
+			i18n: testI18n,
+		});
 
 		mockedAuthCheck.mockResolvedValueOnce({ status: false, user: null });
 		mockedLoginUser.mockResolvedValueOnce({
@@ -442,7 +459,9 @@ describe("createRouterGuards", () => {
 	it("redirects away from a protected static route on logout", async () => {
 		const router = createTestRouter();
 		const dynamicRoutes = createDynamicRouteManager(router);
-		const guards = createRouterGuards(router, dynamicRoutes);
+		const guards = createRouterGuards(router, dynamicRoutes, {
+			i18n: testI18n,
+		});
 
 		mockedAuthCheck.mockResolvedValueOnce({ status: true, user: makeUser() });
 		mockedGetPages.mockResolvedValueOnce([]);
@@ -468,7 +487,9 @@ describe("createRouterGuards", () => {
 	it("does not trigger a redirect on logout when already on a public route", async () => {
 		const router = createTestRouter();
 		const dynamicRoutes = createDynamicRouteManager(router);
-		const guards = createRouterGuards(router, dynamicRoutes);
+		const guards = createRouterGuards(router, dynamicRoutes, {
+			i18n: testI18n,
+		});
 
 		mockedAuthCheck.mockResolvedValueOnce({ status: true, user: makeUser() });
 		mockedGetPages.mockResolvedValueOnce([]);
@@ -494,7 +515,9 @@ describe("createRouterGuards", () => {
 	it("syncs document.title on navigation and locale message updates", async () => {
 		const router = createTestRouter();
 		const dynamicRoutes = createDynamicRouteManager(router);
-		const guards = createRouterGuards(router, dynamicRoutes);
+		const guards = createRouterGuards(router, dynamicRoutes, {
+			i18n: testI18n,
+		});
 
 		mockedAuthCheck.mockResolvedValue({ status: false, user: null });
 
@@ -506,7 +529,7 @@ describe("createRouterGuards", () => {
 		await router.isReady();
 		expect(document.title).toBe("Overview");
 
-		i18n.global.setLocaleMessage("en-us", {
+		testI18n.global.setLocaleMessage("en-us", {
 			messages: { overview_title: "Updated Overview" },
 		});
 		await nextTick();
@@ -517,7 +540,9 @@ describe("createRouterGuards", () => {
 		const router = createTestRouter();
 		const beforeEachSpy = vi.spyOn(router, "beforeEach");
 		const dynamicRoutes = createDynamicRouteManager(router);
-		const guards = createRouterGuards(router, dynamicRoutes);
+		const guards = createRouterGuards(router, dynamicRoutes, {
+			i18n: testI18n,
+		});
 
 		mockedAuthCheck.mockResolvedValue({ status: false, user: null });
 
