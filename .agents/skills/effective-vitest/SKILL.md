@@ -2,21 +2,38 @@
 name: effective-vitest
 description: >-
   Write isolated, maintainable, high-signal frontend unit and component tests
-  with Vitest, @vue/test-utils, and happy-dom. Covers behavior-driven
-  assertions, Vue 3.5/Pinia/Router/I18n setup, async flushing, test doubles,
-  and test isolation. Use when writing, refactoring, or debugging Vitest tests.
+  with Vitest, @vue/test-utils, and happy-dom. Covers requirement-driven
+  verification, behavior-driven assertions, wired component/store testing,
+  Vue 3.5/Pinia/Router/I18n setup, async flushing, test doubles, and test
+  isolation. Use when writing, refactoring, or debugging Vitest tests.
 ---
 
 # Effective Vitest Design
 
-Write tests that verify **observable behavior**, run **in complete isolation**,
-and fail with **clear diagnostics**. Test at the lowest layer that exercises
-the contract, using real lightweight Vue/Pinia/Router instances instead of
-brittle internal mocks.
+Write tests that prove **desired user and system behavior** is present and
+correct, run **in complete isolation**, and fail with **clear diagnostics**.
+Derive expectations from requirements and contracts rather than existing code,
+and pair lowest-layer unit coverage with wired component and store checks using
+real lightweight Vue/Pinia/Router instances.
 
 ## Core Principles
 
-### 1. Test Behavior, Not Implementation
+### 1. Derive Tests From Requirements, Not Existing Code
+
+-   **Anchor expectations to the spec:** Define test cases from user
+    requirements, UI/API contracts, protobuf schemas, and accessibility
+    expectations—not by reading an existing helper or component and asserting
+    whatever it currently does. Treat mismatches between code and requirements
+    as product bugs to fix or report rather than expectations to adjust.
+-   **Prove tests can fail (red-to-green):** For bugfixes, reproduce the defect
+    with a failing test before fixing it. For new features, confirm the
+    assertions fail when the requested capability is missing or miswired.
+-   **Cover every acceptance criterion, positive and negative:** Explicitly
+    test required states, user interactions, validation rejections, empty and
+    error states, and permission boundaries—not only the code paths that
+    currently exist.
+
+### 2. Test Behavior, Not Implementation
 
 -   **Assert observable outcomes:** Verify return values, rendered DOM,
     emitted events (`wrapper.emitted()`), store state, or route navigation
@@ -28,21 +45,26 @@ brittle internal mocks.
     labels, and visible text (`[role="alert"]`, `aria-disabled`, button text)
     over brittle CSS utility classes or deep DOM structure selectors.
 
-### 2. Pick the Lowest Effective Test Layer
+### 3. Pick the Lowest Effective Layer—Without Skipping Wiring
 
--   **Pure TypeScript first:** Test domain logic, formatters, reducers, route
-    guards, and Protobuf boundary mappers directly in plain `.test.ts`
-    files without mounting Vue components or touching the DOM.
+-   **Pure TypeScript for combinatorial edge cases:** Test domain logic,
+    formatters, reducers, route guards, and Protobuf boundary mappers directly
+    in plain `.test.ts` files without mounting Vue components or touching the
+    DOM.
 -   **Composables and stores:** Test Pinia 4 setup stores with a fresh
     `setActivePinia(createPinia())` per test. Test composables inside
     `effectScope()` (and call `scope.stop()` to verify `onScopeDispose()` /
     `onWatcherCleanup()`), or mount a minimal host component when component
     lifecycle hooks are needed.
--   **Components with `@vue/test-utils`:** Prefer `mount()` over
-    `shallowMount()` so templates, slots, and child contracts are exercised
-    together. Use targeted `global.stubs` only for heavy or external subtrees.
+-   **Mounted components for feature wiring:** Prefer `mount()` over
+    `shallowMount()` so templates, slots, stores, routers, and child contracts
+    are exercised together. Pair isolated helper tests with at least one
+    mounted component or view test proving user-facing controls are actually
+    wired to the store, router, or API boundary (and defer real-browser
+    journeys to Playwright). Use targeted `global.stubs` only for heavy or
+    external subtrees.
 
-### 3. Test Pure Functions Thoroughly, Beyond 100% Coverage
+### 4. Test Pure Functions Thoroughly, Beyond 100% Coverage
 
 Pure TypeScript helpers, data structures, boundary parsers/mappers, and
 deterministic state/routing logic should maintain **100% statement and branch
@@ -66,7 +88,7 @@ cover:
     submessages, invalid enum/discriminant values, or out-of-domain inputs
     that must throw typed errors or return safe fallbacks.
 
-### 4. Wire Vue 3.5 Ecosystem Boundaries Cleanly
+### 5. Wire Vue 3.5 Ecosystem Boundaries Cleanly
 
 -   **Fresh plugins per test:** Pass fresh instances in `global.plugins`—never
     reuse a shared Pinia, Vue Router, or Vue I18n instance across tests.
@@ -106,7 +128,7 @@ describe("HeatBanner", () => {
 });
 ```
 
-### 5. Parameterize Edge Cases and Use Typed Factories
+### 6. Parameterize Edge Cases and Use Typed Factories
 
 -   **Collapse repetitive cases with `it.each`:** Cover boundary inputs, error
     variants, and state transitions with `it.each([...])` and descriptive case
@@ -116,7 +138,7 @@ describe("HeatBanner", () => {
     strictly typed (`frontend/tsconfig.vitest.json`, `eslint --max-warnings 0`) with
     `import type`, no `any`, and no non-null assertions (`!`).
 
-### 6. Prefer Fakes and Narrow Stubs Over Deep Mocks
+### 7. Prefer Fakes and Narrow Stubs Over Deep Mocks
 
 -   **Mock only at external edges:** Restrict `vi.spyOn()`, `vi.stubGlobal()`,
     or fakes to true external boundaries—HTTP/`fetch` clients, WebSocket or
@@ -129,7 +151,7 @@ describe("HeatBanner", () => {
     `afterEach` (`vi.restoreAllMocks()`, `vi.unstubAllGlobals()`,
     `vi.useRealTimers()`) and unmount wrappers so listeners never leak.
 
-### 7. Handle Async Work and `happy-dom` Limits Explicitly
+### 8. Handle Async Work and `happy-dom` Limits Explicitly
 
 -   **Flush async boundaries deterministically:** Await `flushPromises()` from
     `@vue/test-utils` and `nextTick()` after triggering async actions, and use
@@ -146,6 +168,10 @@ describe("HeatBanner", () => {
 
 ## Anti-Patterns to Avoid
 
+-   **Implementation-mirroring ("rubber-stamp") tests:** Copying a helper's or
+    component's current behavior into assertions without checking requirements,
+    or hitting 100% coverage on isolated utilities while leaving the UI control
+    unwired or untested.
 -   **Coverage-only tests for pure logic:** Writing one monolithic test per
     helper or mapper just to reach 100% branch coverage while skipping
     nullish/empty inputs, ties/duplicates, variant interactions, or
@@ -166,16 +192,22 @@ describe("HeatBanner", () => {
 
 Before finalizing new or updated Vitest tests, verify:
 
-1.  Each test asserts observable behavior at the lowest effective layer (pure
-    TS, composable/store, or mounted component).
-2.  Pure TypeScript helpers, mappers, and deterministic logic achieve 100%
+1.  Every requested acceptance criterion (positive, negative, and empty/error
+    states) maps to an explicit test derived from requirements—not mirrored
+    from existing code.
+2.  Bugfix and new-feature tests were verified to fail when the desired
+    behavior is absent or broken.
+3.  Combinatorial edge cases live at the lowest effective layer, and each
+    user-facing capability has wired component or store coverage proving the
+    layers work together.
+4.  Pure TypeScript helpers, mappers, and deterministic logic achieve 100%
     statement and branch coverage **and** cover boundaries/nullish inputs,
     ties/duplicates, variant interactions, and mutation/error contracts.
-3.  Repeated boundary or error cases are parameterized with `it.each` /
+5.  Repeated boundary or error cases are parameterized with `it.each` /
     `test.each`.
-4.  Every test uses fresh Pinia/Router/I18n instances and cleans up wrappers,
+6.  Every test uses fresh Pinia/Router/I18n instances and cleans up wrappers,
     mocks, globals, timers, and `effectScope`s in `afterEach`.
-5.  Async updates use `flushPromises()`, `nextTick()`, or fake-timer helpers
+7.  Async updates use `flushPromises()`, `nextTick()`, or fake-timer helpers
     with no `setTimeout` sleeps.
-6.  Test code passes `bun run test`, `bun run type-check`, and `bun run lint`
+8.  Test code passes `bun run test`, `bun run type-check`, and `bun run lint`
     with zero warnings or `any` escape hatches.

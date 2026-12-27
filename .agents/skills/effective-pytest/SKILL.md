@@ -2,30 +2,53 @@
 name: effective-pytest
 description: >-
   Write isolated, maintainable, high-signal Python tests with pytest. Covers
-  behavior-driven assertions, parameterization, fixture design, async tests,
-  test doubles, and debugging order-dependent failures. Use when writing,
-  refactoring, or debugging tests in `tests/`.
+  requirement-driven verification, behavior-driven assertions, vertical-slice
+  integration, parameterization, fixture design, async tests, test doubles,
+  and debugging order-dependent failures. Use when writing, refactoring, or
+  debugging tests in `tests/`.
 ---
 
 # Effective Pytest Design
 
-Write tests that verify **observable behavior**, run **in any order**, and fail
-with **clear diagnostics**. Prefer real lightweight boundaries and explicit
-data over brittle mocks or duplicated test boilerplate.
+Write tests that prove **desired system behavior** is present and correct, run
+**in any order**, and fail with **clear diagnostics**. Derive expectations from
+requirements and contracts rather than existing code, and prefer real
+lightweight boundaries and explicit data over brittle mocks or duplicated test
+boilerplate.
 
 ## Core Principles
 
-### 1. Test Behavior, Not Implementation
+### 1. Derive Tests From Requirements, Not Existing Code
+
+-   **Anchor expectations to the spec:** Define test cases from the developer's
+    requirements, docs, protobuf schemas, and domain invariants—not by reading
+    an existing function and encoding whatever it currently does as `expected`.
+    When the implementation disagrees with the requirement, treat it as a
+    product bug to fix or report rather than a test to weaken.
+-   **Prove tests can fail (red-to-green):** For bugfixes, write a failing test
+    that reproduces the defect before applying the fix. For new features,
+    verify that the assertions fail when the requested capability is absent or
+    broken.
+-   **Cover every acceptance criterion, positive and negative:** Explicitly
+    verify what the system must allow, reject, persist, and broadcast—not just
+    the branches that happen to exist in the current implementation.
+
+### 2. Test Observable Behavior and Vertical Slices
 
 -   **Assert observable outcomes:** Verify return values, state transitions,
     persisted records, emitted events, or HTTP/WebSocket responses rather than
     private helper calls or internal attributes.
+-   **Pair unit tests with vertical-slice integration tests:** Keep
+    combinatorial edge cases in fast unit tests, but verify each user-facing
+    backend capability with at least one end-to-end backend test (for example,
+    HTTP/WebSocket request → domain logic → SQLite persistence and emitted
+    events) so unwired code or boundary mismatches cannot slip through.
 -   **Structure with Arrange-Act-Assert:** Keep setup, action, and assertions
     visually distinct and test one logical scenario per function.
 -   **Name tests for the contract:** Use descriptive names such as
     `test_race_start_rejects_empty_heat` instead of `test_start_2`.
 
-### 2. Test Pure Functions Thoroughly, Beyond 100% Coverage
+### 3. Test Pure Functions Thoroughly, Beyond 100% Coverage
 
 Pure functions, deterministic data structures, and in-memory scoring/state
 logic must maintain **100% statement and branch coverage** (`uv run pytest --cov`),
@@ -46,7 +69,7 @@ every line while missing real contract bugs. Systematically cover:
 -   **Invalid inputs & error contracts:** Out-of-domain types or values that
     should raise specific exceptions or return sentinel/fallback results.
 
-### 3. Parameterize Edge Cases
+### 4. Parameterize Edge Cases
 
 Use `@pytest.mark.parametrize` with explicit `pytest.param(..., id=...)` labels
 to cover boundary conditions, invalid inputs, and state-machine transitions
@@ -64,7 +87,7 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
     assert best_lap(laps) == expected
 ```
 
-### 4. Isolate State and Reuse Fixtures
+### 5. Isolate State and Reuse Fixtures
 
 -   **Expect random execution order:** `pytest-randomly` shuffles test order on
     every run. Never rely on side effects, module globals, or database rows
@@ -76,7 +99,7 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
     (`context_and_cleanup`, `database_init`), HTTP clients (`client`,
     `authed_client`), and domain fixtures (`basic_event`, `basic_heat`, etc.).
 
-### 5. Prefer Fakes Over Heavy Mocking
+### 6. Prefer Fakes Over Heavy Mocking
 
 -   **Use real lightweight boundaries:** Prefer in-memory SQLite (already wired
     by `database_init`) or small fake implementations over deep
@@ -87,7 +110,7 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
 -   **Avoid asserting mock call internals** unless the external call itself is
     the contract under test.
 
-### 6. Async and Resource Hygiene
+### 7. Async and Resource Hygiene
 
 -   **Use `asyncio_mode = "auto"`:** Write plain `async def test_*` functions
     without `@pytest.mark.asyncio` or manual event-loop setup.
@@ -95,7 +118,7 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
     close resources before returning so teardown does not hang or leak across
     tests.
 
-### 7. Clear Failure Signals and Debugging
+### 8. Clear Failure Signals and Debugging
 
 -   **Assert expected errors precisely:** Use
     `with pytest.raises(ValueError, match="..."):` rather than bare
@@ -110,6 +133,10 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
 
 ## Anti-Patterns to Avoid
 
+-   **Implementation-mirroring ("rubber-stamp") tests:** Reading existing code
+    and copying its current behavior or formula into `expected` without
+    checking requirements, or testing only isolated helpers without proving
+    the feature is wired end-to-end.
 -   **Coverage-only tests for pure logic:** Writing one monolithic test per
     function just to reach 100% line/branch coverage while skipping ties,
     duplicates, flag interactions, or removal/out-of-order cases.
@@ -126,11 +153,17 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
 
 Before finalizing new or updated tests, verify:
 
-1.  Each test verifies observable behavior, not private implementation details.
-2.  Pure functions and deterministic logic have 100% statement and branch
+1.  Every requested requirement and acceptance criterion (both allowed and
+    rejected paths) maps to an explicit test derived from the spec—not copied
+    from existing code.
+2.  Bugfix and new-feature tests were verified to fail when the desired
+    behavior is missing or broken.
+3.  Each test verifies observable behavior, and user-facing capabilities have
+    at least one vertical-slice integration test alongside focused unit tests.
+4.  Pure functions and deterministic logic have 100% statement and branch
     coverage (`uv run pytest --cov`) **and** cover boundaries, ties/duplicates,
     flag interactions, and removal/invalidation edge cases.
-3.  Repeated input/output cases are collapsed into `@pytest.mark.parametrize`.
-4.  Tests pass under `uv run pytest` with randomized execution order and clean
+5.  Repeated input/output cases are collapsed into `@pytest.mark.parametrize`.
+6.  Tests pass under `uv run pytest` with randomized execution order and clean
     up any background tasks or mutated state.
-5.  Existing fixtures in `tests/conftest.py` are reused instead of duplicated.
+7.  Existing fixtures in `tests/conftest.py` are reused instead of duplicated.

@@ -43,6 +43,13 @@
     `docs/` and tests in `tests/`.
 -   **Coupled updates:** Whenever you modify behavior, update the corresponding
     tests in `tests/` and documentation in `docs/` in the same task.
+-   **Requirement-driven testing:** Derive tests from requirements, docs, and
+    contracts—not by mirroring existing implementation code. Verify bugfix and
+    new-feature tests fail when the desired behavior is absent or broken, and
+    pair fast unit tests with vertical-slice integration or E2E coverage
+    following `.agents/skills/effective-pytest/SKILL.md`,
+    `.agents/skills/effective-vitest/SKILL.md`, and
+    `.agents/skills/effective-playwright/SKILL.md`.
 -   **Localization default (`en-us`):**
     `localization/src/pulsarity_localization/locals/en-us.json` is the default
     and fallback locale pack. Whenever a new `messages` or `pluralization` key

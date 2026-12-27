@@ -2,29 +2,42 @@
 name: effective-playwright
 description: >-
   Write reliable, isolated, maintainable end-to-end and browser integration
-  tests with TypeScript Playwright (@playwright/test). Covers accessible
-  locators, web-first assertions, composable fixtures, network/WebSocket
-  control, and flake prevention. Use when writing, refactoring, or debugging
-  Playwright tests.
+  tests with TypeScript Playwright (@playwright/test). Covers requirement-driven
+  user journeys, accessible locators, web-first assertions, composable fixtures,
+  network/WebSocket control, and flake prevention. Use when writing,
+  refactoring, or debugging Playwright tests.
 ---
 
 # Effective Playwright Design
 
-Write browser tests that verify **real user journeys**, rely on **accessible
-user-facing locators** and **auto-retrying assertions**, and run **independently
-in parallel** without flakes. Reserve Playwright for behavior that requires a
-real browser; keep pure logic and exhaustive unit edge cases in Vitest.
+Write browser tests that prove **desired end-to-end user functionality** is
+present and working across the real stack, rely on **accessible user-facing
+locators** and **auto-retrying assertions**, and run **independently in
+parallel** without flakes. Reserve Playwright for behavior that requires a real
+browser; keep pure logic and exhaustive unit edge cases in Vitest.
 
 ## Core Principles
 
-### 1. Test User Journeys, Not Unit Details
+### 1. Verify Desired User Journeys From Requirements
 
+-   **Derive journeys from acceptance criteria, not the current UI:** Start
+    from what the user must be able to accomplish—and what must be prevented
+    (such as unauthorized access or invalid submissions)—rather than clicking
+    through whatever controls happen to exist on screen. Treat missing flows,
+    broken persistence, or mismatched outcomes as product bugs rather than
+    expectations to relax.
+-   **Prove real outcomes and red-to-green failures:** Assert durable,
+    user-visible outcomes (such as state surviving a page reload, live
+    WebSocket updates reaching the UI, or real navigation completing), and
+    confirm bugfix and new-feature specs fail when the requested capability is
+    absent or broken.
 -   **Focus on real-browser guarantees:** Use Playwright for multi-step user
     flows, Vue Router navigation and reloads, authentication, responsive
     layouts, keyboard focus and native `<dialog>` behavior, and live
     WebSocket/worker integration.
 -   **Avoid duplicating unit coverage:** Do not re-test pure calculation tables
-    or component prop permutations that belong in Vitest.
+    or component prop permutations that belong in Vitest; use Playwright to
+    prove the frontend and backend layers work together end to end.
 -   **Structure long flows with `test.step()`:** Wrap logical phases of a
     multi-step journey in `await test.step("...", async () => { ... })` so
     reports and traces pinpoint failures immediately.
@@ -112,6 +125,10 @@ test("opens a heat and announces the active status", async ({ page }) => {
 
 ## Anti-Patterns to Avoid
 
+-   **UI-mirroring or shallow smoke tests:** Writing a spec that only clicks
+    whatever controls currently exist or checks that a page renders without
+    proving the requested user workflow, negative guardrails, and durable
+    outcome (such as persistence across reload or live updates) actually work.
 -   **Arbitrary sleeps (`page.waitForTimeout`) or `networkidle`:** Both create
     slow, race-prone tests—especially with live WebSockets or SPA transitions.
 -   **Brittle CSS/XPath selectors or `.nth()` lookups:** Styling or markup
@@ -129,13 +146,18 @@ test("opens a heat and announces the active status", async ({ page }) => {
 
 Before finalizing new or updated Playwright tests, verify:
 
-1.  Each spec tests a real-browser user journey that belongs in E2E rather than
-    Vitest.
-2.  All locators are user-facing (`getByRole`, `getByLabel`, `getByText`,
+1.  Specs map directly to user requirements and acceptance criteria (including
+    key negative and error paths) and prove durable end-to-end outcomes rather
+    than mirroring current UI code.
+2.  Bugfix and new-feature specs were verified to fail when the desired
+    functionality is missing or broken.
+3.  Each spec tests a real-browser user journey that belongs in E2E rather than
+    duplicating Vitest unit coverage.
+4.  All locators are user-facing (`getByRole`, `getByLabel`, `getByText`,
     `.filter()`) with no brittle CSS/XPath selectors or unnecessary `.nth()`.
-3.  All checks use async web-first assertions with zero `page.waitForTimeout()`
+5.  All checks use async web-first assertions with zero `page.waitForTimeout()`
     calls or `networkidle` waits.
-4.  Tests are fully isolated, parallel-safe, and share setup via typed
+6.  Tests are fully isolated, parallel-safe, and share setup via typed
     `test.extend()` fixtures rather than mutable shared state.
-5.  Relevant keyboard/focus flows, error states, and strict TypeScript types
+7.  Relevant keyboard/focus flows, error states, and strict TypeScript types
     are verified cleanly.
