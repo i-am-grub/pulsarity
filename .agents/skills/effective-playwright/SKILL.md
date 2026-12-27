@@ -26,6 +26,10 @@ browser; keep pure logic and exhaustive unit edge cases in Vitest.
     through whatever controls happen to exist on screen. Treat missing flows,
     broken persistence, or mismatched outcomes as product bugs rather than
     expectations to relax.
+-   **Ask when requirements are ambiguous:** If the intended user journey,
+    guardrail, or edge-case outcome cannot be confidently determined from the
+    prompt, docs, or acceptance criteria, ask the user what the intended design
+    is instead of guessing or mirroring the current UI.
 -   **Prove real outcomes and red-to-green failures:** Assert durable,
     user-visible outcomes (such as state surviving a page reload, live
     WebSocket updates reaching the UI, or real navigation completing), and
@@ -148,7 +152,8 @@ Before finalizing new or updated Playwright tests, verify:
 
 1.  Specs map directly to user requirements and acceptance criteria (including
     key negative and error paths) and prove durable end-to-end outcomes rather
-    than mirroring current UI code.
+    than mirroring current UI code, with any ambiguous requirements clarified
+    with the user.
 2.  Bugfix and new-feature specs were verified to fail when the desired
     functionality is missing or broken.
 3.  Each spec tests a real-browser user journey that belongs in E2E rather than

@@ -25,6 +25,10 @@ boilerplate.
     an existing function and encoding whatever it currently does as `expected`.
     When the implementation disagrees with the requirement, treat it as a
     product bug to fix or report rather than a test to weaken.
+-   **Ask when requirements are ambiguous:** If the intended behavior or
+    edge-case contract cannot be confidently determined from the prompt, docs,
+    schemas, or domain invariants, ask the user what the intended design is
+    instead of guessing or encoding the current implementation's behavior.
 -   **Prove tests can fail (red-to-green):** For bugfixes, write a failing test
     that reproduces the defect before applying the fix. For new features,
     verify that the assertions fail when the requested capability is absent or
@@ -155,7 +159,8 @@ Before finalizing new or updated tests, verify:
 
 1.  Every requested requirement and acceptance criterion (both allowed and
     rejected paths) maps to an explicit test derived from the spec—not copied
-    from existing code.
+    from existing code—and any ambiguous requirements were clarified with the
+    user.
 2.  Bugfix and new-feature tests were verified to fail when the desired
     behavior is missing or broken.
 3.  Each test verifies observable behavior, and user-facing capabilities have

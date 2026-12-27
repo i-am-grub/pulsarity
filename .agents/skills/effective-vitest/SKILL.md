@@ -25,6 +25,10 @@ real lightweight Vue/Pinia/Router instances.
     expectations—not by reading an existing helper or component and asserting
     whatever it currently does. Treat mismatches between code and requirements
     as product bugs to fix or report rather than expectations to adjust.
+-   **Ask when requirements are ambiguous:** If the intended behavior or
+    edge-case contract cannot be confidently determined from the prompt, docs,
+    schemas, or UI/API contracts, ask the user what the intended design is
+    instead of guessing or encoding the current implementation's behavior.
 -   **Prove tests can fail (red-to-green):** For bugfixes, reproduce the defect
     with a failing test before fixing it. For new features, confirm the
     assertions fail when the requested capability is missing or miswired.
@@ -194,7 +198,8 @@ Before finalizing new or updated Vitest tests, verify:
 
 1.  Every requested acceptance criterion (positive, negative, and empty/error
     states) maps to an explicit test derived from requirements—not mirrored
-    from existing code.
+    from existing code—and any ambiguous requirements were clarified with the
+    user.
 2.  Bugfix and new-feature tests were verified to fail when the desired
     behavior is absent or broken.
 3.  Combinatorial edge cases live at the lowest effective layer, and each
