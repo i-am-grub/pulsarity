@@ -2,7 +2,7 @@
 name = "pulsarity-localization"
 description = "Localization for the pulsarity project"
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
 authors = [{ name = "Bryce Gruber" }]
 requires-python = ">=3.14"
 dependencies = ["anyio", "semver"]
