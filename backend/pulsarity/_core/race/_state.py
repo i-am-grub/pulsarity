@@ -314,6 +314,9 @@ class RaceStateManager:
             )
             self._set_status(RaceStatus.RACING)
 
+        elif self._format.overtime_sec < 0:
+            self._set_status(RaceStatus.OVERTIME)
+
         else:
             remaining_duration = (
                 self._format.race_time_sec + self._format.overtime_sec - time_

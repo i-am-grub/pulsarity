@@ -164,7 +164,7 @@ class SoloLapsManager(Sized, ABC):
             lap: The lap data
         """
         primary = lap.timer_mode is TimerMode.PRIMARY
-        overtime = lap.millis >= self._race_time_millis
+        overtime = lap.millis > self._race_time_millis
 
         if primary:
             if overtime:

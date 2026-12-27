@@ -1,10 +1,12 @@
-"""Tests for RaceManager lifecycle, recording, persistence, and _sort_history."""
+"""Tests for RaceManager lifecycle, recording, persistence, and signal sorting."""
 
 import asyncio
 import time
 from typing import TYPE_CHECKING
 
 import pytest
+from pulsarity._core import ctx
+from pulsarity._core._protobuf.websocket_pb2 import EventID
 from pulsarity._core.database import Lap, RaceFormat, SignalHistory, Slot
 from pulsarity._core.race._state import RaceStatus
 from pulsarity._core.race.manager import (
@@ -19,6 +21,29 @@ from pulsarity._native.rulesets.most_progress import MostProgressRuleset
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+
+async def _create_unlimited_format(name: str = "quick-format") -> RaceFormat:
+    """Create and prefetch an unlimited-time RaceFormat using most_progress."""
+    RaceRulesetManager.register(MostProgressRuleset)
+    race_format = await RaceFormat.create(
+        name=name,
+        stage_time_sec=0,
+        random_stage_delay=0,
+        unlimited_time=True,
+        race_time_sec=10,
+        overtime_sec=0,
+        ruleset_id="most_progress",
+    )
+    await race_format.fetch_related("ruleset_fields")
+    return race_format
+
+
+def _event_waiter(event_id: EventID) -> asyncio.Event:
+    """Register a one-shot callback on ctx.event_broker that sets an Event."""
+    flag = asyncio.Event()
+    ctx.event_broker.register_event_callback(lambda _data: flag.set(), event_id)
+    return flag
 
 
 @pytest.mark.parametrize(
@@ -55,15 +80,22 @@ def test_sort_history(
     values: Sequence[float],
     expected: _SignalHistoryTuple,
 ) -> None:
-    """Verify _sort_history sorts signal timestamps and pairs values cleanly."""
+    """_sort_history sorts signal timestamps and pairs values."""
     history = _SignalHistory(list(millis), list(values))
     assert _sort_history(history) == expected
 
 
-def test_race_manager_errors_without_ruleset() -> None:
-    """Verify adding or removing laps without an active ruleset raises RuntimeError."""
+def test_sort_history_rejects_mismatched_lengths() -> None:
+    """_sort_history raises ValueError when millis and value lengths differ."""
+    history = _SignalHistory([100, 200], [1.0])
+
+    with pytest.raises(ValueError, match="argument 2 is shorter"):
+        _sort_history(history)
+
+
+def test_race_manager_initial_state_and_time_accessor_errors() -> None:
+    """Fresh RaceManager is READY with zero time and raises on unset timestamps."""
     manager = RaceManager()
-    lap = FullLapData(1000, 0, "timer", 0)
 
     assert manager.status is RaceStatus.READY
     assert manager.get_race_time() == 0.0
@@ -75,72 +107,99 @@ def test_race_manager_errors_without_ruleset() -> None:
     with pytest.raises(RuntimeError, match="Race not stopped"):
         manager.get_race_stop_time()
 
+
+def test_race_manager_lap_mutations_without_ruleset_raise() -> None:
+    """Adding or removing laps without an active ruleset raises RuntimeError."""
+    manager = RaceManager()
+    lap = FullLapData(1000, 0, "timer", 0)
+
     with pytest.raises(RuntimeError, match="ruleset is not set"):
         manager.add_lap_record(0, lap)
-
     with pytest.raises(RuntimeError, match="ruleset is not set"):
         manager.remove_lap_record(0, 0)
 
-    # Status-aware calls silently ignore data while READY
-    manager.status_aware_lap_record(0, lap)
-    manager.status_aware_signal_record(FullSignalData(1000, 0, 50.0, "timer", 0))
 
-
-async def test_race_manager_schedule_record_save_and_reset(basic_slot: Slot) -> None:
-    """Verify RaceManager lifecycle: schedule, record, pause, stop, save, and reset."""
-    RaceRulesetManager.register(MostProgressRuleset)
-
-    race_format = await RaceFormat.create(
-        name="quick-format",
-        stage_time_sec=0,
-        random_stage_delay=0,
-        unlimited_time=True,
-        race_time_sec=10,
-        overtime_sec=0,
-        ruleset_id="most_progress",
-    )
-    await race_format.fetch_related("ruleset_fields")
-
+async def test_race_manager_status_aware_recording_ignored_when_ready() -> None:
+    """status_aware_lap_record and signal_record ignore inputs while READY."""
     manager = RaceManager()
-    manager.schedule_race(race_format, assigned_start=time.monotonic() + 0.02)
-    assert manager.status is RaceStatus.SCHEDULED
 
-    with pytest.raises(RuntimeError, match="Unable to schedule race"):
-        manager.schedule_race(race_format, assigned_start=time.monotonic() + 1.0)
+    manager.status_aware_lap_record(0, FullLapData(1000, 0, "timer", 0))
+    manager.status_aware_signal_record(FullSignalData(1000, 0, 50.0, "timer", 0))
+    await manager.save_race_data()
 
-    await asyncio.sleep(0.06)
-    assert manager.status is RaceStatus.RACING
-    assert manager.get_race_start_time() > 0.0
+    assert await Lap.all().count() == 0
+    assert await SignalHistory.all().count() == 0
 
-    # Record laps and signals while underway
-    lap = FullLapData(1500, basic_slot.id, "timer", 0)
-    manager.status_aware_lap_record(basic_slot.id, lap)
-    manager.status_aware_signal_record(
-        FullSignalData(200, basic_slot.id, 0.8, "timer", 0)
-    )
-    manager.status_aware_signal_record(
-        FullSignalData(100, basic_slot.id, 0.4, "timer", 0)
-    )
 
-    with pytest.raises(ValueError, match="Invalid value for lap key"):
-        manager.remove_lap_record(basic_slot.id, 999)
+async def test_race_manager_schedule_rejects_duplicate_schedule() -> None:
+    """Scheduling a race while already scheduled raises RuntimeError."""
+    race_format = await _create_unlimited_format()
+    manager = RaceManager()
+    manager.schedule_race(race_format, assigned_start=time.monotonic() + 1.0)
+    try:
+        assert manager.status is RaceStatus.SCHEDULED
+        with pytest.raises(RuntimeError, match="Unable to schedule race"):
+            manager.schedule_race(race_format, assigned_start=time.monotonic() + 2.0)
+    finally:
+        manager.stop_race()
 
-    manager.pause_race()
-    assert manager.status is RaceStatus.PAUSED
 
-    manager.stop_race()
-    assert manager.status is RaceStatus.STOPPED
-    assert manager.get_race_stop_time() > 0.0
+async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -> None:
+    """RaceManager records laps/signals underway, persists sorted data, and resets."""
+    race_format = await _create_unlimited_format()
+    manager = RaceManager()
+    started = _event_waiter(EventID.EVENT_RACE_START)
+
+    manager.schedule_race(race_format, assigned_start=time.monotonic() + 0.01)
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2.0)
+        assert manager.status is RaceStatus.RACING
+        assert manager.get_race_start_time() > 0.0
+
+        # Record a lap while underway
+        manager.status_aware_lap_record(
+            basic_slot.id, FullLapData(1500, basic_slot.id, "timer-a", 0)
+        )
+
+        with pytest.raises(ValueError, match="Invalid value for lap key"):
+            manager.remove_lap_record(basic_slot.id, 999)
+
+        # Record unsorted signal samples; save_race_data persists them sorted by millis
+        manager.status_aware_signal_record(
+            FullSignalData(200, basic_slot.id, 0.8, "timer-a", 0)
+        )
+        manager.status_aware_signal_record(
+            FullSignalData(100, basic_slot.id, 0.4, "timer-a", 0)
+        )
+
+        manager.pause_race()
+        assert manager.status is RaceStatus.PAUSED
+        # Ignored while PAUSED
+        manager.status_aware_lap_record(
+            basic_slot.id, FullLapData(3500, basic_slot.id, "timer-a", 0)
+        )
+
+        manager.stop_race()
+        assert manager.status is RaceStatus.STOPPED
+        assert manager.get_race_stop_time() > 0.0
+    finally:
+        if manager.status not in (RaceStatus.READY, RaceStatus.STOPPED):
+            manager.stop_race()
 
     await manager.save_race_data()
 
     saved_laps = await Lap.all()
     assert len(saved_laps) == 1
     assert saved_laps[0].millis == 1500
+    assert saved_laps[0].timer_index == 0
+    assert (await saved_laps[0].slot).id == basic_slot.id
 
     saved_signals = await SignalHistory.all()
     assert len(saved_signals) == 1
+    assert saved_signals[0].timer_index == 0
+    assert saved_signals[0].timer_identifier == "timer-a"
     assert list(saved_signals[0].history.millis) == [100, 200]
+    assert list(saved_signals[0].history.value) == pytest.approx([0.4, 0.8])
 
     await manager.reset()
     assert manager.status is RaceStatus.READY

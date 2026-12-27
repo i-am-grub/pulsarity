@@ -16,6 +16,7 @@ def _fmt(
     *,
     race_time_sec: int = 30,
     overtime_sec: int = 5,
+    unlimited_time: bool = False,
     holeshot: bool = False,
     consecutive: int = 3,
 ) -> SafeRaceFormat[SoloRulesetFields]:
@@ -23,7 +24,7 @@ def _fmt(
     return SafeRaceFormat(
         0,
         0,
-        False,
+        unlimited_time,
         race_time_sec,
         overtime_sec,
         SoloRulesetFields(holeshot=holeshot, consecutive=consecutive),
@@ -31,19 +32,16 @@ def _fmt(
 
 
 def test_fastest_consec_base_takes_precedence_over_window_time() -> None:
-    """Verify higher consecutive base outranks a faster smaller lap count."""
+    """Higher consecutive base outranks a faster smaller lap count."""
     ruleset = FastestConsecRuleset(_fmt(consecutive=3))
 
-    # Slot 0: 3 slow laps (base=3, time=9000ms)
     ruleset.add_lap_record(0, _lap(3000, 0))
     ruleset.add_lap_record(0, _lap(6000, 0))
     ruleset.add_lap_record(0, _lap(9000, 0))
 
-    # Slot 1: 2 fast laps (base=2, time=2000ms)
     ruleset.add_lap_record(1, _lap(1000, 1))
     ruleset.add_lap_record(1, _lap(2000, 1))
 
-    # Empty slot 2 (base=0)
     assert ruleset.is_slot_done(2) is False
 
     results = ruleset.get_race_results()
@@ -57,18 +55,15 @@ def test_fastest_consec_base_takes_precedence_over_window_time() -> None:
 @pytest.mark.parametrize(
     ("timestamps", "expected_window_ms"),
     [
-        # Fastest 2-lap window at start: 500 + 500 = 1000
         pytest.param((500, 1000, 3000, 5000), 1000, id="fastest-at-start"),
-        # Fastest 2-lap window in middle: 500 + 500 = 1000 (2000..3000)
         pytest.param((2000, 2500, 3000, 6000), 1000, id="fastest-in-middle"),
-        # Fastest 2-lap window at end: 400 + 600 = 1000 (4000..5000)
         pytest.param((2000, 4000, 4400, 5000), 1000, id="fastest-at-end"),
     ],
 )
 def test_fastest_consec_sliding_window_positions(
     timestamps: tuple[int, ...], expected_window_ms: int
 ) -> None:
-    """Verify sliding window finds the fastest consecutive stretch anywhere."""
+    """Sliding window finds the fastest consecutive stretch anywhere in the race."""
     ruleset = FastestConsecRuleset(_fmt(consecutive=2))
     for ms in timestamps:
         ruleset.add_lap_record(0, _lap(ms, 0))
@@ -80,15 +75,15 @@ def test_fastest_consec_sliding_window_positions(
     assert result.data.fastest_consec_time_ms == expected_window_ms
 
 
-def test_fastest_consec_holeshot_and_single_consecutive() -> None:
-    """Verify holeshot excludes first crossing and consecutive=1 matches fastest lap."""
-    ruleset = FastestConsecRuleset(_fmt(holeshot=True, consecutive=1))
+def test_fastest_consec_holeshot_excludes_first_crossing() -> None:
+    """Holeshot excludes the first crossing for both consecutive=1 and consecutive>1."""
+    ruleset = FastestConsecRuleset(_fmt(holeshot=True, consecutive=2))
 
-    # Slot 0: holeshot only -> base=0 (ties with empty slot 2)
+    # Slot 0: holeshot only -> no completed laps (ties with empty slot 2)
     ruleset.add_lap_record(0, _lap(500, 0))
     assert ruleset.is_slot_done(2) is False
 
-    # Slot 1: holeshot at 1000, lap 1 = 2000ms, lap 2 = 1200ms -> fastest 1200ms
+    # Slot 1: holeshot at 1000, laps 2000ms + 1200ms -> 2-lap window = 3200ms
     ruleset.add_lap_record(1, _lap(1000, 1))
     ruleset.add_lap_record(1, _lap(3000, 1))
     ruleset.add_lap_record(1, _lap(4200, 1))
@@ -97,35 +92,62 @@ def test_fastest_consec_holeshot_and_single_consecutive() -> None:
     assert results[0].slots == (1,)
     assert results[0].position == 1
     assert results[0].data is not None
-    assert results[0].data.fastest_consec_time_ms == 1200
+    assert results[0].data.fastest_consec_base == 2
+    assert results[0].data.fastest_consec_time_ms == 3200
     assert [r.position for r in results[1:]] == [2, 2]
+    assert {r.slots for r in results[1:]} == {(0,), (2,)}
+    assert all(r.data is None for r in results[1:])
 
 
-def test_fastest_consec_ties_overtime_splits_and_removal() -> None:
-    """Verify ties, overtime capping, split ignorance, and cache invalidation."""
+def test_fastest_consec_ties_ignore_splits_and_second_overtime() -> None:
+    """Equal consecutive windows tie while splits and 2nd overtime laps are ignored."""
     ruleset = FastestConsecRuleset(
         _fmt(race_time_sec=10, overtime_sec=5, consecutive=2)
     )
 
-    # Slot 0: laps 4000, 5000 (5000ms), 1st overtime 10500 (5500 -> window 1500ms),
-    # 2nd overtime 10600 (ignored)
+    ruleset.add_lap_record(0, _lap(4000, 0))
+    ruleset.add_lap_record(0, _lap(9000, 0))
+    ruleset.add_lap_record(0, _lap(10500, 0))
+    ruleset.add_lap_record(0, _lap(10600, 0))
+
+    ruleset.add_lap_record(1, _lap(1000, 1, timer_index=1))
+    ruleset.add_lap_record(1, _lap(3500, 1))
+    ruleset.add_lap_record(1, _lap(6500, 1))
+
+    results = ruleset.get_race_results()
+    assert [r.position for r in results] == [1, 1]
+    assert {r.slots for r in results} == {(0,), (1,)}
+
+
+def test_fastest_consec_removal_and_out_of_order_insertion() -> None:
+    """Removing laps (including only lap) and out-of-order inserts recompute rank."""
+    ruleset = FastestConsecRuleset(
+        _fmt(race_time_sec=10, overtime_sec=5, consecutive=2)
+    )
+
     ruleset.add_lap_record(0, _lap(4000, 0))
     ruleset.add_lap_record(0, _lap(9000, 0))
     ot_key = ruleset.add_lap_record(0, _lap(10500, 0))
     assert ot_key is not None
     ruleset.add_lap_record(0, _lap(10600, 0))
 
-    # Slot 1: split lap ignored; 2 laps totaling 6500ms -> ties slot 0 (5000+1500=6500)
-    ruleset.add_lap_record(1, _lap(1000, 1, timer_index=1))
+    only_key = ruleset.add_lap_record(1, _lap(6500, 1))
+    assert only_key is not None
+    # Out-of-order earlier lap splits 6500 into 3500 + 3000 = 6500 (2-lap window)
     ruleset.add_lap_record(1, _lap(3500, 1))
-    ruleset.add_lap_record(1, _lap(6500, 1))
 
-    assert [r.position for r in ruleset.get_race_results()] == [1, 1]
-
-    # Removing slot 0's first overtime lap exposes 10600 as the new 1st overtime lap
-    # (window 5000 + 1600 = 6600ms) -> slot 1 takes 1st
+    # Removing slot 0's first OT exposes 10600 (window 6600ms) -> slot 1 takes 1st
     ruleset.remove_lap_record(0, ot_key)
     assert [(r.slots, r.position) for r in ruleset.get_race_results()] == [
         ((1,), 1),
         ((0,), 2),
     ]
+
+    # Removing both laps from a single-lap slot resets data to None
+    single_ruleset = FastestConsecRuleset(_fmt(consecutive=2))
+    key = single_ruleset.add_lap_record(0, _lap(2000, 0))
+    assert key is not None
+    single_ruleset.remove_lap_record(0, key)
+    slot0 = single_ruleset.get_slot_result(0)
+    assert slot0 is not None
+    assert slot0.data is None

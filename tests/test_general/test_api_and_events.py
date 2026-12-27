@@ -3,49 +3,72 @@
 import uuid
 from typing import Any
 
+import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
+from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events import client as client_events
 from pulsarity._core.events import server as server_events
-from pulsarity._core.user_interface.elements import UIButtonField
+from pulsarity._core.user_interface.elements import UIButtonField, UIETree
+from pulsarity._core.user_interface.pages import UIPage
 from pulsarity.api import events as api_events
 from pulsarity.api import ui as api_ui
 
 
-async def test_api_events_register_unregister_and_decorator() -> None:
-    """Verify pulsarity.api.events wrappers register, invoke, and unregister."""
-    seen: list[str] = []
+async def test_api_events_register_and_decorator_respect_priority_and_kwargs() -> None:
+    """api.events wrappers invoke callbacks in priority order with default_kwargs."""
+    seen: list[tuple[str, object]] = []
 
-    def direct_cb(_data: dict[str, object]) -> None:
-        seen.append("direct")
+    def direct_cb(data: dict[str, object]) -> None:
+        seen.append(("direct", data["tag"]))
 
-    @api_events.register_as_callback(EventID.EVENT_STARTUP)
-    async def decorated_cb(_data: dict[str, object]) -> None:
-        seen.append("decorated")
+    @api_events.register_as_callback(
+        EventID.EVENT_STARTUP, default_kwargs={"tag": "dec"}
+    )
+    async def decorated_cb(data: dict[str, object]) -> None:
+        seen.append(("decorated", data["tag"]))
 
     api_events.register_event_callback(
-        direct_cb, EventID.EVENT_STARTUP, priority=api_events.EvtPriority.HIGH
+        direct_cb,
+        EventID.EVENT_STARTUP,
+        priority=api_events.EvtPriority.HIGH,
+        default_kwargs={"tag": "dir"},
     )
 
     await ctx.event_broker.trigger(server_events.ServerStartup())
-    assert seen == ["direct", "decorated"]
 
-    api_events.unregister_event_callback(direct_cb, EventID.EVENT_STARTUP)
-    seen.clear()
+    assert seen == [("direct", "dir"), ("decorated", "dec")]
+
+
+async def test_api_events_unregister_stops_callback() -> None:
+    """unregister_event_callback prevents subsequent invocations."""
+    seen: list[str] = []
+
+    def callback(_data: dict[str, object]) -> None:
+        seen.append("called")
+
+    api_events.register_event_callback(callback, EventID.EVENT_STARTUP)
+    api_events.unregister_event_callback(callback, EventID.EVENT_STARTUP)
+
     await ctx.event_broker.trigger(server_events.ServerStartup())
-    assert seen == ["decorated"]
+
+    assert seen == []
 
 
-def test_api_ui_reexports_expected_symbols() -> None:
-    """Verify pulsarity.api.ui exposes the public UI classes."""
-    assert hasattr(api_ui, "UIPage")
-    assert hasattr(api_ui, "UIETree")
-    assert hasattr(api_ui, "UIButtonField")
-    assert hasattr(api_ui, "SystemDefaultPerms")
+def test_api_ui_reexports_all_declared_symbols() -> None:
+    """pulsarity.api.ui exports every symbol in __all__ with exact class identity."""
+    assert len(api_ui.__all__) > 0
+    for name in api_ui.__all__:
+        assert hasattr(api_ui, name), f"Missing exported symbol: {name}"
+
+    assert api_ui.UIPage is UIPage
+    assert api_ui.UIETree is UIETree
+    assert api_ui.UIButtonField is UIButtonField
+    assert api_ui.SystemDefaultPerms is SystemDefaultPerms
 
 
-async def test_client_events_parse_and_execute() -> None:
-    """Verify ClientHeartbeat, ClientServerShutdown, and ClientServerRestart run."""
+async def test_client_heartbeat_echoes_event_id_and_uuid() -> None:
+    """ClientHeartbeat.execute sends a matching heartbeat frame over the websocket."""
     sent: list[bytes] = []
 
     class _FakeWebsocket:
@@ -53,54 +76,142 @@ async def test_client_events_parse_and_execute() -> None:
             sent.append(data)
 
     fake_ws: Any = _FakeWebsocket()
+    hb_uuid = uuid.uuid4()
     ws_token = ctx.websocket_ctx.set(fake_ws)
     try:
-        hb_uuid = uuid.uuid4()
         hb = client_events.ClientHeartbeat.from_ws_event(
             WebsocketEvent(uuid=hb_uuid.bytes, event_id=EventID.EVENT_HEARTBEAT)
         )
         await hb.execute()
-        assert len(sent) == 1
-        assert uuid.UUID(bytes=WebsocketEvent.FromString(sent[0]).uuid) == hb_uuid
     finally:
         ctx.websocket_ctx.reset(ws_token)
 
-    shutdown_evt = client_events.ClientServerShutdown.from_ws_event(
+    assert len(sent) == 1
+    decoded = WebsocketEvent.FromString(sent[0])
+    assert decoded.event_id == EventID.EVENT_HEARTBEAT
+    assert uuid.UUID(bytes=decoded.uuid) == hb_uuid
+
+
+async def test_client_server_shutdown_sets_shutdown_event() -> None:
+    """ClientServerShutdown.execute signals application shutdown without restart."""
+    evt = client_events.ClientServerShutdown.from_ws_event(
         WebsocketEvent(uuid=uuid.uuid4().bytes, event_id=EventID.EVENT_SHUTDOWN)
     )
     assert not ctx.shutdown_app.is_set()
-    await shutdown_evt.execute()
-    assert ctx.shutdown_app.is_set()
 
-    ctx.shutdown_app.clear()
-    restart_evt = client_events.ClientServerRestart.from_ws_event(
+    await evt.execute()
+
+    assert ctx.shutdown_app.is_set()
+    assert ctx.restart_app is False
+
+
+async def test_client_server_restart_sets_restart_and_shutdown() -> None:
+    """ClientServerRestart.execute sets both restart_app and shutdown_app."""
+    evt = client_events.ClientServerRestart.from_ws_event(
         WebsocketEvent(uuid=uuid.uuid4().bytes, event_id=EventID.EVENT_RESTART)
     )
-    await restart_evt.execute()
+
+    await evt.execute()
+
     assert ctx.restart_app is True
     assert ctx.shutdown_app.is_set()
 
 
-def test_server_events_serialize_message() -> None:
-    """Verify server event types serialize valid WebsocketEvent payloads."""
-    button = UIButtonField(text="Go", callback=lambda: None)
-    events = (
-        server_events.ServerStartup(),
-        server_events.ServerShutdown(),
-        server_events.SystemHeartBeat(),
-        server_events.UIElementUpdate(ui_element=button),  # ty: ignore[invalid-argument-type]
-        server_events.RaceSchedule(),
-        server_events.RaceStage(),
-        server_events.RaceStart(),
-        server_events.RaceFinish(),
-        server_events.RaceStop(),
-        server_events.RacePause(),
-        server_events.RaceResume(),
-        server_events.PilotAdd(pilot_id=1),
-        server_events.PilotAlter(pilot_id=2),
-        server_events.PilotDelete(pilot_id=3),
-    )
+@pytest.mark.parametrize(
+    ("event_cls", "server_evt", "expected_pilot_id"),
+    [
+        pytest.param(
+            client_events.ClientPilotAdd,
+            server_events.PilotAdd(pilot_id=10),
+            10,
+            id="pilot-add",
+        ),
+        pytest.param(
+            client_events.ClientPilotAlter,
+            server_events.PilotAlter(pilot_id=20),
+            20,
+            id="pilot-alter",
+        ),
+        pytest.param(
+            client_events.ClientPilotDelete,
+            server_events.PilotDelete(pilot_id=30),
+            30,
+            id="pilot-delete",
+        ),
+    ],
+)
+def test_client_pilot_events_parse_pilot_id(
+    event_cls: type[
+        client_events.ClientPilotAdd
+        | client_events.ClientPilotAlter
+        | client_events.ClientPilotDelete
+    ],
+    server_evt: server_events.ServerEventData,
+    expected_pilot_id: int,
+) -> None:
+    """Client pilot events parse pilot_id and uuid from WebsocketEvent."""
+    ws_msg = WebsocketEvent.FromString(server_evt.message_dump_protobuf())
+    parsed = event_cls.from_ws_event(ws_msg)
 
-    for evt in events:
-        decoded = WebsocketEvent.FromString(evt.message_dump_protobuf())
-        assert decoded.event_id == evt.event_id
+    assert parsed.pilot_id == expected_pilot_id
+    assert parsed.uuid == server_evt.uuid
+
+
+@pytest.mark.parametrize(
+    "evt",
+    [
+        pytest.param(server_events.ServerStartup(), id="server-startup"),
+        pytest.param(server_events.ServerShutdown(), id="server-shutdown"),
+        pytest.param(server_events.ServerRestart(), id="server-restart"),
+        pytest.param(server_events.SystemHeartBeat(), id="system-heartbeat"),
+        pytest.param(
+            server_events.SystemPermissionUpdate(), id="system-permission-update"
+        ),
+        pytest.param(server_events.RaceSchedule(), id="race-schedule"),
+        pytest.param(server_events.RaceStage(), id="race-stage"),
+        pytest.param(server_events.RaceStart(), id="race-start"),
+        pytest.param(server_events.RaceFinish(), id="race-finish"),
+        pytest.param(server_events.RaceStop(), id="race-stop"),
+        pytest.param(server_events.RacePause(), id="race-pause"),
+        pytest.param(server_events.RaceResume(), id="race-resume"),
+    ],
+)
+def test_server_events_serialize_event_id_and_uuid(
+    evt: server_events.ServerEventData,
+) -> None:
+    """Server events serialize matching event_id and uuid into WebsocketEvent."""
+    decoded = WebsocketEvent.FromString(evt.message_dump_protobuf())
+
+    assert decoded.event_id == evt.event_id
+    assert uuid.UUID(bytes=decoded.uuid) == evt.uuid
+
+
+def test_server_payload_events_serialize_nested_fields() -> None:
+    """Server events with nested payloads preserve their domain fields in protobuf."""
+    button = UIButtonField(text="Go", callback=lambda: None)
+    ui_evt = server_events.UIElementUpdate(ui_element=button)  # ty: ignore[invalid-argument-type]
+    add_evt = server_events.PilotAdd(pilot_id=1)
+    alter_evt = server_events.PilotAlter(pilot_id=2)
+    delete_evt = server_events.PilotDelete(pilot_id=3)
+
+    ui_decoded = WebsocketEvent.FromString(ui_evt.message_dump_protobuf())
+    assert ui_decoded.event_id == EventID.EVENT_UI_UPDATE
+    assert ui_decoded.ui_element_update.element_id == button.uid
+    assert ui_decoded.ui_element_update.button.text == "Go"
+
+    assert (
+        WebsocketEvent.FromString(add_evt.message_dump_protobuf()).pilot_add.pilot_id
+        == 1
+    )
+    assert (
+        WebsocketEvent.FromString(
+            alter_evt.message_dump_protobuf()
+        ).pilot_alter.pilot_id
+        == 2
+    )
+    assert (
+        WebsocketEvent.FromString(
+            delete_evt.message_dump_protobuf()
+        ).pilot_delete.pilot_id
+        == 3
+    )

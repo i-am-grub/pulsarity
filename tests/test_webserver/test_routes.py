@@ -1,12 +1,12 @@
-"""
-HTTP route tests
-"""
+"""HTTP REST API route tests."""
 
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from pulsarity._core._protobuf import database_pb2, http_pb2
 from pulsarity._core._protobuf.ui_pb2 import (
     UIButtonFields,
+    UIData,
     UIElementTrees,
     UIETreeMapping,
     UIMarkdownFields,
@@ -41,180 +41,148 @@ if TYPE_CHECKING:
     from pulsarity._core.database.raceevent import RaceEvent
     from pulsarity._core.database.round import Round
 
-header = {"Content-Type": "application/x-protobuf"}
+_PB_HEADER = {"Content-Type": "application/x-protobuf"}
 
 
-async def webserver_login_valid(client: AsyncClient, user_creds: tuple[str, str]):
-    """
-    Sends the provided credentials to the login api to check if they are
-    valid
-    """
-    message = http_pb2.LoginRequest()
-    message.username = user_creds[0]
-    message.password = user_creds[1]
-
+async def _login_and_get_reset_flag(
+    client: AsyncClient, user_creds: tuple[str, str]
+) -> bool:
+    """Post credentials to /login, assert 200 OK, and return password_reset_required."""
+    message = http_pb2.LoginRequest(username=user_creds[0], password=user_creds[1])
     response = await client.post(
-        "/login", content=message.SerializeToString(), headers=header
+        "/login", content=message.SerializeToString(), headers=_PB_HEADER
     )
-
     assert response.status_code == HTTPStatusCodes.OK
 
-    # Simulate reading JSON as the client
     data = http_pb2.LoginResponse.FromString(response.content)
-
-    reset_required = data.password_reset_required
-    assert reset_required is not None
-    return reset_required
+    return data.password_reset_required
 
 
-async def test_webserver_login_valid(client: AsyncClient, user_creds: tuple[str, str]):
-    """
-    Test to see if the base credentials are valid through the api
-    """
-    await webserver_login_valid(client, user_creds)
+async def test_webserver_login_valid_requires_initial_reset(
+    client: AsyncClient, user_creds: tuple[str, str]
+) -> None:
+    """Logging in with default credentials succeeds and flags password reset."""
+    reset_required = await _login_and_get_reset_flag(client, user_creds)
+    assert reset_required is True
 
 
-async def test_post_bad_header(client: AsyncClient, user_creds: tuple[str, str]):
-    """
-    Test to see if the api detects bad credentials
-    """
-    message = http_pb2.LoginRequest()
-    message.username = user_creds[0]
-    message.password = user_creds[1]
+async def test_login_missing_protobuf_header_returns_415(
+    client: AsyncClient, user_creds: tuple[str, str]
+) -> None:
+    """Posting to /login without application/x-protobuf returns 415."""
+    message = http_pb2.LoginRequest(username=user_creds[0], password=user_creds[1])
     response = await client.post("/login", content=message.SerializeToString())
     assert response.status_code == HTTPStatusCodes.UNSUPPORTED_MEDIA_TYPE
 
 
-async def test_webserver_login_invalid(
+async def test_webserver_login_invalid_credentials_returns_401(
     client: AsyncClient, user_creds: tuple[str, str]
-):
-    """
-    Test to see if the api detects bad credentials
-    """
-    fake_password = "fake_password"
-
-    message = http_pb2.LoginRequest()
-    message.username = user_creds[0]
-    message.password = fake_password
-
+) -> None:
+    """Posting invalid credentials to /login returns 401."""
+    message = http_pb2.LoginRequest(username=user_creds[0], password="wrong_password")
     response = await client.post(
-        "/login", content=message.SerializeToString(), headers=header
-    )
-
-    assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
-
-
-async def test_password_reset_invalid(client: AsyncClient, user_creds: tuple[str, str]):
-    """
-    Test reseting a password while providing invalid credentials
-    """
-    message = http_pb2.LoginRequest()
-    message.username = user_creds[0]
-    message.password = user_creds[1]
-
-    response = await client.post(
-        "/login", content=message.SerializeToString(), headers=header
-    )
-
-    password = "password"
-    assert password != user_creds[1]
-
-    message = http_pb2.ResetPasswordRequest()
-    message.old_password = password
-    message.new_password = "foo"
-    response = await client.post(
-        "/reset-password", content=message.SerializeToString(), headers=header
+        "/login", content=message.SerializeToString(), headers=_PB_HEADER
     )
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-async def test_password_reset_valid(client: AsyncClient, user_creds: tuple[str, str]):
-    """
-    Test reseting a password while providing valid credentials
-    """
+async def test_password_reset_wrong_old_password_returns_401(
+    authed_client: AsyncClient, user_creds: tuple[str, str]
+) -> None:
+    """Resetting a password with the wrong old password returns 401."""
+    wrong_password = "wrong-old-password"
+    assert wrong_password != user_creds[1]
+
+    message = http_pb2.ResetPasswordRequest(
+        old_password=wrong_password, new_password="foo"
+    )
+    response = await authed_client.post(
+        "/reset-password", content=message.SerializeToString(), headers=_PB_HEADER
+    )
+    assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
+
+
+async def test_password_reset_valid_clears_reset_required_flag(
+    client: AsyncClient, user_creds: tuple[str, str]
+) -> None:
+    """Resetting password with valid old password succeeds and clears reset flag."""
     new_password = "foo"
+    assert await _login_and_get_reset_flag(client, user_creds) is True
 
-    reset_required = await webserver_login_valid(client, user_creds)
-    assert reset_required is True
-
-    message = http_pb2.ResetPasswordRequest()
-    message.old_password = user_creds[1]
-    message.new_password = "foo"
-
+    message = http_pb2.ResetPasswordRequest(
+        old_password=user_creds[1], new_password=new_password
+    )
     response = await client.post(
-        "/reset-password", content=message.SerializeToString(), headers=header
+        "/reset-password", content=message.SerializeToString(), headers=_PB_HEADER
     )
     assert response.status_code == HTTPStatusCodes.OK
 
-    new_creds = (user_creds[0], new_password)
+    assert await _login_and_get_reset_flag(client, (user_creds[0], new_password)) is (
+        False
+    )
 
-    reset_required = await webserver_login_valid(client, new_creds)
-    assert reset_required is False
 
-
-async def test_password_reset_blocked(client: AsyncClient, user_creds: tuple[str, str]):
-    """
-    Test reseting a password while not authenticated
-    """
-    message = http_pb2.ResetPasswordRequest()
-    message.old_password = user_creds[1]
-    message.new_password = "foo"
-
+async def test_password_reset_unauthenticated_returns_401(
+    client: AsyncClient, user_creds: tuple[str, str]
+) -> None:
+    """Posting to /reset-password while unauthenticated returns 401."""
+    message = http_pb2.ResetPasswordRequest(
+        old_password=user_creds[1], new_password="foo"
+    )
     response = await client.post(
-        "/reset-password", content=message.SerializeToString(), headers=header
+        "/reset-password", content=message.SerializeToString(), headers=_PB_HEADER
     )
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-async def test_get_pilot(authed_client: AsyncClient):
-    """
-    Test getting individual pilots through the rest api
-    """
-    await Pilot.bulk_create([Pilot(callsign="foo"), Pilot(callsign="bar")])
-
-    response = await authed_client.get("/pilots/1")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    pilot = database_pb2.Pilot.FromString(response.content)
-    assert pilot.id == 1
-    assert pilot.display_callsign == "foo"
-
-    response = await authed_client.get("/pilots/2")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    pilot = database_pb2.Pilot.FromString(response.content)
-    assert pilot.id == 2
-    assert pilot.display_callsign == "bar"
-
-
-async def test_get_pilot_does_not_exist(authed_client: AsyncClient):
-    """
-    Test getting a pilot that doesn't exist
-    """
-
-    response = await authed_client.get("/pilots/1")
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("/pilots/1", id="missing-pilot"),
+        pytest.param("/events/1", id="missing-event"),
+        pytest.param("/raceclasses/1", id="missing-raceclass"),
+        pytest.param("/rounds/1", id="missing-round"),
+        pytest.param("/heats/1", id="missing-heat"),
+    ],
+)
+async def test_get_missing_resource_returns_no_content(
+    authed_client: AsyncClient, path: str
+) -> None:
+    """Fetching a non-existent resource by ID returns 204 NO_CONTENT."""
+    response = await authed_client.get(path)
     assert response.status_code == HTTPStatusCodes.NO_CONTENT
 
 
-async def test_get_pilots(authed_client: AsyncClient):
-    """
-    Test getting pilots through the rest api
-    """
+async def test_get_pilot(authed_client: AsyncClient) -> None:
+    """GET /pilots/{id} returns each persisted pilot's protobuf payload."""
+    await Pilot.bulk_create([Pilot(callsign="foo"), Pilot(callsign="bar")])
+
+    response1 = await authed_client.get("/pilots/1")
+    assert response1.status_code == HTTPStatusCodes.OK
+    pilot1 = database_pb2.Pilot.FromString(response1.content)
+    assert pilot1.id == 1
+    assert pilot1.display_callsign == "foo"
+
+    response2 = await authed_client.get("/pilots/2")
+    assert response2.status_code == HTTPStatusCodes.OK
+    pilot2 = database_pb2.Pilot.FromString(response2.content)
+    assert pilot2.id == 2
+    assert pilot2.display_callsign == "bar"
+
+
+async def test_get_pilots(authed_client: AsyncClient) -> None:
+    """GET /pilots returns all persisted pilots."""
     await Pilot.bulk_create([Pilot(callsign="foo"), Pilot(callsign="bar")])
 
     response = await authed_client.get("/pilots")
     assert response.status_code == HTTPStatusCodes.OK
 
     pilots = database_pb2.Pilots.FromString(response.content).pilots
-    assert len(pilots) == 2
-    assert pilots[0].display_callsign == "foo"
-    assert pilots[1].display_callsign == "bar"
+    assert [p.display_callsign for p in pilots] == ["foo", "bar"]
 
 
-async def test_get_event(authed_client: AsyncClient, basic_event: RaceEvent):
-    """
-    Test getting individual events through the api
-    """
+async def test_get_event(authed_client: AsyncClient, basic_event: RaceEvent) -> None:
+    """GET /events/{id} returns the matching race event."""
     response = await authed_client.get("/events/1")
     assert response.status_code == HTTPStatusCodes.OK
 
@@ -223,19 +191,8 @@ async def test_get_event(authed_client: AsyncClient, basic_event: RaceEvent):
     assert event.name == basic_event.name
 
 
-async def test_get_event_does_not_exist(authed_client: AsyncClient):
-    """
-    Test getting a pilot that doesn't exist
-    """
-
-    response = await authed_client.get("/events/1")
-    assert response.status_code == HTTPStatusCodes.NO_CONTENT
-
-
-async def test_get_events(authed_client: AsyncClient, basic_event: RaceEvent):
-    """
-    Test getting events through the rest api
-    """
+async def test_get_events(authed_client: AsyncClient, basic_event: RaceEvent) -> None:
+    """GET /events returns all race events."""
     response = await authed_client.get("/events")
     assert response.status_code == HTTPStatusCodes.OK
 
@@ -245,10 +202,10 @@ async def test_get_events(authed_client: AsyncClient, basic_event: RaceEvent):
     assert events[0].name == basic_event.name
 
 
-async def test_get_raceclass(authed_client: AsyncClient, basic_raceclass: RaceClass):
-    """
-    Test getting individual raceclasses through the api
-    """
+async def test_get_raceclass(
+    authed_client: AsyncClient, basic_raceclass: RaceClass
+) -> None:
+    """GET /raceclasses/{id} returns the matching raceclass."""
     response = await authed_client.get("/raceclasses/1")
     assert response.status_code == HTTPStatusCodes.OK
 
@@ -257,20 +214,10 @@ async def test_get_raceclass(authed_client: AsyncClient, basic_raceclass: RaceCl
     assert raceclass.name == basic_raceclass.name
 
 
-async def test_get_raceclasses_does_not_exist(authed_client: AsyncClient):
-    """
-    Test getting a pilot that doesn't exist
-    """
-    response = await authed_client.get("/raceclasses/1")
-    assert response.status_code == HTTPStatusCodes.NO_CONTENT
-
-
 async def test_get_event_raceclasses(
     authed_client: AsyncClient, basic_raceclass: RaceClass
-):
-    """
-    Test getting raceclasses for an event through the api
-    """
+) -> None:
+    """GET /events/{id}/raceclasses returns raceclasses belonging to the event."""
     response = await authed_client.get("/events/1/raceclasses")
     assert response.status_code == HTTPStatusCodes.OK
 
@@ -280,10 +227,8 @@ async def test_get_event_raceclasses(
     assert raceclasses[0].name == basic_raceclass.name
 
 
-async def test_get_round(authed_client: AsyncClient, basic_round: Round):
-    """
-    Test getting individual raceclasses through the api
-    """
+async def test_get_round(authed_client: AsyncClient, basic_round: Round) -> None:
+    """GET /rounds/{id} returns the matching round."""
     response = await authed_client.get("/rounds/1")
     assert response.status_code == HTTPStatusCodes.OK
 
@@ -292,30 +237,21 @@ async def test_get_round(authed_client: AsyncClient, basic_round: Round):
     assert round_.round_num == basic_round.round_num
 
 
-async def test_get_round_does_not_exist(authed_client: AsyncClient):
-    """
-    Test getting a pilot that doesn't exist
-    """
-    response = await authed_client.get("/rounds/1")
-    assert response.status_code == HTTPStatusCodes.NO_CONTENT
-
-
-async def test_get_raceclass_rounds(authed_client: AsyncClient, basic_round: Round):
-    """
-    Test getting individual raceclasses through the api
-    """
+async def test_get_raceclass_rounds(
+    authed_client: AsyncClient, basic_round: Round
+) -> None:
+    """GET /raceclasses/{id}/rounds returns rounds belonging to the raceclass."""
     response = await authed_client.get("/raceclasses/1/rounds")
     assert response.status_code == HTTPStatusCodes.OK
 
     rounds = database_pb2.Rounds.FromString(response.content).rounds
+    assert len(rounds) == 1
     assert rounds[0].id == basic_round.id
     assert rounds[0].round_num == basic_round.round_num
 
 
-async def test_get_heat(authed_client: AsyncClient, basic_heat: Heat):
-    """
-    Test getting individual raceclasses through the api
-    """
+async def test_get_heat(authed_client: AsyncClient, basic_heat: Heat) -> None:
+    """GET /heats/{id} returns the matching heat."""
     response = await authed_client.get("/heats/1")
     assert response.status_code == HTTPStatusCodes.OK
 
@@ -324,243 +260,114 @@ async def test_get_heat(authed_client: AsyncClient, basic_heat: Heat):
     assert heat.heat_num == basic_heat.heat_num
 
 
-async def test_get_heat_does_not_exist(authed_client: AsyncClient):
-    """
-    Test getting a pilot that doesn't exist
-    """
-    response = await authed_client.get("/heats/1")
-    assert response.status_code == HTTPStatusCodes.NO_CONTENT
-
-
-async def test_get_round_heats(authed_client: AsyncClient, basic_heat: Heat):
-    """
-    Test getting individual raceclasses through the api
-    """
+async def test_get_round_heats(authed_client: AsyncClient, basic_heat: Heat) -> None:
+    """GET /rounds/{id}/heats returns heats belonging to the round."""
     response = await authed_client.get("/rounds/1/heats")
     assert response.status_code == HTTPStatusCodes.OK
 
     heats = database_pb2.Heats.FromString(response.content).heats
+    assert len(heats) == 1
     assert heats[0].id == basic_heat.id
     assert heats[0].heat_num == basic_heat.heat_num
 
 
-async def test_get_etree_mappings_unauth(client: AsyncClient):
-    """
-    Test accessing etree mappings while being unauthenticated
-    """
-    response = await client.get("/etree-mappings")
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("/etree-mappings", id="etree-mappings"),
+        pytest.param("/etrees", id="etrees"),
+        pytest.param("/markdown-fields", id="markdown-fields"),
+        pytest.param("/button-fields", id="button-fields"),
+        pytest.param("/value-fields", id="value-fields"),
+        pytest.param("/ui-pages", id="ui-pages"),
+        pytest.param("/all-elements", id="all-elements"),
+    ],
+)
+async def test_ui_routes_reject_unauthenticated(client: AsyncClient, path: str) -> None:
+    """UI metadata routes return 401 UNAUTHORIZED when unauthenticated."""
+    response = await client.get(path)
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
-async def test_get_etree_mappings(authed_client: AsyncClient):
-    """
-    Test accessing etree mappings while being authenticated
-    """
-    response = await authed_client.get("/etree-mappings")
-    assert response.status_code == HTTPStatusCodes.OK
+async def test_get_etree_mappings_empty_and_populated(
+    authed_client: AsyncClient,
+) -> None:
+    """GET /etree-mappings returns empty initially and page-to-tree mappings."""
+    empty_resp = await authed_client.get("/etree-mappings")
+    assert empty_resp.status_code == HTTPStatusCodes.OK
+    assert len(UIETreeMapping.FromString(empty_resp.content).mapping) == 0
 
-
-async def test_get_etree_mapping_content(authed_client: AsyncClient):
-    """
-    Test recieved etree mapping data
-    """
-    assert len(UIETree._store) == 0
-    assert len(UIETree._mapping_store) == 0
-
-    response = await authed_client.get("/etree-mappings")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    etrees_container = UIElementTrees.FromString(response.content)
-    assert len(etrees_container.etrees) == 0
-
-    # Create two etrees
     tree = UIETree(auto_register=True)
     tree.map_to_page("foo")
     tree.map_to_page("bar")
 
-    assert len(UIETree._store) == 1
-    assert len(UIETree._mapping_store) == 2
-
-    response = await authed_client.get("/etree-mappings")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    etrees_container = UIETreeMapping.FromString(response.content)
-    mapping = etrees_container.mapping
-    assert len(mapping) == 2
-    assert "foo" in mapping
-    assert tree.uid in mapping["foo"].element_ids
-
-    assert "bar" in mapping
-    assert tree.uid in mapping["bar"].element_ids
+    resp = await authed_client.get("/etree-mappings")
+    assert resp.status_code == HTTPStatusCodes.OK
+    mapping = UIETreeMapping.FromString(resp.content).mapping
+    assert set(mapping.keys()) == {"foo", "bar"}
+    assert list(mapping["foo"].element_ids) == [tree.uid]
+    assert list(mapping["bar"].element_ids) == [tree.uid]
 
 
-async def test_get_etrees_unauth(client: AsyncClient):
-    """
-    Test accessing etrees while being unauthenticated
-    """
-    response = await client.get("/etrees")
-    assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
+async def test_get_etrees_empty_and_populated(authed_client: AsyncClient) -> None:
+    """GET /etrees returns empty initially and registered UIETree IDs once created."""
+    empty_resp = await authed_client.get("/etrees")
+    assert empty_resp.status_code == HTTPStatusCodes.OK
+    assert len(UIElementTrees.FromString(empty_resp.content).etrees) == 0
 
-
-async def test_get_etrees(authed_client: AsyncClient):
-    """
-    Test accessing etrees while being authenticated
-    """
-    response = await authed_client.get("/etrees")
-    assert response.status_code == HTTPStatusCodes.OK
-
-
-async def test_get_etrees_content(authed_client: AsyncClient):
-    """
-    Test recieved etree data
-    """
-    assert len(UIETree._store) == 0
-
-    response = await authed_client.get("/etrees")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    etrees_container = UIElementTrees.FromString(response.content)
-    assert len(etrees_container.etrees) == 0
-
-    # Create two etrees
     tree1 = UIETree(auto_register=True)
     tree2 = UIETree(auto_register=True)
-    assert tree1.uid != tree2.uid
 
-    assert len(UIETree._store) == 2
-
-    response = await authed_client.get("/etrees")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    etrees_container = UIElementTrees.FromString(response.content)
-    etrees = etrees_container.etrees
-    assert len(etrees) == 2
-    keys = {etree.element_id for etree in etrees}
-    assert tree1.uid in keys
-    assert tree2.uid in keys
+    resp = await authed_client.get("/etrees")
+    assert resp.status_code == HTTPStatusCodes.OK
+    etrees = UIElementTrees.FromString(resp.content).etrees
+    assert {e.element_id for e in etrees} == {tree1.uid, tree2.uid}
 
 
-async def test_get_markdown_fields_unauth(client: AsyncClient):
-    """
-    Test accessing markdown fields while being unauthenticated
-    """
-    response = await client.get("/markdown-fields")
-    assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
+async def test_get_markdown_fields_empty_and_populated(
+    authed_client: AsyncClient,
+) -> None:
+    """GET /markdown-fields returns registered markdown fields."""
+    empty_resp = await authed_client.get("/markdown-fields")
+    assert empty_resp.status_code == HTTPStatusCodes.OK
+    assert len(UIMarkdownFields.FromString(empty_resp.content).fields) == 0
 
-
-async def test_get_markdown_fields(authed_client: AsyncClient):
-    """
-    Test accessing markdown fields while being authenticated
-    """
-    response = await authed_client.get("/markdown-fields")
-    assert response.status_code == HTTPStatusCodes.OK
-
-
-async def test_get_markdown_field_content(authed_client: AsyncClient):
-    """
-    Test recieved markdown field data
-    """
-    assert len(UIMarkdownField._store) == 0
-
-    response = await authed_client.get("/markdown-fields")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    markdown_container = UIMarkdownFields.FromString(response.content)
-    assert len(markdown_container.fields) == 0
-
-    # Create two markdown fields
     field1 = UIMarkdownField("foo", auto_register=True)
     field2 = UIMarkdownField("bar", auto_register=True)
-    assert field1.uid != field2.uid
 
-    assert len(UIMarkdownField._store) == 2
-
-    response = await authed_client.get("/markdown-fields")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    markdown_container = UIMarkdownFields.FromString(response.content)
-    fields = markdown_container.fields
-    assert len(fields) == 2
-    keys = {field.element_id for field in fields}
-    assert field1.uid in keys
-    assert field2.uid in keys
+    resp = await authed_client.get("/markdown-fields")
+    assert resp.status_code == HTTPStatusCodes.OK
+    fields = UIMarkdownFields.FromString(resp.content).fields
+    assert {f.element_id for f in fields} == {field1.uid, field2.uid}
+    assert {f.text for f in fields} == {"foo", "bar"}
 
 
-async def test_get_button_fields_unauth(client: AsyncClient):
-    """
-    Test accessing button fields while being unauthenticated
-    """
-    response = await client.get("/button-fields")
-    assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
+async def test_get_button_fields_empty_and_populated(
+    authed_client: AsyncClient,
+) -> None:
+    """GET /button-fields returns registered button fields."""
+    empty_resp = await authed_client.get("/button-fields")
+    assert empty_resp.status_code == HTTPStatusCodes.OK
+    assert len(UIButtonFields.FromString(empty_resp.content).fields) == 0
 
-
-async def test_get_button_fields(authed_client: AsyncClient):
-    """
-    Test accessing button fields while being authenticated
-    """
-    response = await authed_client.get("/button-fields")
-    assert response.status_code == HTTPStatusCodes.OK
-
-
-async def test_get_button_field_content(authed_client: AsyncClient):
-    """
-    Test recieved button field data
-    """
-    assert len(UIButtonField._store) == 0
-
-    response = await authed_client.get("/button-fields")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    button_container = UIButtonFields.FromString(response.content)
-    assert len(button_container.fields) == 0
-
-    # Create two markdown fields
     field1 = UIButtonField("foo", lambda: None, auto_register=True)
     field2 = UIButtonField("bar", lambda: None, auto_register=True)
-    assert field1.uid != field2.uid
 
-    assert len(UIButtonField._store) == 2
-
-    response = await authed_client.get("/button-fields")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    button_container = UIButtonFields.FromString(response.content)
-    fields = button_container.fields
-    assert len(fields) == 2
-    keys = {field.element_id for field in fields}
-    assert field1.uid in keys
-    assert field2.uid in keys
+    resp = await authed_client.get("/button-fields")
+    assert resp.status_code == HTTPStatusCodes.OK
+    fields = UIButtonFields.FromString(resp.content).fields
+    assert {f.element_id for f in fields} == {field1.uid, field2.uid}
+    assert {f.text for f in fields} == {"foo", "bar"}
 
 
-async def test_get_value_fields_unauth(client: AsyncClient):
-    """
-    Test accessing value fields while being unauthenticated
-    """
-    response = await client.get("/value-fields")
-    assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
+async def test_get_value_fields_empty_and_populated(
+    authed_client: AsyncClient,
+) -> None:
+    """GET /value-fields returns all registered value field variants."""
+    empty_resp = await authed_client.get("/value-fields")
+    assert empty_resp.status_code == HTTPStatusCodes.OK
+    assert len(UIValueFields.FromString(empty_resp.content).fields) == 0
 
-
-async def test_get_value_fields(authed_client: AsyncClient):
-    """
-    Test accessing value fields while being authenticated
-    """
-    response = await authed_client.get("/value-fields")
-    assert response.status_code == HTTPStatusCodes.OK
-
-
-async def test_get_value_field_content(authed_client: AsyncClient):
-    """
-    Test recieved value field data
-    """
-    assert len(UIValueField._store) == 0
-
-    response = await authed_client.get("/value-fields")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    values_container = UIValueFields.FromString(response.content)
-    assert len(values_container.fields) == 0
-
-    # Create value fields of all types
     init_fields: list[UIValueField[Any]] = [
         UITextValueField(auto_register=True),
         UIPasswordValueField(auto_register=True),
@@ -575,77 +382,45 @@ async def test_get_value_field_content(authed_client: AsyncClient):
         UISelectValueField(auto_register=True),
     ]
 
-    assert len(UIValueField._store) == 11
-
-    response = await authed_client.get("/value-fields")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    values_container = UIValueFields.FromString(response.content)
-    fields = values_container.fields
-    assert len(fields) == 11
-    keys = {field.element_id for field in fields}
-
-    field_types = set()
-    for field in init_fields:
-        assert field.uid in keys
-        assert field.field_type not in field_types
-        field_types.add(field.field_type)
+    resp = await authed_client.get("/value-fields")
+    assert resp.status_code == HTTPStatusCodes.OK
+    decoded_fields = UIValueFields.FromString(resp.content).fields
+    assert len(decoded_fields) == len(init_fields)
+    assert {f.element_id for f in decoded_fields} == {f.uid for f in init_fields}
+    assert {f.field_type for f in decoded_fields} == {f.field_type for f in init_fields}
 
 
-async def test_get_main_pages_unauth(client: AsyncClient):
-    """
-    Test accessing value fields while being unauthenticated
-    """
-    response = await client.get("/ui-pages")
-    assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
+async def test_get_ui_pages_empty_and_populated(authed_client: AsyncClient) -> None:
+    """GET /ui-pages returns registered UI pages."""
+    empty_resp = await authed_client.get("/ui-pages")
+    assert empty_resp.status_code == HTTPStatusCodes.OK
+    assert len(UIPages.FromString(empty_resp.content).pages) == 0
 
-
-async def test_get_main_pages(authed_client: AsyncClient):
-    """
-    Test accessing value fields while being authenticated
-    """
-    response = await authed_client.get("/ui-pages")
-    assert response.status_code == HTTPStatusCodes.OK
-
-
-async def test_get_pages_content(authed_client: AsyncClient):
-    """
-    Test recieved etree mapping data
-    """
-    assert len(UIPage._store) == 0
-
-    response = await authed_client.get("/ui-pages")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    main_page_container = UIPages.FromString(response.content)
-    assert len(main_page_container.pages) == 0
-
-    # # Create two main pages
     UIPage("foo", auto_register=True)
     UIPage("bar", auto_register=True)
 
-    assert len(UIPage._store) == 2
-
-    response = await authed_client.get("/ui-pages")
-    assert response.status_code == HTTPStatusCodes.OK
-
-    main_page_container = UIPages.FromString(response.content)
-    assert len(main_page_container.pages) == 2
-    for page in main_page_container.pages:
-        assert page.name in ("foo", "bar")
+    resp = await authed_client.get("/ui-pages")
+    assert resp.status_code == HTTPStatusCodes.OK
+    pages = UIPages.FromString(resp.content).pages
+    assert {p.name for p in pages} == {"foo", "bar"}
 
 
-async def test_get_all_ui_data_unauth(client: AsyncClient):
-    """
-    Test accessing value fields while being unauthenticated
-    """
-    response = await client.get("/all-elements")
-    assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
+async def test_get_all_elements_aggregates_registered_ui_data(
+    authed_client: AsyncClient,
+) -> None:
+    """GET /all-elements aggregates mappings, trees, markdown, buttons, and values."""
+    tree = UIETree(auto_register=True)
+    tree.map_to_page("home")
+    md = UIMarkdownField("hello", auto_register=True)
+    btn = UIButtonField("run", lambda: None, auto_register=True)
+    val = UITextValueField(default="abc", auto_register=True)
 
+    resp = await authed_client.get("/all-elements")
+    assert resp.status_code == HTTPStatusCodes.OK
 
-async def test_get_all_ui_data(authed_client: AsyncClient):
-    """
-    Test accessing value fields while being authenticated
-    """
-    response = await authed_client.get("/all-elements")
-    assert response.status_code == HTTPStatusCodes.OK
+    ui_data = UIData.FromString(resp.content)
+    assert list(ui_data.mappings.mapping["home"].element_ids) == [tree.uid]
+    assert [e.element_id for e in ui_data.etrees.etrees] == [tree.uid]
+    assert [f.element_id for f in ui_data.markdown.fields] == [md.uid]
+    assert [f.element_id for f in ui_data.buttons.fields] == [btn.uid]
+    assert [f.element_id for f in ui_data.values.fields] == [val.uid]

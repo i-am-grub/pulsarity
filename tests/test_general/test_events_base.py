@@ -1,7 +1,7 @@
-"""100%-coverage unit tests for event base abstractions and decorators."""
+"""Tests for event base abstractions, priority ordering, and decorators."""
 
 import uuid
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
 import pytest
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
@@ -16,70 +16,157 @@ from pulsarity._core.events._base import (
     server_evt_registry,
 )
 
-
-def test_evt_priority_ordering() -> None:
-    """Verify EvtPriority compares strictly by numeric priority value."""
-    assert EvtPriority.HIGHEST < EvtPriority.HIGHER
-    assert EvtPriority.HIGH < EvtPriority.MEDIUM
-    assert EvtPriority.MEDIUM < EvtPriority.LOW
-    assert not (EvtPriority.LOWEST < EvtPriority.HIGHEST)
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 
-def test_server_event_decorator_validation_and_caching() -> None:
-    """Verify server_event rejects bad classes and caches serialized bytes."""
+@pytest.fixture(name="isolated_event_id")
+def _isolated_unspecified_event_id() -> Generator[EventID]:
+    """Reserve EVENT_UNSPECIFIED for test-only events and restore registries after."""
     test_id = EventID.EVENT_UNSPECIFIED
-    other_id = EventID.EVENT_PILOT_ALTER
+    had_server = test_id in server_evt_registry
+    prev_client = client_evt_registry.get(test_id)
     server_evt_registry.discard(test_id)
-    server_evt_registry.discard(other_id)
+    client_evt_registry.pop(test_id, None)
     try:
+        yield test_id
+    finally:
+        if had_server:
+            server_evt_registry.add(test_id)
+        else:
+            server_evt_registry.discard(test_id)
+        if prev_client is not None:
+            client_evt_registry[test_id] = prev_client
+        else:
+            client_evt_registry.pop(test_id, None)
+
+
+@pytest.mark.parametrize(
+    ("higher", "lower"),
+    [
+        pytest.param(EvtPriority.HIGHEST, EvtPriority.HIGHER, id="highest-vs-higher"),
+        pytest.param(EvtPriority.HIGHER, EvtPriority.HIGH, id="higher-vs-high"),
+        pytest.param(EvtPriority.HIGH, EvtPriority.MEDIUM, id="high-vs-medium"),
+        pytest.param(EvtPriority.MEDIUM, EvtPriority.LOW, id="medium-vs-low"),
+        pytest.param(EvtPriority.LOW, EvtPriority.LOWER, id="low-vs-lower"),
+        pytest.param(EvtPriority.LOWER, EvtPriority.LOWEST, id="lower-vs-lowest"),
+    ],
+)
+def test_evt_priority_strict_ordering(higher: EvtPriority, lower: EvtPriority) -> None:
+    """EvtPriority orders strictly from HIGHEST to LOWEST and is irreflexive."""
+    assert higher < lower
+    assert not (lower < higher)
+    same = EvtPriority(higher.value)
+    assert not (higher < same)
+
+
+def test_server_event_ordering_and_protobuf_caching(
+    isolated_event_id: EventID,
+) -> None:
+    """server_event orders by priority/FIFO and caches serialized protobuf bytes."""
+    test_id = isolated_event_id
+
+    @server_event
+    class _SampleServerEvent(ServerEventData):
+        event_id = test_id
+        priority = EvtPriority.MEDIUM
+        permission = SystemDefaultPerms.READ_WEBSOCKET
+
+    evt1 = _SampleServerEvent()
+    evt2 = _SampleServerEvent()
+    assert evt1 < evt2
+    assert not (evt2 < evt1)
+
+    first_dump = evt1.message_dump_protobuf()
+    second_dump = evt1.message_dump_protobuf()
+    assert first_dump is second_dump
+
+    decoded = WebsocketEvent.FromString(first_dump)
+    assert decoded.event_id == test_id
+    assert uuid.UUID(bytes=decoded.uuid) == evt1.uuid
+
+
+def test_server_event_decorator_rejects_duplicate_id(
+    isolated_event_id: EventID,
+) -> None:
+    """server_event rejects registering two classes with the same event_id."""
+    test_id = isolated_event_id
+
+    @server_event
+    class _FirstServerEvent(ServerEventData):
+        event_id = test_id
+        priority = EvtPriority.MEDIUM
+        permission = SystemDefaultPerms.READ_WEBSOCKET
+
+    with pytest.raises(ValueError, match="already registered"):
 
         @server_event
-        class _SampleServerEvent(ServerEventData):
+        class _DuplicateServerEvent(ServerEventData):
             event_id = test_id
-            priority = EvtPriority.MEDIUM
+            priority = EvtPriority.LOW
             permission = SystemDefaultPerms.READ_WEBSOCKET
 
-        evt1 = _SampleServerEvent()
-        evt2 = _SampleServerEvent()
-        assert evt1 < evt2
 
-        first_dump = evt1.message_dump_protobuf()
-        second_dump = evt1.message_dump_protobuf()
-        assert first_dump is second_dump
+def test_server_event_decorator_rejects_non_subclass(
+    isolated_event_id: EventID,
+) -> None:
+    """server_event rejects classes that do not inherit from ServerEventData."""
 
-        decoded = WebsocketEvent.FromString(first_dump)
-        assert decoded.event_id == test_id
-        assert uuid.UUID(bytes=decoded.uuid) == evt1.uuid
+    class _NotServerEvent:
+        event_id = isolated_event_id
 
-        with pytest.raises(ValueError, match="already registered"):
-
-            @server_event
-            class _DuplicateServerEvent(ServerEventData):
-                event_id = test_id
-                priority = EvtPriority.LOW
-                permission = SystemDefaultPerms.READ_WEBSOCKET
-
-        class _NotServerEvent:
-            event_id = other_id
-
-        not_server: Any = _NotServerEvent
-        with pytest.raises(TypeError, match="is not a subclass of ServerEventData"):
-            server_event(not_server)
-    finally:
-        server_evt_registry.discard(test_id)
-        server_evt_registry.discard(other_id)
+    not_server: Any = _NotServerEvent
+    with pytest.raises(TypeError, match="is not a subclass of ServerEventData"):
+        server_event(not_server)
 
 
-def test_client_event_decorator_validation_and_from_ws_event() -> None:
-    """Verify client_event registration, parsing, and duplicate/non-subclass errors."""
-    test_id = EventID.EVENT_UNSPECIFIED
-    other_id = EventID.EVENT_PILOT_ALTER
-    client_evt_registry.pop(test_id, None)
-    client_evt_registry.pop(other_id, None)
-    try:
+def test_client_event_decorator_registers_and_parses_ws_event(
+    isolated_event_id: EventID,
+) -> None:
+    """client_event registers the class and parses uuid from WebsocketEvent."""
+    test_id = isolated_event_id
+
+    @client_event
+    class _SampleClientEvent(ClientEventData):
+        event_id = test_id
+        permission = SystemDefaultPerms.WRITE_WEBSOCKET
+
+        @override
+        async def execute(self) -> None:
+            return None
+
+    assert client_evt_registry[test_id] is _SampleClientEvent
+
+    evt_uuid = uuid.uuid4()
+    ws_msg = WebsocketEvent(uuid=evt_uuid.bytes, event_id=test_id)
+    parsed = _SampleClientEvent.from_ws_event(ws_msg)
+    assert parsed.uuid == evt_uuid
+
+    with pytest.raises(ValueError, match="bytes is not a 16-char string"):
+        _SampleClientEvent.from_ws_event(
+            WebsocketEvent(uuid=b"short", event_id=test_id)
+        )
+
+
+def test_client_event_decorator_rejects_duplicate_id(
+    isolated_event_id: EventID,
+) -> None:
+    """client_event rejects registering two classes with the same event_id."""
+    test_id = isolated_event_id
+
+    @client_event
+    class _FirstClientEvent(ClientEventData):
+        event_id = test_id
+        permission = SystemDefaultPerms.WRITE_WEBSOCKET
+
+        @override
+        async def execute(self) -> None:
+            return None
+
+    with pytest.raises(ValueError, match="already used"):
 
         @client_event
-        class _SampleClientEvent(ClientEventData):
+        class _DuplicateClientEvent(ClientEventData):
             event_id = test_id
             permission = SystemDefaultPerms.WRITE_WEBSOCKET
 
@@ -87,28 +174,15 @@ def test_client_event_decorator_validation_and_from_ws_event() -> None:
             async def execute(self) -> None:
                 return None
 
-        evt_uuid = uuid.uuid4()
-        ws_msg = WebsocketEvent(uuid=evt_uuid.bytes, event_id=test_id)
-        parsed = _SampleClientEvent.from_ws_event(ws_msg)
-        assert parsed.uuid == evt_uuid
 
-        with pytest.raises(ValueError, match="already used"):
+def test_client_event_decorator_rejects_non_subclass(
+    isolated_event_id: EventID,
+) -> None:
+    """client_event rejects classes that do not inherit from ClientEventData."""
 
-            @client_event
-            class _DuplicateClientEvent(ClientEventData):
-                event_id = test_id
-                permission = SystemDefaultPerms.WRITE_WEBSOCKET
+    class _NotClientEvent:
+        event_id = isolated_event_id
 
-                @override
-                async def execute(self) -> None:
-                    return None
-
-        class _NotClientEvent:
-            event_id = other_id
-
-        not_client: Any = _NotClientEvent
-        with pytest.raises(TypeError, match="is not a subclass of ClientEventData"):
-            client_event(not_client)
-    finally:
-        client_evt_registry.pop(test_id, None)
-        client_evt_registry.pop(other_id, None)
+    not_client: Any = _NotClientEvent
+    with pytest.raises(TypeError, match="is not a subclass of ClientEventData"):
+        client_event(not_client)

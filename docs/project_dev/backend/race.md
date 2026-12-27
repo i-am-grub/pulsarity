@@ -68,7 +68,7 @@ stateDiagram-v2
     SCHEDULED --> READY : "stop_race() (clears records)"
     STAGING --> RACING : "_start() after stage delay [RaceStart]"
     STAGING --> READY : "stop_race() (clears records)"
-    RACING --> OVERTIME : "_finish() if overtime_sec > 0 [RaceFinish]"
+    RACING --> OVERTIME : "_finish() if overtime_sec != 0 [RaceFinish]"
     RACING --> STOPPED : "_finish() if overtime_sec == 0 [RaceFinish, RaceStop]"
     RACING --> STOPPED : "stop_race() [RaceFinish, RaceStop]"
     RACING --> PAUSED : "pause_race() [RacePause]"
@@ -114,9 +114,10 @@ stateDiagram-v2
 5.  **`pause_race()` & `resume_race()`:** `pause_race()` (valid only when
     `is_underway`) emits `RacePause`, transitions to `PAUSED`, and cancels
     `_program_handle`. `resume_race()` (valid only in `PAUSED`) inspects
-    `_race_records` for the prior underway state, reschedules `_finish` or
-    `_stop` using the remaining duration from `get_race_time()`, restores
-    `RACING` or `OVERTIME`, and emits `RaceResume`.
+    `_race_records` for the prior underway state, restores `RACING` or
+    `OVERTIME` (rescheduling `_finish` or `_stop` using the remaining duration
+    from `get_race_time()`, or leaving `_program_handle` unset when
+    `unlimited_time` is `True` or `overtime_sec < 0`), and emits `RaceResume`.
 6.  **`stop_race()`:** Cancels `_program_handle`. When `is_preparation`,
     resets to `READY` and clears `_race_records` without emitting events. In
     `RACING` (or `PAUSED` from `RACING`), emits `RaceFinish` then `RaceStop`;
@@ -185,7 +186,8 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
     subclass of `RulesetCustomFields`.
 -   **`SafeRaceFormat[T]`:** Immutable `NamedTuple` (`stage_time_sec`,
     `random_stage_delay`, `unlimited_time`, `race_time_sec`, `overtime_sec`,
-    `fields: T`) with `overtime_enabled` (`self.race_time_sec > 0`).
+    `fields: T`) with `overtime_enabled` (`not self.unlimited_time and
+    self.overtime_sec != 0`).
     `SafeRaceFormat.from_format(format_)` filters `format_.ruleset_fields`
     against `ruleset.__meta__.fields` field names and runtime types, falling
     back to dataclass defaults when persisted database fields are stale or
@@ -222,7 +224,7 @@ provides:
 
 -   **`SoloLapsManager`:** Categorizes `FullLapData` into `ValueSortedDict`
     buckets by `TimerMode` (`PRIMARY` vs `SPLIT`) and overtime threshold
-    (`lap.millis >= race_time_sec * 1000`), caches `CombinedMetrics` and
+    (`lap.millis > race_time_sec * 1000`), caches `CombinedMetrics` and
     `build_score()`, and implements rich comparison operators for ranking.
 -   **`SoloRulesetFields`:** Default `RulesetCustomFields` subclass with
     `holeshot: bool = False` and `consecutive: int = 3`.
