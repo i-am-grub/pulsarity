@@ -61,8 +61,7 @@ JavaScript reimplementations.
 -   **Cascade layers caveat:** Unlayered rules always beat `@layer` rules
     regardless of specificity. Because `frontend/src/style.css` is currently
     unlayered, **do not wrap isolated component styles in `@layer`** until the
-    base stylesheet is migrated to `@layer reset, tokens, base, components,
-    utilities`.
+    base stylesheet is migrated to explicit cascade layers.
 -   **International-ready & fluid layouts:** Prefer logical properties
     (`inline-size`, `block-size`, `margin-block`, `padding-inline`,
     `inset-inline`), CSS Grid/Flexbox + `gap`, `@container` queries, `:has()`,
