@@ -3,9 +3,8 @@
 from abc import ABC, abstractmethod
 from collections import ChainMap
 from collections.abc import Mapping, Sized
-from dataclasses import dataclass, field
 from itertools import count
-from typing import TYPE_CHECKING, NamedTuple, Self, final, override
+from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self, final, override
 
 from pulsarity._core.race import metrics
 from pulsarity._core.race.metrics import (
@@ -28,6 +27,27 @@ from pulsarity._core.race.ruleset import (
 )
 from pulsarity._core.timing_interface.timer_interface import FullLapData, TimerMode
 from pulsarity._core.utils.collections import ValueSortedDict
+from pulsarity._core.utils.fields import (
+    BoolFieldSpec,
+    ChoiceFieldSpec,
+    ChoiceProvider,
+    ChoiceValue,
+    EnumFieldSpec,
+    FieldChoice,
+    FieldSchema,
+    FieldSpec,
+    FieldValue,
+    FloatFieldSpec,
+    IntFieldSpec,
+    StrFieldSpec,
+    bool_field,
+    choice_field,
+    enum_field,
+    field_schema,
+    float_field,
+    int_field,
+    str_field,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -36,8 +56,19 @@ if TYPE_CHECKING:
 
 
 __all__ = (
+    "BoolFieldSpec",
+    "ChoiceFieldSpec",
+    "ChoiceProvider",
+    "ChoiceValue",
     "CombinedMetrics",
     "ConsecutiveMetric",
+    "EnumFieldSpec",
+    "FieldChoice",
+    "FieldSchema",
+    "FieldSpec",
+    "FieldValue",
+    "FloatFieldSpec",
+    "IntFieldSpec",
     "RaceRuleset",
     "RulesetCustomFields",
     "RulesetMeta",
@@ -45,14 +76,23 @@ __all__ = (
     "SlotResult",
     "SoloLapsManager",
     "SoloResultData",
+    "SoloRuleset",
     "SoloRulesetFields",
+    "StrFieldSpec",
+    "bool_field",
     "calculate_average_lap_time_ms",
     "calculate_combined_metrics",
     "calculate_fastest_consecutive_metric",
     "calculate_fastest_time_ms",
     "calculate_num_laps",
     "calculate_total_time_ms",
+    "choice_field",
+    "enum_field",
+    "field_schema",
+    "float_field",
+    "int_field",
     "register_ruleset",
+    "str_field",
 )
 
 
@@ -459,25 +499,33 @@ class SoloLapsManager(Sized, ABC):
         return object.__hash__(self)
 
 
-@dataclass(frozen=True, slots=True)
+@field_schema
 class SoloRulesetFields(RulesetCustomFields):
     """Basic fields for solo racing."""
 
-    holeshot: bool = field(default=False, metadata={"display_name": "Holeshot"})
-    consecutive: int = field(default=3, metadata={"display_name": "Consecutive Laps"})
+    holeshot: bool = bool_field(default=False, display_name="Holeshot")
+    consecutive: int = int_field(default=3, display_name="Consecutive Laps", min=1)
 
 
 class SoloRuleset[T: SoloRulesetFields, U: SoloLapsManager](
     RaceRuleset[T, SoloResultData], ABC
 ):
-    """Abstract ruleset provided a baseline for solo race results.
+    """Convenience base ruleset providing a baseline for solo race results.
 
-    This ABC builds in automatic caching of calculated race results.
+    Subclasses initialize `_lap_data`, define `__meta__: ClassVar[RulesetMeta]`,
+    and inherit automatic caching of calculated race results.
     """
+
+    _meta__: ClassVar[RulesetMeta]
 
     _lap_data: dict[int, U]
 
     def __init__(self, race_format: SafeRaceFormat[T]) -> None:
+        """Initialize solo ruleset state and result cache.
+
+        Args:
+            race_format: The active race format.
+        """
         self._format = race_format
         self._cache: dict[int, SlotResult[SoloResultData]] = {}
         self._count = count()

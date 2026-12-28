@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from pulsarity import _native
 from pulsarity._core.race.ruleset import RaceRulesetManager
+from pulsarity._core.utils.fields import is_field_schema
 
 if TYPE_CHECKING:
     import pytest
@@ -31,3 +32,4 @@ def test_native_import_all_submodules_auto_registers_rulesets(
     for uid, expected_class_name in expected:
         ruleset_cls = RaceRulesetManager.get_ruleset(uid)
         assert ruleset_cls.__name__ == expected_class_name
+        assert is_field_schema(ruleset_cls.__meta__.fields) is True

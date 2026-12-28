@@ -1,10 +1,13 @@
 """Unit tests for core ruleset abstractions and registration."""
 
+import time
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 import pytest
 from pulsarity._core.database.raceformat import RaceFormat, RulesetField
+from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import (
     RaceRuleset,
     RaceRulesetManager,
@@ -14,6 +17,14 @@ from pulsarity._core.race.ruleset import (
     SlotResult,
     register_ruleset,
 )
+from pulsarity._core.utils.fields import (
+    FieldSchema,
+    bool_field,
+    field_schema,
+    int_field,
+    str_field,
+)
+from pulsarity.api.ruleset import SoloRuleset
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -21,60 +32,67 @@ if TYPE_CHECKING:
     from pulsarity._core.timing_interface.timer_interface import FullLapData
 
 
-@dataclass(frozen=True, slots=True)
+@field_schema
 class _CustomFields(RulesetCustomFields):
     """Sample custom ruleset fields for SafeRaceFormat.from_format tests."""
 
-    goal: int = 3
-    label: str = "default"
+    goal: int = int_field(default=3, display_name="Goal", min=1)
+    enabled: bool = bool_field(default=False, display_name="Enabled")
+    label: str = str_field(default="default", display_name="Label", max_length=20)
 
 
-class _AbstractRuleset(RaceRuleset[RulesetCustomFields, None]):
-    """Incomplete RaceRuleset used to test abstract registration rejection."""
+class _AbstractRuleset(ABC):
+    """Abstract class used to test abstract registration rejection."""
+
+    __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="abs", fields=_CustomFields)
+
+    @abstractmethod
+    def add_lap_record(self, slot: int, record: FullLapData) -> int | None:
+        """Abstract lap addition."""
 
 
-class _ConcreteRuleset(RaceRuleset[_CustomFields, None]):
-    """Minimal concrete RaceRuleset for registration and lookup tests."""
+class _StructuralRuleset:
+    """Minimal structural RaceRuleset (does not inherit RaceRuleset or SoloRuleset)."""
 
-    __meta__ = RulesetMeta(uid="foo", fields=_CustomFields)
+    __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="foo", fields=_CustomFields)
+    concrete_marker: ClassVar[str] = "structural"
 
     def __init__(self, race_format: SafeRaceFormat[_CustomFields]) -> None:
         """Store format reference."""
         self.race_format = race_format
+        self._laps: dict[tuple[int, int], FullLapData] = {}
 
-    @override
     def add_lap_record(self, slot: int, record: FullLapData) -> int | None:
-        """Return dummy lap key."""
-        return 0
+        """Store lap and return dummy key."""
+        key = len(self._laps)
+        self._laps[(slot, key)] = record
+        return key
 
-    @override
     def remove_lap_record(self, slot: int, key: int) -> None:
-        """No-op removal."""
+        """Remove a stored lap."""
+        del self._laps[(slot, key)]
 
-    @override
     def is_slot_done(self, slot_num: int) -> bool:
-        """Return unfinished status."""
-        return False
+        """Return whether the slot has recorded any lap."""
+        return any(slot == slot_num for slot, _ in self._laps)
 
-    @override
     def all_slots_finished(self) -> bool:
         """Return unfinished status."""
         return False
 
-    @override
     def get_race_results(self) -> Sequence[SlotResult[None]]:
         """Return empty results."""
         return ()
 
-    @override
     def get_slot_result(self, slot_num: int) -> SlotResult[None] | None:
-        """Return no slot result."""
+        """Return a placeholder result when the slot has recorded laps."""
+        if self.is_slot_done(slot_num):
+            return SlotResult(position=1, slots=(slot_num,), data=None)
         return None
 
-    @override
     def get_laps_iterable(self) -> Iterable[FullLapData]:
-        """Return empty lap iterable."""
-        return ()
+        """Return stored lap iterable."""
+        return self._laps.values()
 
 
 def test_slot_result_comparisons_and_hashability() -> None:
@@ -130,7 +148,7 @@ def test_safe_race_format_overtime_enabled(
 
 async def test_safe_race_format_from_format_filters_and_applies_fields() -> None:
     """SafeRaceFormat.from_format keeps valid typed fields and ignores others."""
-    RaceRulesetManager.register(_ConcreteRuleset)
+    RaceRulesetManager.register(_StructuralRuleset)
 
     db_format = await RaceFormat.create(
         name="custom-fmt",
@@ -146,7 +164,7 @@ async def test_safe_race_format_from_format_filters_and_applies_fields() -> None
     await RulesetField.create(raceformat=db_format, name="obsolete", value=99)
     await db_format.fetch_related("ruleset_fields")
 
-    safe_fmt: SafeRaceFormat[_CustomFields] = SafeRaceFormat.from_format(db_format)
+    safe_fmt = SafeRaceFormat.from_format(db_format)
 
     assert safe_fmt.stage_time_sec == 2
     assert safe_fmt.random_stage_delay == 1
@@ -156,9 +174,48 @@ async def test_safe_race_format_from_format_filters_and_applies_fields() -> None
     assert safe_fmt.fields == _CustomFields(goal=5, label="default")
 
 
+async def test_safe_race_format_from_format_rejects_bool_as_int_and_out_of_bounds() -> (
+    None
+):
+    """SafeRaceFormat.from_format rejects bool values for int fields and bad bounds."""
+    RaceRulesetManager.register(_StructuralRuleset)
+
+    bool_as_int_format = await RaceFormat.create(
+        name="bool-as-int-fmt",
+        stage_time_sec=1,
+        random_stage_delay=0,
+        unlimited_time=False,
+        race_time_sec=30,
+        overtime_sec=0,
+        ruleset_id="foo",
+    )
+    await RulesetField.create(raceformat=bool_as_int_format, name="goal", value=True)
+    await RulesetField.create(raceformat=bool_as_int_format, name="enabled", value=1)
+    await bool_as_int_format.fetch_related("ruleset_fields")
+
+    safe_fmt = SafeRaceFormat.from_format(bool_as_int_format)
+    assert safe_fmt.fields == _CustomFields(goal=3, enabled=False, label="default")
+
+    below_min_format = await RaceFormat.create(
+        name="below-min-fmt",
+        stage_time_sec=1,
+        random_stage_delay=0,
+        unlimited_time=False,
+        race_time_sec=30,
+        overtime_sec=0,
+        ruleset_id="foo",
+    )
+    await RulesetField.create(raceformat=below_min_format, name="goal", value=0)
+    await RulesetField.create(raceformat=below_min_format, name="enabled", value=True)
+    await below_min_format.fetch_related("ruleset_fields")
+
+    safe_below_min = SafeRaceFormat.from_format(below_min_format)
+    assert safe_below_min.fields == _CustomFields(goal=3, enabled=True, label="default")
+
+
 async def test_safe_race_format_from_format_defaults_when_no_fields() -> None:
     """SafeRaceFormat.from_format uses field defaults when ruleset_fields is empty."""
-    RaceRulesetManager.register(_ConcreteRuleset)
+    RaceRulesetManager.register(_StructuralRuleset)
     db_format = await RaceFormat.create(
         name="default-fmt",
         stage_time_sec=1,
@@ -170,7 +227,7 @@ async def test_safe_race_format_from_format_defaults_when_no_fields() -> None:
     )
     await db_format.fetch_related("ruleset_fields")
 
-    safe_fmt: SafeRaceFormat[_CustomFields] = SafeRaceFormat.from_format(db_format)
+    safe_fmt = SafeRaceFormat.from_format(db_format)
 
     assert safe_fmt.fields == _CustomFields(goal=3, label="default")
 
@@ -192,36 +249,134 @@ async def test_safe_race_format_from_format_unregistered_ruleset_raises() -> Non
         SafeRaceFormat.from_format(db_format)
 
 
-def test_register_ruleset_abstract_raises() -> None:
-    """Registering an abstract RaceRuleset raises TypeError."""
+def test_register_ruleset_rejects_invalid_classes() -> None:
+    """Registration rejects non-classes, protocols, and invalid metadata."""
+    non_class: Any = "not-a-class"
+    with pytest.raises(TypeError, match="non-class"):
+        RaceRulesetManager.register(non_class)
+
+    abstract_cls: Any = _AbstractRuleset
     with pytest.raises(
         TypeError, match="Attempted to register an abstract race ruleset"
     ):
-        RaceRulesetManager.register(_AbstractRuleset)
+        RaceRulesetManager.register(abstract_cls)
 
+    class _CustomProtocol(Protocol):
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="proto")
 
-def test_register_ruleset_non_subclass_raises() -> None:
-    """Registering a non-RaceRuleset class raises TypeError."""
+    proto_cls: Any = _CustomProtocol
+    with pytest.raises(
+        TypeError, match="Attempted to register an abstract race ruleset"
+    ):
+        RaceRulesetManager.register(proto_cls)
 
-    class _NotARuleset:
+    race_ruleset_cls: Any = RaceRuleset
+    with pytest.raises(
+        TypeError, match="Attempted to register an abstract race ruleset"
+    ):
+        RaceRulesetManager.register(race_ruleset_cls)
+
+    solo_cls: Any = SoloRuleset
+    with pytest.raises(TypeError, match="RulesetMeta"):
+        RaceRulesetManager.register(solo_cls)
+
+    class _MissingMeta:
         pass
 
-    not_a_ruleset: Any = _NotARuleset
-    with pytest.raises(
-        TypeError, match="Attempted to register an invalid race ruleset"
-    ):
-        RaceRulesetManager.register(not_a_ruleset)
+    missing_meta_cls: Any = _MissingMeta
+    with pytest.raises(TypeError, match="RulesetMeta"):
+        RaceRulesetManager.register(missing_meta_cls)
+
+    class _EmptyUid(_StructuralRuleset):
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="   ", fields=_CustomFields)
+
+    with pytest.raises(ValueError, match="non-empty string"):
+        RaceRulesetManager.register(_EmptyUid)
+
+
+def test_register_ruleset_rejects_invalid_fields_and_missing_methods() -> None:
+    """Registration rejects non-schema fields, non-RulesetCustomFields, and stubs."""
+
+    @field_schema
+    class _UnrelatedFields(FieldSchema):
+        pass
+
+    @dataclass(frozen=True, slots=True)
+    class _UndecoratedSubFields(RulesetCustomFields):
+        extra: int = 1
+
+    class _NonTypeFields(_StructuralRuleset):
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="non_type_fields",
+            fields="not-a-type",  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        )
+
+    with pytest.raises(TypeError, match="RulesetCustomFields"):
+        RaceRulesetManager.register(_NonTypeFields)
+
+    class _WrongBaseFields(_StructuralRuleset):
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="wrong_base_fields",
+            fields=_UnrelatedFields,  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        )
+
+    with pytest.raises(TypeError, match="RulesetCustomFields"):
+        RaceRulesetManager.register(_WrongBaseFields)
+
+    class _UndecoratedFieldsRuleset(_StructuralRuleset):
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="undecorated_fields", fields=_UndecoratedSubFields
+        )
+
+    with pytest.raises(TypeError, match="RulesetCustomFields"):
+        RaceRulesetManager.register(_UndecoratedFieldsRuleset)
+
+    class _MissingMethod:
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="missing_method", fields=_CustomFields
+        )
+
+        def __init__(self, race_format: SafeRaceFormat[_CustomFields]) -> None:
+            self.race_format = race_format
+
+        def add_lap_record(self, slot: int, record: FullLapData) -> int | None:
+            return slot + record.millis
+
+    missing_method_cls: Any = _MissingMethod
+    with pytest.raises(TypeError, match="remove_lap_record"):
+        RaceRulesetManager.register(missing_method_cls)
+
+    class _NonCallableMethod(_StructuralRuleset):
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="non_callable", fields=_CustomFields
+        )
+        add_lap_record: Any = "not-callable"
+
+    non_callable_cls: Any = _NonCallableMethod
+    with pytest.raises(TypeError, match="add_lap_record"):
+        RaceRulesetManager.register(non_callable_cls)
+
+    class _UnimplementedProtocolSubclass(RaceRuleset[_CustomFields, None]):
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="unimplemented_proto_sub", fields=_CustomFields
+        )
+
+        def __init__(self, race_format: SafeRaceFormat[_CustomFields]) -> None:
+            self.race_format = race_format
+
+    with pytest.raises(TypeError, match="add_lap_record"):
+        RaceRulesetManager.register(_UnimplementedProtocolSubclass)
 
 
 def test_register_ruleset_duplicate_raises() -> None:
     """Registering two rulesets with the same UID raises RuntimeError."""
-    returned = register_ruleset(_ConcreteRuleset)
-    assert returned is _ConcreteRuleset
+    returned = register_ruleset(_StructuralRuleset)
+    assert returned is _StructuralRuleset
 
     with pytest.raises(
         RuntimeError, match="Interface type with matching identifier already registered"
     ):
-        RaceRulesetManager.register(_ConcreteRuleset)
+        RaceRulesetManager.register(_StructuralRuleset)
 
 
 def test_get_ruleset_missing_raises() -> None:
@@ -230,9 +385,49 @@ def test_get_ruleset_missing_raises() -> None:
         RaceRulesetManager.get_ruleset("foo")
 
 
-def test_register_ruleset_returns_class_and_registers_uid() -> None:
-    """register_ruleset returns the class and makes it retrievable by UID."""
-    returned = register_ruleset(_ConcreteRuleset)
+def test_register_ruleset_structural_protocol_preserves_concrete_type() -> None:
+    """register_ruleset accepts structural Protocols and preserves concrete type."""
+    returned = register_ruleset(_StructuralRuleset)
 
-    assert returned is _ConcreteRuleset
-    assert RaceRulesetManager.get_ruleset("foo") is _ConcreteRuleset
+    assert returned is _StructuralRuleset
+    assert returned.concrete_marker == "structural"
+    assert RaceRulesetManager.get_ruleset("foo") is _StructuralRuleset
+
+
+def test_ruleset_meta_defaults_to_empty_ruleset_custom_fields() -> None:
+    """RulesetMeta.fields defaults to RulesetCustomFields and registers cleanly."""
+
+    class _DefaultFieldsRuleset(_StructuralRuleset):
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="default_fields")
+
+    returned = register_ruleset(_DefaultFieldsRuleset)
+
+    assert returned is _DefaultFieldsRuleset
+    assert returned.__meta__.fields is RulesetCustomFields
+    assert RaceRulesetManager.get_ruleset("default_fields") is _DefaultFieldsRuleset
+
+
+async def test_structural_ruleset_schedules_via_race_manager() -> None:
+    """A structural Protocol ruleset instantiates and runs through RaceManager."""
+    register_ruleset(_StructuralRuleset)
+    db_format = await RaceFormat.create(
+        name="structural-mgr-fmt",
+        stage_time_sec=1,
+        random_stage_delay=0,
+        unlimited_time=True,
+        race_time_sec=30,
+        overtime_sec=0,
+        ruleset_id="foo",
+    )
+    await RulesetField.create(raceformat=db_format, name="goal", value=7)
+    await db_format.fetch_related("ruleset_fields")
+
+    manager = RaceManager()
+    manager.schedule_race(db_format, assigned_start=time.monotonic() + 1.0)
+    try:
+        assert isinstance(manager._ruleset, _StructuralRuleset)
+        assert manager._ruleset.race_format.fields == _CustomFields(
+            goal=7, label="default"
+        )
+    finally:
+        manager.stop_race()

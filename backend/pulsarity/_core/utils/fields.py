@@ -603,7 +603,9 @@ def field_schema[T](cls: type[T]) -> type[T]:
 def is_field_schema(cls: object) -> bool:
     """Return whether `cls` is a `@field_schema`-decorated dataclass."""
     return (
-        isinstance(cls, type) and is_dataclass(cls) and hasattr(cls, _SCHEMA_SPECS_ATTR)
+        isinstance(cls, type)
+        and is_dataclass(cls)
+        and _SCHEMA_SPECS_ATTR in cls.__dict__
     )
 
 
@@ -622,7 +624,7 @@ def get_field_specs(
         TypeError: If `schema` is not a `@field_schema`-decorated class or instance.
     """
     schema_cls = schema if isinstance(schema, type) else type(schema)
-    specs = getattr(schema_cls, _SCHEMA_SPECS_ATTR, None)
+    specs = schema_cls.__dict__.get(_SCHEMA_SPECS_ATTR)
     if specs is None:
         msg = f"{schema_cls.__name__} is not decorated with @field_schema"
         raise TypeError(msg)

@@ -2,9 +2,10 @@
 
 `backend/pulsarity/_core/race/` manages the race finite state machine, active
 ruleset lifecycle, lap and signal ingestion, metric calculation, and database
-persistence. External and built-in rulesets extend this subsystem through the
-public `pulsarity.api.ruleset` boundary rather than importing `_core.race`
-directly.
+persistence. Ruleset custom field schemas build on [Typed Field
+Schemas](fields.md). External and built-in rulesets extend this subsystem
+through the public `pulsarity.api.ruleset` boundary rather than importing
+`_core.race` directly.
 
 ## Subsystem Overview & Boundaries
 
@@ -12,9 +13,9 @@ directly.
 | :--- | :--- | :--- |
 | `manager.py` (`RaceManager`) | Internal | Coordinates `RaceStateManager`, active `RaceRuleset`, signal history, and `event_db` persistence |
 | `_state.py` (`RaceStateManager`, `RaceStatus`) | Internal | Enforces state transitions, event-loop timers, race clock calculation, and server event emission |
-| `ruleset.py` (`RaceRulesetManager`, `RaceRuleset`, `SafeRaceFormat`, `SlotResult`) | Internal | Registers ruleset classes by `uid`, validates format fields, and defines the scoring contract |
+| `ruleset.py` (`RaceRulesetManager`, `RaceRuleset`, `SafeRaceFormat`, `SlotResult`) | Internal | Registers `RaceRuleset`-conforming classes by `uid`, validates `@field_schema` format fields, and defines the structural scoring `Protocol` |
 | `metrics.py` (`calculate_*`, `CombinedMetrics`, `ConsecutiveMetric`) | Internal | Pure functions calculating lap counts, totals, averages, fastest laps, and consecutive windows |
-| `pulsarity.api.ruleset` (`SoloRuleset`, `SoloLapsManager`, `SoloRulesetFields`) | Public | Re-exports core ruleset/metric primitives and provides solo-racing building blocks for plugins |
+| `pulsarity.api.ruleset` (`SoloRuleset`, `SoloLapsManager`, `SoloRulesetFields`) | Public | Re-exports core ruleset/metric primitives and [Typed Field Schemas](fields.md) helpers, and provides solo-racing convenience classes for plugins |
 
 ```mermaid
 flowchart LR
@@ -175,24 +176,31 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
 
 ### Registration & Format Safety (`ruleset.py`)
 
--   **`RaceRulesetManager` & `@register_ruleset`:** Registers concrete
-    subclasses of `RaceRuleset` in `_registered_ruleset` keyed by
-    `ruleset_class.__meta__.uid`. Registering an abstract class
-    (`inspect.isabstract`) or non-`RaceRuleset` raises `TypeError`; duplicate
-    `uid`s raise `RuntimeError`. `get_ruleset(uid)` raises `KeyError` if
-    missing.
--   **`RulesetMeta[T]` & `RulesetCustomFields`:** `RulesetMeta(uid, fields)`
-    binds a unique string `uid` to a `@dataclass(frozen=True, slots=True)`
-    subclass of `RulesetCustomFields`.
+-   **`RaceRulesetManager` & `@register_ruleset`:** Registers concrete classes
+    conforming to the `RaceRuleset` `Protocol` in `_registered_ruleset`
+    (`dict[str, type[RaceRuleset[Any, Any]]]`) keyed by
+    `ruleset_class.__meta__.uid` using explicit runtime contract validation
+    (without calling `issubclass` on the `Protocol`). Rejecting non-classes,
+    abstract classes or `Protocol` definitions, missing/invalid `RulesetMeta`,
+    non-`@field_schema` or non-`RulesetCustomFields` field classes, and
+    missing/unimplemented protocol methods raises `TypeError`; blank `uid`
+    raises `ValueError`; duplicate `uid`s raise `RuntimeError`.
+    `register_ruleset` is a PEP 695 generic preserving the concrete ruleset
+    class type. `get_ruleset(uid)` raises `KeyError` if missing.
+-   **`RulesetMeta` & `RulesetCustomFields`:** `RulesetMeta(uid,
+    fields=RulesetCustomFields)` binds a unique string `uid` to a
+    `@field_schema` subclass of `RulesetCustomFields` (which extends
+    `FieldSchema`; see [Typed Field Schemas](fields.md)).
 -   **`SafeRaceFormat[T]`:** Immutable `NamedTuple` (`stage_time_sec`,
     `random_stage_delay`, `unlimited_time`, `race_time_sec`, `overtime_sec`,
     `fields: T`) with `overtime_enabled` (`not self.unlimited_time and
-    self.overtime_sec != 0`).
-    `SafeRaceFormat.from_format(format_)` filters `format_.ruleset_fields`
-    against `ruleset.__meta__.fields` field names and runtime types, falling
-    back to dataclass defaults when persisted database fields are stale or
-    mismatched.
--   **`RaceRuleset[T, U]` (ABC) & `SlotResult[T]`:** Rulesets implement
+    self.overtime_sec != 0`). `SafeRaceFormat.from_format(format_)` builds
+    `fields` via `build_schema_instance(ruleset.__meta__.fields, raw_fields,
+    ignore_invalid=True)` from [Typed Field Schemas](fields.md), rejecting
+    invalid types (including `bool` for `int` fields), constraint violations,
+    and stale persisted keys so schema defaults apply.
+-   **`RaceRuleset[T, U]` (`Protocol`) & `SlotResult[T]`:** Structural
+    `typing.Protocol` requiring `__meta__: ClassVar[RulesetMeta]` plus
     `__init__`, `add_lap_record`, `remove_lap_record`, `is_slot_done`,
     `all_slots_finished`, `get_race_results`, `get_slot_result`, and
     `get_laps_iterable`. Results are returned as `SlotResult(position, slots,
@@ -221,18 +229,23 @@ crossing is treated as the start trigger rather than a completed lap.
 External plugins and built-in rulesets must import from `pulsarity.api.ruleset`
 rather than `pulsarity._core.race`. In addition to re-exporting `RaceRuleset`,
 `RulesetCustomFields`, `RulesetMeta`, `SafeRaceFormat`, `SlotResult`,
-`register_ruleset`, and all `metrics.py` helpers, `pulsarity.api.ruleset`
-provides:
+`register_ruleset`, all `metrics.py` helpers, and the [Typed Field
+Schemas](fields.md) primitives (`@field_schema`, `FieldSchema`, typed
+`*_field()` specifiers, `*FieldSpec`, and `FieldChoice`),
+`pulsarity.api.ruleset` provides:
 
 -   **`SoloLapsManager`:** Categorizes `FullLapData` into `ValueSortedDict`
     buckets by `TimerMode` (`PRIMARY` vs `SPLIT`) and overtime threshold
     (`lap.millis > race_time_sec * 1000`), caches `CombinedMetrics` and
     `build_score()`, and implements rich comparison operators for ranking.
--   **`SoloRulesetFields`:** Default `RulesetCustomFields` subclass with
-    `holeshot: bool = False` and `consecutive: int = 3`.
--   **`SoloRuleset[T, U]`:** Abstract `RaceRuleset` subclass that manages
-    per-slot `SoloLapsManager` instances, ranks slots by score (handling ties),
-    and caches `SlotResult[SoloResultData]`.
+-   **`SoloRulesetFields`:** `@field_schema` subclass of `RulesetCustomFields`
+    with `holeshot: bool = bool_field(default=False, display_name="Holeshot")`
+    and `consecutive: int = int_field(default=3, display_name="Consecutive
+    Laps", min=1)`.
+-   **`SoloRuleset[T, U]`:** Optional convenience base class implementing
+    `RaceRuleset[T, SoloResultData]` that manages per-slot `SoloLapsManager`
+    instances, ranks slots by score (handling ties), and caches
+    `SlotResult[SoloResultData]`.
 
 ---
 
@@ -240,13 +253,17 @@ provides:
 
 1.  **New solo ruleset:** Import `SoloRuleset`, `SoloLapsManager`,
     `SoloRulesetFields`, `RulesetMeta`, `SafeRaceFormat`, and `register_ruleset`
-    from `pulsarity.api.ruleset`. Subclass `SoloLapsManager` (implementing
-    `build_score()`), subclass `SoloRuleset` with `__meta__ =
-    RulesetMeta(uid=..., fields=...)`, and decorate with `@register_ruleset`.
-    Built-in rulesets live in `backend/pulsarity/_native/rulesets/` (see
-    `most_laps.py` for a minimal example) and are auto-imported at startup.
-2.  **Custom multi-slot or non-solo ruleset:** Subclass `RaceRuleset` directly
-    from `pulsarity.api.ruleset` and implement all abstract methods.
+    (plus `field_schema` and typed `*_field()` specifiers if adding custom
+    fields) from `pulsarity.api.ruleset`. Subclass `SoloLapsManager`
+    (implementing `build_score()`), subclass `SoloRuleset` with
+    `__meta__: ClassVar[RulesetMeta] = RulesetMeta(uid=..., fields=...)`, and
+    decorate with `@register_ruleset`. Built-in rulesets live in
+    `backend/pulsarity/_native/rulesets/` (see `most_laps.py` and
+    `first_to_lap.py` for examples) and are auto-imported at startup.
+2.  **Custom multi-slot or non-solo ruleset:** Implement the structural
+    `RaceRuleset` `Protocol` directly (no base-class inheritance required) with
+    `__meta__: ClassVar[RulesetMeta]` and a `@field_schema` subclass of
+    `RulesetCustomFields`, then decorate with `@register_ruleset`.
 3.  **Modifying race state or persistence:** Keep state transitions in
     `backend/pulsarity/_core/race/_state.py` and data/ORM coordination in
     `backend/pulsarity/_core/race/manager.py` without breaking

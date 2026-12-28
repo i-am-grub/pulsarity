@@ -9,6 +9,14 @@ from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
 from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events import client as client_events
 from pulsarity._core.events import server as server_events
+from pulsarity._core.race.ruleset import (
+    RaceRuleset,
+    RulesetCustomFields,
+    RulesetMeta,
+    SafeRaceFormat,
+    SlotResult,
+    register_ruleset,
+)
 from pulsarity._core.timing_interface.timer_interface import (
     ConnectionStatus,
     FullLapData,
@@ -18,6 +26,7 @@ from pulsarity._core.timing_interface.timer_interface import (
 from pulsarity._core.user_interface.elements import UIButtonField, UIETree
 from pulsarity._core.user_interface.pages import UIPage
 from pulsarity.api import events as api_events
+from pulsarity.api import ruleset as api_ruleset
 from pulsarity.api import timing as api_timing
 from pulsarity.api import ui as api_ui
 
@@ -86,6 +95,24 @@ def test_api_timing_reexports_public_contract_without_core_internals() -> None:
     assert api_timing.ConnectionStatus is ConnectionStatus
     assert not hasattr(api_timing, "TimerInterfaceManager")
     assert not hasattr(api_timing, "_TimerSink")
+
+
+def test_api_ruleset_reexports_public_contract_without_core_internals() -> None:
+    """pulsarity.api.ruleset exports every symbol in __all__ and hides managers."""
+    assert len(api_ruleset.__all__) > 0
+    for name in api_ruleset.__all__:
+        assert hasattr(api_ruleset, name), f"Missing exported symbol: {name}"
+
+    assert api_ruleset.RaceRuleset is RaceRuleset
+    assert api_ruleset.RulesetCustomFields is RulesetCustomFields
+    assert api_ruleset.RulesetMeta is RulesetMeta
+    assert api_ruleset.SafeRaceFormat is SafeRaceFormat
+    assert api_ruleset.SlotResult is SlotResult
+    assert api_ruleset.register_ruleset is register_ruleset
+    assert api_ruleset.field_schema is api_timing.field_schema
+    assert api_ruleset.bool_field is api_timing.bool_field
+    assert api_ruleset.int_field is api_timing.int_field
+    assert not hasattr(api_ruleset, "RaceRulesetManager")
 
 
 async def test_client_heartbeat_echoes_event_id_and_uuid() -> None:
