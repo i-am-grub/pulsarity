@@ -221,7 +221,6 @@ class RaceManager:
                     slot_id=lap.node_index,
                     millis=lap.millis,
                     timer_index=lap.timer_index,
-                    timer_identifier=lap.timer_identifier,
                 )
                 for lap in self._ruleset.get_laps_iterable()
             )
