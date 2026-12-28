@@ -44,7 +44,7 @@ class Role(_PulsarityBase):
         Returns:
             The set of permissions
         """
-        return set(await self.permissions.all().values_list("value", flat=True))  # ty: ignore[invalid-explicit-return]
+        return set(await self.permissions.all().values_list("value", flat=True))
 
     async def add_permissions(self, *permissions: Permission) -> None:
         """Set the permissions for a role. Overwrites any previous values.

@@ -41,7 +41,7 @@ class Permission(_PulsarityBase):
                     if e not in permissions:
                         yield Permission(value=e, persistent=persistent)
 
-        permissions: set[str] = set(await cls.all().values_list("value", flat=True))  # ty: ignore[invalid-assignment]
+        permissions: set[str] = set(await cls.all().values_list("value", flat=True))
 
         await cls.bulk_create(generate_permissions())
 
