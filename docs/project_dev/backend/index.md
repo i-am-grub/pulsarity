@@ -36,12 +36,13 @@ flowchart LR
     click Events "websockets.html#architecture-message-flow" "Event Broker & Dispatch"
     click Race "race.html" "Race Management, State Machine & Rulesets"
     click DB "database.html" "Database Schema & ORM Entities"
+    click TimerIF "timing.html" "Timer Interface & Manager"
     click PluginAPI "../../plugin_dev/index.html" "Plugin Development API"
 
     classDef linked stroke-width:2px
     classDef unlinked stroke-dasharray: 5 5
-    class REST,WS,Events,Race,DB,PluginAPI linked
-    class TimerIF,UIRegistry,Plugins unlinked
+    class REST,WS,Events,Race,DB,TimerIF,PluginAPI linked
+    class UIRegistry,Plugins unlinked
 ```
 
 > [!NOTE]
@@ -66,8 +67,13 @@ flowchart LR
     `system` (auth/RBAC) and `event` (race hierarchy, telemetry, and EAV
     attributes).
 -   **Timer Interface & UI Registry (`timing_interface/`, `user_interface/`):**
-    Hardware timing manager feeding `RaceManager` and in-memory registries for
-    server- and plugin-defined UI pages and elements.
+    `asyncio`-native `TimerInterface` protocol, `TimerInterfaceManager`
+    lifecycle/indexing feeding `RaceManager`, and in-memory registries for UI
+    pages and elements.
+-   **Shared Utilities (`utils/fields.py`):** Reusable [Typed Field
+    Schemas](fields.md) (`@field_schema`, typed `*_field()` specifiers, static
+    and dynamic choice resolution, and validation helpers) used across timing
+    interfaces and configurable subsystems.
 -   **Plugin API (`pulsarity.api`):** Stable public interface used by built-in
     `_native/` modules and external community plugins.
 

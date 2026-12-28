@@ -5,7 +5,7 @@ from typing import override
 
 import pytest
 from pulsarity._core.race.metrics import CombinedMetrics, ConsecutiveMetric
-from pulsarity._core.timing_interface.timer_manager import FullLapData
+from pulsarity._core.timing_interface.timer_interface import FullLapData
 from pulsarity.api.ruleset import (
     RulesetMeta,
     SafeRaceFormat,
@@ -19,7 +19,12 @@ from pulsarity.api.ruleset import (
 
 def _lap(millis: int, *, slot: int = 0, timer_index: int = 0) -> FullLapData:
     """Create a FullLapData instance (timer_index=0 is PRIMARY, >0 is SPLIT)."""
-    return FullLapData(millis, slot, "timer", timer_index)
+    return FullLapData(
+        millis=millis,
+        node_index=slot,
+        timer_identifier="timer",
+        timer_index=timer_index,
+    )
 
 
 def _fmt(

@@ -201,7 +201,9 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
 ### Metric Helpers (`metrics.py`)
 
 All helpers in `metrics.py` are pure functions operating on `FullLapData`
-sequences. They are **not** lap-timestamp aware (callers must pass
+sequences (frozen, ordered, keyword-only dataclasses defined in
+`timing_interface/timer_interface.py` and re-exported by
+`pulsarity.api.timing`). They are **not** lap-timestamp aware (callers must pass
 chronologically sorted `sorted_lap_data`). When `holeshot=True`, the first
 crossing is treated as the start trigger rather than a completed lap.
 

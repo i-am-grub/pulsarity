@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 from pulsarity._core.race import metrics
 from pulsarity._core.race.metrics import CombinedMetrics, ConsecutiveMetric
-from pulsarity._core.timing_interface.timer_manager import FullLapData
+from pulsarity._core.timing_interface.timer_interface import FullLapData
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -13,7 +13,10 @@ if TYPE_CHECKING:
 
 def _laps(timestamps: Sequence[int]) -> list[FullLapData]:
     """Build primary-timer FullLapData instances from millisecond timestamps."""
-    return [FullLapData(ms, 0, "timer", 0) for ms in timestamps]
+    return [
+        FullLapData(millis=ms, node_index=0, timer_identifier="timer", timer_index=0)
+        for ms in timestamps
+    ]
 
 
 _SAMPLE = (50, 150, 300, 400, 600, 800, 1000)
