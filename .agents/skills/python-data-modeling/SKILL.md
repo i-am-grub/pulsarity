@@ -1,122 +1,89 @@
 ---
 name: python-data-modeling
 description: >-
-  Model Python data structures and stateless transformations using standard
-  library primitives (dataclass, NamedTuple, TypedDict, Enum/Flag), lookup
-  tables, and pure calculation functions instead of third-party validation
-  libraries or ad-hoc dicts. Use when designing, refactoring, testing, or
-  reviewing Python data models, configuration schemas, state enums, or
-  stateless computation helpers.
+  Model Python 3.14+ data structures and stateless transformations using
+  standard library primitives (dataclass, NamedTuple, TypedDict, Enum/Flag,
+  Protocol), lookup tables, and pure functions instead of third-party
+  validation libraries or ad-hoc dicts. Use when designing, refactoring, or
+  reviewing Python data models, configs, state enums, interfaces, or stateless
+  computation helpers.
 ---
 
-# Python Data Modeling
+# Python Data Modeling (Python 3.14–3.15)
 
-Model Python domain records with **explicit, immutable standard library data
-structures**, keep stateless calculations in **pure functions**, and use
-**declarative tables** for dispatch and transitions. Prefer standard library
-primitives (`dataclass`, `NamedTuple`, `TypedDict`, `Enum`, `Flag`, `dict`,
-`tuple`) over third-party validation libraries (such as Pydantic) or ad-hoc
-untyped dictionaries.
+Model domain records with **explicit, immutable standard library data
+structures**, keep stateless calculations in **pure functions**, and prefer
+**declarative tables** over sprawling branch chains. Never add Pydantic,
+`attrs`, or third-party validation libraries.
 
 > [!NOTE]
-> Use `ABC`s, Strategy, or Template Method patterns when designing extensible
-> plugin or API boundaries (such as rulesets or command/event interfaces). Apply
-> the guidelines below to the data structures, state representations, and
-> stateless helpers within and around those boundaries.
+> Use `ABC` for nominal, extensible plugin boundaries that share base behavior
+> or enforce `issubclass` registration (such as `pulsarity.api.ruleset`). Use
+> `typing.Protocol` for structural typing across decoupled internal seams,
+> duck-typed collaborators, or lightweight test fakes without inheritance
+> coupling.
 
 ## Core Principles
 
-### 1. Choose the Right Stdlib Data Structure
+### 1. Choose the Simplest Stdlib Primitive
 
-Pick the simplest standard library container that expresses the shape and
-constraints of your data:
-
-| Structure | Use When | Key Defaults / Idioms |
+| Structure | Use When | Defaults / Idioms |
 | :--- | :--- | :--- |
 | `@dataclass(frozen=True, slots=True)` | Primary domain records, events, configs | `frozen=True`, `slots=True`, `kw_only=True` for >3 fields |
-| `NamedTuple` | Lightweight fixed-shape tuples, multi-value returns, log entries | Unpackable, hashable, minimal memory overhead |
-| `TypedDict` | Unparsed JSON/dict boundaries, external payloads | Validate/convert at the boundary into `dataclass` |
-| `@unique class ...(Enum)` / `Flag` | Finite states, modes, composite bitmask states | Composite aliases on `Flag` (e.g., `ACTIVE = RUNNING \| GRACE`); compare by identity (`is` / `is not`), except `IntEnum` which supports integer equality (`==` / `!=`) |
-| `dict` / `set` / `tuple` | Lookups, registries, deduplication, immutable sequences | Prefer `Sequence[T]` / `Mapping[K, V]` in function signatures |
-| Generators (`Iterator[T]` / `Iterable[T]`) | Single-pass streams, lazy filtering/mapping, read-only views | Use `yield` / `yield from` / generator expressions to conserve memory |
+| `NamedTuple` | Compact fixed records, multi-value returns | Unpackable, hashable, minimal memory overhead |
+| `TypedDict` | Unparsed JSON/dict boundaries | Parse into a frozen `dataclass` at the edge |
+| `@unique class ...(Enum)` / `Flag` | Finite states or composite bitmask sets | Composite aliases on `Flag`; compare by `is` / `is not` (except `IntEnum`, which supports `==`) |
+| `dict` / `set` / `tuple` | Lookups, deduplication, immutable sequences | Accept `Sequence[T]` / `Mapping[K, V]` in signatures |
+| Generators (`Iterator[T]` / `Iterable[T]`) | Single-pass streams, lazy read-only views | `yield` / `yield from` / generator expressions |
+| `typing.Protocol` | Structural interfaces, decoupled seams, test fakes | Keep narrow and consumer-defined; avoid `@runtime_checkable` unless `isinstance()` is truly needed (checks attribute presence only, not signatures) |
 
-For detailed examples, see
-[Data Modeling Patterns](./references/data-modeling.md).
+**Simplicity threshold:** Earn every abstraction. Only introduce
+`@dataclass_transform` registries, `Flag` masks, custom containers, or
+`Protocol`s when multiple variants, collaborators, or test boundaries genuinely
+benefit; otherwise prefer a plain function, concrete type, `Callable`,
+`dataclass`, or typed `dict[K, V]` lookup.
 
-### 2. Keep Stateless Logic Pure and Stateful Classes Slotted
+### 2. Pure Core, Slotted Imperative Shell
 
--   **Extract pure calculations:** Write stateless domain calculations and
-    transformations (metrics, scoring helpers, parsers, filters) as **pure
-    functions** over `Sequence`/`Iterable`/`Mapping` inputs that return new
-    values or `NamedTuple`/`dataclass` records without mutating caller inputs or
-    performing I/O.
--   **Design for effortless testing:** Pure functions require no mocks or
-    monkeypatching, run instantaneously, and support clean
-    `pytest.mark.parametrize` cases and order-independent execution.
--   **Keep stateful classes lean:** When a component genuinely owns mutable
-    state (e.g., a cache, connection tracker, or state machine), declare
-    `__slots__`, keep the mutable surface small, and store history or entries
-    using immutable records.
--   **Stream with generators to conserve memory:** Use `yield`, `yield from`,
-    and generator expressions for single-pass pipelines and read-only collection
-    views instead of allocating intermediate `list`s or `tuple`s. Accept
-    `Iterable[T]` when a function only needs one forward pass, `Sequence[T]` when
-    it needs `len()`, indexing, or multiple passes, and return `tuple[T, ...]`
-    when callers must reuse, index, or cache the result.
+-   **Extract pure calculations:** Write metrics, scoring, parsing, and
+    filtering as pure functions over `Sequence`/`Iterable`/`Mapping` inputs
+    returning new values or immutable records—no I/O, no ambient clock/env
+    reads, no mutating caller inputs. Pass timestamps, RNGs, or config as
+    explicit arguments.
+-   **Stream when memory matters:** Accept `Iterable[T]` for single-pass
+    functions and `Sequence[T]` when `len()`, indexing, or multiple passes are
+    needed. Return an `Iterator[T]` / `Iterable[T]` for single-pass streams and
+    `tuple[T, ...]` when callers reuse, index, or cache results.
+-   **Keep stateful classes slotted and lean:** Declare `__slots__` (and
+    `@final` where inheritance is unintended), keep mutable state minimal, and
+    store history entries as immutable records.
 
-For detailed examples and testing patterns, see
-[Pure vs. Impure Function Design](./references/pure-vs-impure.md).
+### 3. Tables Over Branch Chains
 
-### 3. Prefer Tables for Dispatch and Transitions
+-   Replace multi-branch `if/elif` chains with `dict` dispatch or
+    `(state, trigger) -> next_state` transition tables where adding cases
+    should be a data edit rather than control-flow surgery.
+-   Use `@dataclass_transform(frozen_default=True)` registries when modules or
+    plugins register many typed event or command classes.
 
--   **Dispatch tables:** Map keys (`Enum`, `str`, `type`) to callables or
-    handler configs in a `dict` instead of long `if/elif` chains.
--   **Rule & transition tables:** Express state transitions, tier rules, or
-    validation mappings as data (dicts or tuples) so new cases require adding
-    data rather than control-flow branches.
--   **Decorator registries:** Use `@dataclass_transform(frozen_default=True)`
-    with a registry `dict` when modules or plugins declare typed message,
-    event, or command variants.
+### 4. Python 3.14–3.15 Type Hygiene
 
-For detailed examples, see
-[Table-Driven Logic & Pure Pipelines](./references/table-driven-and-pipelines.md).
+-   Use PEP 695 generics (`class Result[T]:`, `def index_by[K, V](...)`) and
+    `type` aliases (`type Handler = Callable[[Request], Response]`).
+-   Use `Self`, `@override`, and `Protocol` (never `object` + `# type: ignore`).
+-   Python 3.14 defers annotations natively (PEP 649); place type-only imports
+    (`collections.abc`, `typing` protocols, type-only module imports) under
+    `if TYPE_CHECKING:` to satisfy `ruff` (`TC001`–`TC003`) and minimize
+    runtime imports.
+-   Compare `Enum` / `Flag` members with `is` / `is not` (except `IntEnum`).
 
-### 4. Modern Python 3.12+ Type Hygiene
+For verified Python 3.14 code examples, see
+[Data Modeling & Pipeline Patterns](./references/patterns.md).
 
--   Use PEP 695 type parameter syntax (`class Result[T]:`,
-    `def index_by[K, V](...)`) and `type` statements
-    (`type Handler = Callable[[Request], Response]`).
--   Use `Self` for comparison/factory methods and `@override` on overridden
-    methods.
--   Compare Python `Enum` and `Flag` members by identity (`is` / `is not`)
-    instead of equality (`==` / `!=`), except for `IntEnum` (which supports
-    integer equality).
--   Guard type-only imports (`collections.abc`, `typing` protocols) under
-    `if TYPE_CHECKING:` to keep runtime imports minimal.
+## Guardrails & Verification
 
-## Anti-Patterns to Avoid
-
--   **Third-party schema bloat:** Do not add Pydantic, `attrs`, or custom
-    validation frameworks when stdlib `dataclass` + explicit boundary parsing
-    suffice.
--   **Parallel boolean flags:** Replace
-    `is_running: bool, is_paused: bool, is_overtime: bool` with a single `Enum`
-    or `Flag`.
--   **Anemic OOP wrappers:** Avoid classes that only wrap a `dict` with trivial
-    getters/setters when a `dataclass`, `NamedTuple`, or `TypedDict` works.
--   **Hidden mutation:** Avoid mutating caller-owned lists/dicts inside helper
-    functions; return new tuples/lists or explicit result records.
-
-## Design Checklist
-
-Before finalizing Python code, verify:
-
-1.  Are domain records modeled with `dataclass(frozen=True, slots=True)`,
-    `NamedTuple`, `TypedDict`, or `Enum`/`Flag`?
-2.  Are stateless calculations written as pure functions over
-    `Sequence`/`Iterable`/`Mapping` without hidden mutation or I/O, using
-    generators for single-pass streams where memory conservation matters?
-3.  Are multi-branch `if/elif` blocks replaced by lookup/dispatch tables or
-    registries where appropriate?
-4.  Do stateful classes define `__slots__` and keep their mutable surface
-    minimal?
+-   Avoid third-party validation libraries, parallel boolean flags (replace with
+    `Enum`/`Flag`), anemic dict-wrapper classes, mutating caller arguments, and
+    `# type: ignore` workarounds.
+-   Verify `uv run ruff format --check --diff`, `uv run ruff check`, and
+    `uv run ty check`.

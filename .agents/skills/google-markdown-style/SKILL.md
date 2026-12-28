@@ -2,53 +2,37 @@
 name: google-markdown-style
 description: >-
   Author, format, and review Markdown documentation according to the Google
-  Markdown Style Guide (https://google.github.io/styleguide/docguide/style.html).
-  Use when creating, editing, or reviewing READMEs, guides, or any `.md` files
-  in the repository.
+  Markdown Style Guide and Pulsarity's Sphinx/MyST docs conventions (`docs/`).
+  Use when creating, editing, or reviewing READMEs, guides, architecture docs,
+  or any `.md` files in the repository.
 ---
 
-# Google Markdown Style Guide
+# Markdown and Sphinx/MyST Style Guide
 
-Write Markdown that is readable in raw source, portable across renderers,
-simple to remember, and maintainable over time. Follow the conventions from the
-[Google Markdown Style Guide][gstyle] when authoring or reviewing `.md` files.
+Write Markdown that is readable in raw source, consistent across renderers, and
+compatible with Pulsarity's Sphinx + MyST documentation pipeline. Follow the
+[Google Markdown Style Guide][gstyle] alongside the repository's Sphinx/MyST
+conventions below.
 
-## Document Layout
+## Document Layout and Wrapping
 
-Structure standalone documentation pages in this order:
+-   **Structure:** Start with a single `#` H1 heading matching the document's
+    topic, followed by a concise 1–3 sentence introduction, `##`+ sections, and
+    an optional `## See also` section at the bottom. Never use a second H1 or
+    `[TOC]` (unsupported by both GitHub and Sphinx/MyST).
+-   **80-character prose limit:** Wrap prose lines at 80 characters when
+    possible. Exceptions include long URLs, tables, headings, and code blocks
+    that cannot wrap cleanly.
+-   **Whitespace:** Never leave trailing spaces, never use two trailing spaces
+    for hard line breaks, and end every file with a single newline.
 
-1.  **Title (`# H1`):** One H1 heading at the top matching or closely matching
-    the filename.
-2.  **Introduction:** 1–3 sentences giving a high-level overview of the topic.
-3.  **Table of contents:** Place `[TOC]` immediately after the introduction if
-    the target renderer supports it.
-4.  **Sections (`## H2`+):** Organize body content under H2 and deeper
-    headings. Never use a second H1.
-5.  **See also:** Optional `## See also` section at the bottom for follow-up or
-    related links.
+## Headings, Lists, Code, and Tables
 
-## Line Length and Whitespace
-
--   **80-character limit:** Wrap prose lines at 80 characters when possible.
-    Exceptions include long URLs, tables, headings, and code blocks that cannot
-    be wrapped cleanly.
--   **No trailing whitespace:** Do not leave trailing spaces at the end of
-    lines. Never use two trailing spaces for a line break (editors and linters
-    strip them); use a paragraph break or, sparingly, a trailing `\`.
-
-## Headings
-
--   Use ATX-style headings (`#`, `##`, `###`) rather than Setext underlines
-    (`===`, `---`).
--   Use a single `#` H1 per document; use `##` and deeper for all subsections.
--   Keep heading text unique and descriptive.
-
-## Lists
-
--   **Ordered lists:** Use real sequential numbering (`1.`, `2.`, `3.`), not
-    repeated `1.`.
--   **Indentation:** Indent nested lists (both bulleted and numbered) and
-    multi-paragraph list continuations by **4 spaces** so text aligns cleanly:
+-   **Headings:** Use ATX headings (`#`, `##`, `###`), never Setext underlines
+    (`===`, `---`). Keep heading text unique and descriptive.
+-   **Lists:** Use sequential numbering (`1.`, `2.`, `3.`), not repeated `1.`.
+    Indent nested lists, multi-paragraph continuations, and fenced code blocks
+    inside lists by **4 spaces** per level:
 
     ```markdown
     1.  First item.
@@ -59,49 +43,54 @@ Structure standalone documentation pages in this order:
     2.  Second item.
     ```
 
-## Code and Escaping
+-   **Code & escaping:** Use backticks (`` `code` ``) for identifiers, paths,
+    and flags. Always use fenced code blocks (```` ``` ````) with an explicit
+    language tag (`python`, `ts`, `bash`, `text`, `protobuf`, `mermaid`). Omit
+    leading `$` prompts in copyable shell snippets and escape line continuations
+    with `\`.
+-   **Links:** Anchor descriptive words naturally—never use "here", "link", or
+    bare URLs as link text, and strip tracking query params. Use reference links
+    sparingly (for long URLs or tables).
+-   **Tables & HTML:** Use tables only for genuinely tabular data, keep cells
+    concise, and avoid raw HTML unless Markdown cannot express the layout.
 
--   **Inline code:** Use backticks (`` `code` ``) for identifiers, filenames,
-    flags, and escaping special characters instead of backslash-escaping.
--   **Fenced code blocks:** Always prefer fenced code blocks (```` ``` ````)
-    over 4-space indented code blocks.
--   **Language tags:** Always declare the language on fenced code blocks (for
-    example, ```` ```python ````, ```` ```bash ````, ```` ```text ````).
--   **Shell snippets:** Escape newlines with `\` in multi-line commands meant
-    for copy-pasting, and omit leading `$` prompts when users will copy the
-    block.
--   **Code blocks in lists:** Indent fenced blocks by 4 spaces per nesting level
-    so they do not break list numbering.
+## Sphinx and MyST Conventions (`docs/`)
 
-## Links
+Documentation under `docs/` builds via Sphinx (`docs/conf.py`) into
+`backend/pulsarity/docs` (served at `/docs`):
 
--   **Descriptive anchor text:** Anchor meaningful words naturally in the
-    sentence. Never use "here", "link", or bare URLs as link text.
--   **Clean URLs:** Remove unnecessary query or tracking parameters.
--   **Relative paths:** Avoid `../../` relative paths across directories;
-    prefer same-directory or root-relative paths where supported.
--   **Reference links:** Use reference-style links (`[text][ref]`) sparingly,
-    primarily for very long URLs or inside tables.
+-   **Relative links are required in `docs/`:** Unlike standalone web docs,
+    Sphinx/MyST resolves relative paths across directories (e.g.,
+    `../README.md`, `../../plugin_dev/index.html`) and breaks on root-relative
+    `/docs/...` links.
+-   **Enabled MyST extensions:** `docs/conf.py` enables:
+    -   `alert`: GitHub-style admonitions (`> [!NOTE]`, `> [!IMPORTANT]`,
+        `> [!WARNING]`, `> [!CAUTION]`) rather than `> **Note:**`.
+    -   `substitution`: `|version|` and `|release|` placeholders.
+    -   `myst_fence_as_directive = ["mermaid"]`: plain ```` ```mermaid ````
+        fences render as Mermaid diagrams.
+-   **Directives & cross-references:** Use MyST colon/fence directives
+    (```` ```{toctree} ````, ```` ```{include} ````, ```` ```{eval-rst} ````)
+    and Python domain roles (`{py:mod}`, `{py:func}`, `{py:class}`) when
+    linking to `pulsarity.api` references.
+-   **Mermaid diagrams:** Quote node labels containing parentheses or brackets
+    (`REST["REST API (webserver/http.py)"]`), avoid HTML tags in labels, and
+    use relative `.html` targets in `click` directives.
+-   **Verify doc builds:** When changing `docs/` structure, directives,
+    diagrams, or `pulsarity.api` docstrings, build the HTML docs to confirm
+    there are no broken refs or warnings:
 
-## Tables and HTML
+    ```bash
+    uv run sphinx-build -b html -d docs/_build/doctrees docs backend/pulsarity/docs
+    ```
 
--   **Use tables sparingly:** Only use tables for genuinely tabular data that
-    benefits from quick scanning. Prefer lists when a list is clearer.
--   **Keep cells concise:** Markdown tables do not wrap cell text cleanly
-    across lines; keep cell values short and use reference links if needed.
--   **Prefer Markdown to HTML:** Avoid raw HTML tags unless strictly necessary
-    (such as complex tables that Markdown cannot express).
+## Verification
 
-## Review Checklist
-
-Before finalizing any Markdown file, verify:
-
-1.  There is exactly one `#` H1 heading and all headings use ATX syntax.
-2.  Prose wraps at 80 characters (aside from URLs, tables, and code blocks).
-3.  Lines have no trailing whitespace.
-4.  Ordered lists use `1.`, `2.`, `3.` and nested items use 4-space indents.
-5.  All code blocks are fenced with an explicit language tag.
-6.  Links use descriptive anchor text and clean URLs.
-7.  No unnecessary raw HTML is used.
+-   Single `#` H1, ATX headings only, no `[TOC]`, trailing newline present, and
+    no trailing whitespace.
+-   Prose wrapped at 80 characters, sequential ordered lists, 4-space nested
+    indents, and fenced code blocks with language tags.
+-   Links use descriptive anchor text (and relative paths inside `docs/`).
+-   MyST directives, alerts, and Mermaid blocks build cleanly under Sphinx.
 
 [gstyle]: https://google.github.io/styleguide/docguide/style.html

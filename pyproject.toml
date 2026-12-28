@@ -125,6 +125,7 @@ all = "error"
 
 [tool.ruff.lint]
 exclude = [
+    ".agents/*",
     "docs/*",
     "backend/pulsarity/docs/*",
     ".mypy_cache",
@@ -197,7 +198,10 @@ ignore = ["COM812"]
 
 [tool.ruff.format]
 docstring-code-format = true
-exclude = ["backend/pulsarity/_core/_protobuf/*"]
+exclude = [
+    ".agents/*",
+    "backend/pulsarity/_core/_protobuf/*",
+]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

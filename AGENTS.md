@@ -5,9 +5,10 @@
 -   **Read `CONTRIBUTING.md` first:** Before making any changes, read
     `CONTRIBUTING.md` at the repository root and follow its repository
     structure, setup, architectural conventions, and PR standards.
--   **Backend architecture reference:** See `docs/development/architecture.md`
-    for the backend startup lifecycle, `pulsarity._core.ctx` state, subsystem
-    map, and end-to-end data flows.
+-   **Architecture reference:** See `docs/project_dev/index.md`
+    (`docs/project_dev/backend/index.md` and
+    `docs/project_dev/frontend/index.md`) for system boundaries, subsystem
+    maps, and end-to-end data flows.
 -   **Check `.agents/` if present:** If an `.agents/` directory exists, inspect
     it for domain-specific skills, workflows, or prompts relevant to the area
     you are modifying.
@@ -23,33 +24,50 @@
     `bun.lock`, and `.prettierignore` live at the repository root so all
     `bun run` commands work from the root (`bun run build` outputs to
     `backend/pulsarity/frontend/`). Generated frontend protobuf modules under
-    `frontend/src/protobuf/` are gitignored and generated via `bun run proto:gen`
-    (also run automatically on `bun install` via `prepare`).
+    `frontend/src/protobuf/` are gitignored and generated via
+    `bun run proto:gen` (also run automatically on `bun install` via
+    `prepare`).
 -   `localization/` is a standalone `uv` workspace member
     (`pulsarity-localization`) with intentionally unpinned dependencies in
-    `localization/pyproject.toml` and an `MIT` license (root project is
-    `Apache-2.0`).
+    `localization/pyproject.toml`.
 
 ## Critical Agent Rules
 
--   **Python Data Modeling:** Model backend data structures using Python
-    standard library primitives (`dataclass`, `NamedTuple`, `TypedDict`,
-    `Enum`/`Flag`, `dict`, `tuple`) following
-    `.agents/skills/python-data-modeling/SKILL.md`. Never add Pydantic or
-    third-party data validation libraries.
+-   **Simplicity & deletion over layering:** Favor the simplest direct solution
+    with less code over adding wrappers, speculative abstractions, or extra
+    indirection for a single use case. Inside internal code
+    (`backend/pulsarity/_core/`, `frontend/src/`), prefer updating callers and
+    deleting dead code, unused branches, or obsolete helpers rather than
+    keeping compatibility shims (while preserving stability on public/wire
+    boundaries like `backend/pulsarity/api/` and `protobuf/`). Keep cleanup
+    scoped to the area you are changing so PRs stay focused.
+-   **Backend architecture & data modeling:** Model backend data structures
+    using Python standard library primitives (`dataclass`, `NamedTuple`,
+    `TypedDict`, `Enum`/`Flag`, `dict`, `tuple`) following
+    `.agents/skills/python-data-modeling/SKILL.md`—never add Pydantic or
+    third-party validation libraries. Follow
+    `.agents/skills/pulsarity-backend/SKILL.md` for free-threaded Python
+    (`3.14t`/`3.15t`) concurrency, Starlette `@endpoint`/WebSocket handlers,
+    Tortoise ORM conventions, and `pulsarity.api` hygiene.
 -   **Plugin API stability (`backend/pulsarity/api/`):** Do not introduce
     breaking changes to `backend/pulsarity/api/` unless explicitly requested.
     Any change to this interface requires updating plugin documentation in
-    `docs/` and tests in `tests/`.
--   **Coupled updates:** Whenever you modify behavior, update the corresponding
-    tests in `tests/` and documentation in `docs/` in the same task.
--   **Requirement-driven testing:** Derive tests from requirements, docs, and
-    contracts—not by mirroring existing implementation code. Verify bugfix and
-    new-feature tests fail when the desired behavior is absent or broken, and
-    pair fast unit tests with vertical-slice integration or E2E coverage
-    following `.agents/skills/effective-pytest/SKILL.md`,
-    `.agents/skills/effective-vitest/SKILL.md`, and
-    `.agents/skills/effective-playwright/SKILL.md`.
+    `docs/plugin_dev/` and tests in `tests/`.
+-   **Coupled updates & docs:** Whenever you modify behavior, update the
+    corresponding tests in `tests/` (or colocated `*.test.ts`) and
+    documentation in `docs/` in the same task, following
+    `.agents/skills/google-markdown-style/SKILL.md` for Markdown and
+    Sphinx/MyST conventions.
+-   **Requirement-driven testing:** Derive tests from requirements, docs,
+    protobuf schemas, and domain invariants—never by mirroring existing
+    implementation code. If requirements or edge-case contracts are ambiguous,
+    ask the user instead of guessing. Verify bugfix and new-feature tests fail
+    when the desired behavior is absent or broken (red-to-green), cover both
+    positive and negative paths, and pair focused unit tests with
+    vertical-slice integration coverage following
+    `.agents/skills/effective-pytest/SKILL.md` (backend) and
+    `.agents/skills/effective-vitest/SKILL.md` (frontend). Playwright E2E is
+    planned but not yet installed in this repository.
 -   **Localization default (`en-us`):**
     `localization/src/pulsarity_localization/locals/en-us.json` is the default
     and fallback locale pack. Whenever a new `messages` or `pluralization` key
@@ -69,25 +87,18 @@
 ## Protocol Buffers Workflow
 
 -   All REST API and WebSocket payloads use Protocol Buffers defined in
-    `protobuf/`.
--   Follow the regeneration workflow in `protobuf/README.md` when modifying
-    `.proto` files, committing regenerated Python files under
-    `backend/pulsarity/_core/_protobuf/` alongside `.proto` changes (frontend
-    TypeScript protobuf files under `frontend/src/protobuf/` are gitignored and
-    regenerated locally and in CI via `bun run proto:gen`).
--   **Python import path fix:** Generated files in
-    `backend/pulsarity/_core/_protobuf/` may require manual edits after `protoc`
-    to fix import paths when a `.proto` file imports another custom `.proto`
-    file (for example, `import pulsarity._core._protobuf.ui_pb2 as ui__pb2`). Do
-    not make other manual edits to generated files.
--   Verify protobuf changes with `uv run ty check`, `uv run pytest`,
-    `bun run proto:gen`, `bun run type-check`, and `bun run test` after
-    regenerating.
--   **Backend HTTP/WS payload changes:** Because the frontend relies on synced
-    protobuf schemas and lightweight boundary mappers (including direct decoded
-    Protobuf-ES messages on bulk/hot paths), verify affected consumers under
-    `frontend/src/api/` whenever changing backend HTTP/WS response shapes,
-    status codes, or omitted submessages.
+    `protobuf/`. Follow `.agents/skills/protobuf-contracts/SKILL.md` and
+    `protobuf/README.md` for wire-safe schema evolution, dual codegen, and
+    cross-stack verification.
+-   Commit regenerated Python bindings under
+    `backend/pulsarity/_core/_protobuf/` (applying only the
+    `pulsarity._core._protobuf.*` import-path fix when one `.proto` imports
+    another); regenerate gitignored frontend TypeScript modules via
+    `bun run proto:gen`.
+-   Verify protobuf and HTTP/WS payload changes across affected
+    `frontend/src/api/` consumers with `uv run ty check`, `uv run pytest`,
+    `bun run proto:gen`, `bun run type-check`, `bun run lint`, and
+    `bun run test`.
 
 ## Verification Commands
 
@@ -113,9 +124,9 @@ bun run build
 ```
 
 For tests, run targeted `uv run pytest <path>` subsets during development for
-speed (tests for the race state machine and authentication requests—which include
-artificial security delays—can take a while). Run the full test suite before
-opening a pull request:
+speed (tests for the race state machine and authentication requests—which
+include artificial security delays—can take a while). Run the full test suite
+before opening a pull request:
 
 ```bash
 uv run pytest

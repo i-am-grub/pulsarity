@@ -1,85 +1,59 @@
 ---
 name: effective-pytest
 description: >-
-  Write isolated, maintainable, high-signal Python tests with pytest. Covers
-  requirement-driven verification, behavior-driven assertions, vertical-slice
-  integration, parameterization, fixture design, async tests, test doubles,
-  and debugging order-dependent failures. Use when writing, refactoring, or
-  debugging tests in `tests/`.
+  Write isolated, maintainable, high-signal Python tests with pytest in
+  `tests/`. Covers observable behavior, vertical-slice integration, pure-logic
+  edge cases, `tests/conftest.py` fixtures, async/free-threaded hygiene, and
+  `pytest-randomly` debugging. Use when writing, refactoring, or debugging
+  backend tests.
 ---
 
 # Effective Pytest Design
 
-Write tests that prove **desired system behavior** is present and correct, run
-**in any order**, and fail with **clear diagnostics**. Derive expectations from
-requirements and contracts rather than existing code, and prefer real
-lightweight boundaries and explicit data over brittle mocks or duplicated test
-boilerplate.
+Follow the universal requirement-driven testing rules in `AGENTS.md` (derive
+cases from specs/schemas rather than existing code, ask on ambiguity, verify
+red-to-green failures, and cover both allowed and rejected paths). Apply the
+backend-specific pytest conventions below.
 
-## Core Principles
+## Core Practices
 
-### 1. Derive Tests From Requirements, Not Existing Code
+### 1. Observable Behavior and Vertical Slices
 
--   **Anchor expectations to the spec:** Define test cases from the developer's
-    requirements, docs, protobuf schemas, and domain invariants—not by reading
-    an existing function and encoding whatever it currently does as `expected`.
-    When the implementation disagrees with the requirement, treat it as a
-    product bug to fix or report rather than a test to weaken.
--   **Ask when requirements are ambiguous:** If the intended behavior or
-    edge-case contract cannot be confidently determined from the prompt, docs,
-    schemas, or domain invariants, ask the user what the intended design is
-    instead of guessing or encoding the current implementation's behavior.
--   **Prove tests can fail (red-to-green):** For bugfixes, write a failing test
-    that reproduces the defect before applying the fix. For new features,
-    verify that the assertions fail when the requested capability is absent or
-    broken.
--   **Cover every acceptance criterion, positive and negative:** Explicitly
-    verify what the system must allow, reject, persist, and broadcast—not just
-    the branches that happen to exist in the current implementation.
+-   **Assert observable outcomes:** Check return values, state transitions,
+    persisted SQLite rows, emitted events, or HTTP/WebSocket protobuf
+    responses—not private helper calls or internal attributes.
+-   **Pair unit tests with vertical slices:** Keep combinatorial edge cases in
+    fast unit tests, and cover each user-facing backend capability with at
+    least one end-to-end backend slice (e.g., HTTP/WS request → domain logic →
+    SQLite persistence and emitted events) so unwired boundaries fail loudly.
+-   **Arrange-Act-Assert & contract naming:** Test one logical scenario per
+    function with descriptive names (`test_race_start_rejects_empty_heat`).
 
-### 2. Test Observable Behavior and Vertical Slices
+### 2. Pure Logic: Beyond 100% Coverage
 
--   **Assert observable outcomes:** Verify return values, state transitions,
-    persisted records, emitted events, or HTTP/WebSocket responses rather than
-    private helper calls or internal attributes.
--   **Pair unit tests with vertical-slice integration tests:** Keep
-    combinatorial edge cases in fast unit tests, but verify each user-facing
-    backend capability with at least one end-to-end backend test (for example,
-    HTTP/WebSocket request → domain logic → SQLite persistence and emitted
-    events) so unwired code or boundary mismatches cannot slip through.
--   **Structure with Arrange-Act-Assert:** Keep setup, action, and assertions
-    visually distinct and test one logical scenario per function.
--   **Name tests for the contract:** Use descriptive names such as
-    `test_race_start_rejects_empty_heat` instead of `test_start_2`.
+Pure functions, deterministic data structures, and scoring/state logic must
+maintain **100% statement and branch coverage** (`uv run pytest --cov`), but
+coverage is only a floor. Systematically test:
 
-### 3. Test Pure Functions Thoroughly, Beyond 100% Coverage
+-   **Boundaries & degenerate inputs:** Empty sequences, single elements,
+    zero/negative numbers, exact thresholds (`<`, `==`, `>`), and out-of-range
+    indices.
+-   **Ties, duplicates, & ordering:** Equal scores, shared ranks, tiebreaker
+    precedence, and out-of-order inputs.
+-   **Feature interactions:** Flag/mode combinations (e.g., holeshot × main vs.
+    overtime × primary vs. split timers).
+-   **Mutation, removal, & cache invalidation:** Updating/removing entries
+    (including the only or leading item) and verifying cached values recompute.
+-   **Error contracts:** Out-of-domain inputs raising specific exceptions,
+    asserted with `pytest.raises(ValueError, match="...")`.
 
-Pure functions, deterministic data structures, and in-memory scoring/state
-logic must maintain **100% statement and branch coverage** (`uv run pytest --cov`),
-but coverage is a floor—not the finish line. A single happy-path test can hit
-every line while missing real contract bugs. Systematically cover:
-
--   **Boundaries & degenerate inputs:** Empty collections, single-element
-    inputs, zero/negative values, exact threshold boundaries (`<`, `==`, `>`),
-    and out-of-range slices or indices.
--   **Ties, duplicates, and ordering:** Equal scores or duplicate values
-    (insertion-order stability, shared ranks), tiebreaker precedence, and
-    out-of-order inputs.
--   **Feature interactions:** Combinations of configuration flags or modes
-    (e.g., holeshot on/off × main time vs. overtime × split vs. primary timers).
--   **Mutation, removal, and cache invalidation:** Updating existing keys,
-    removing elements (including the only or winning element), and confirming
-    cached values or completion flags recompute cleanly.
--   **Invalid inputs & error contracts:** Out-of-domain types or values that
-    should raise specific exceptions or return sentinel/fallback results.
-
-### 4. Parameterize Edge Cases
-
-Use `@pytest.mark.parametrize` with explicit `pytest.param(..., id=...)` labels
-to cover boundary conditions, invalid inputs, and state-machine transitions
-without copy-pasting test functions:
+Collapse repetitive cases with `@pytest.mark.parametrize` and explicit
+`pytest.param(..., id=...)` labels:
 
 ```python
+import pytest
+
+
 @pytest.mark.parametrize(
     ("laps", "expected"),
     [
@@ -88,87 +62,57 @@ without copy-pasting test functions:
     ],
 )
 def test_best_lap(laps: list[float], expected: float | None) -> None:
+    """Return the shortest lap time, or None when no laps exist."""
     assert best_lap(laps) == expected
 ```
 
-### 5. Isolate State and Reuse Fixtures
+### 3. Reuse `tests/conftest.py` Fixtures & Know Repo Gotchas
 
--   **Expect random execution order:** `pytest-randomly` shuffles test order on
-    every run. Never rely on side effects, module globals, or database rows
-    left behind by an earlier test.
--   **Keep fixtures narrow:** Prefer local setup or small, composable fixtures
-    over `autouse` fixtures unless cleanup is truly global.
--   **Reuse repository fixtures:** Check `tests/conftest.py` before building
-    app or database state. The suite provides `autouse` context/database setup
-    (`context_and_cleanup`, `database_init`), HTTP clients (`client`,
-    `authed_client`), and domain fixtures (`basic_event`, `basic_heat`, etc.).
+Check `tests/conftest.py` before constructing app, database, or domain state:
 
-### 6. Prefer Fakes Over Heavy Mocking
+-   **`autouse` setup/teardown:** `context_and_cleanup` populates `ctx`
+    (`evt_loop`, `event_broker`, `race_manager`, `timer_manager`), calls
+    `clear_register()` before and after each test, awaits
+    `background.shutdown(5)`, and clears `User.get_authentication_by_uuid`.
+    `database_init` sets up in-memory SQLite for both `system` and `event`
+    Tortoise apps and seeds default records via `setup_default_objects()`.
+-   **HTTP client base mount:** `client` mounts `generate_api_application()` at
+    `/` (not `/api`), so test HTTP paths hit `/login`, `/pilots`, etc., with
+    `headers={"Content-Type": "application/x-protobuf"}`.
+-   **Auth delay awareness:** `authed_client` executes real Argon2 login
+    (including artificial security delays). Use `client` when testing
+    unauthenticated routes, and run targeted `uv run pytest tests/...` subsets
+    during iteration.
+-   **Domain fixtures:** Reuse `basic_event`, `basic_raceclass`, `basic_round`,
+    `basic_heat`, `basic_slot`, and `*_schedule` (`RaceFormat`) fixtures.
 
--   **Use real lightweight boundaries:** Prefer in-memory SQLite (already wired
-    by `database_init`) or small fake implementations over deep
-    `unittest.mock.patch` chains that mirror internal wiring.
--   **Mock only at external edges:** Restrict `monkeypatch` or mocks to true
-    external boundaries (hardware/serial I/O, network calls, system clocks, or
-    OS environment variables).
--   **Avoid asserting mock call internals** unless the external call itself is
-    the contract under test.
+### 4. Fakes, Async, Free-Threading, and Static Checks
 
-### 7. Async and Resource Hygiene
-
--   **Use `asyncio_mode = "auto"`:** Write plain `async def test_*` functions
-    without `@pytest.mark.asyncio` or manual event-loop setup.
--   **Clean up background work:** Await or cancel spawned `asyncio.Task`s and
-    close resources before returning so teardown does not hang or leak across
-    tests.
-
-### 8. Clear Failure Signals and Debugging
-
--   **Assert expected errors precisely:** Use
-    `with pytest.raises(ValueError, match="..."):` rather than bare
-    `pytest.raises(Exception)`.
--   **Use built-in diagnostics:** `pyproject.toml` enables `--showlocals` and
-    `--strict-markers`. To reproduce an order-dependent failure, rerun with the
-    failing seed:
+-   **Prefer real boundaries & small fakes:** Use the in-memory SQLite DB and
+    minimal fakes instead of deep `unittest.mock.patch` chains; mock only at
+    external edges (serial/hardware I/O, network, clocks, env vars).
+-   **`asyncio_mode = "auto"`:** Write plain `async def test_*` functions
+    without `@pytest.mark.asyncio`. Never synchronize with `asyncio.sleep(...)`;
+    await an explicit `asyncio.Event`, queue, or task handle, and cancel/await
+    spawned tasks before returning.
+-   **Random order & free-threading (`3.14t`/`3.15t`):** `pytest-randomly`
+    shuffles order every run and CI runs free-threaded Python. Keep tests free
+    of cross-test globals or shared mutable state. Reproduce ordering bugs with:
 
     ```bash
     uv run pytest --randomly-seed=<seed> tests/path/to_test.py -k test_name
     ```
 
-## Anti-Patterns to Avoid
+-   **`ruff` & `ty` test rules:** `tests/` enforces `D1` docstrings on test
+    modules/functions, `PT` pytest rules, `TC` (`if TYPE_CHECKING:` for
+    type-only fixture annotations), and `ty` (`all = "error"`). Compare Python
+    `Enum`/`Flag` members by identity (`assert status is RaceStatus.READY`),
+    except `IntEnum` which supports integer equality.
 
--   **Implementation-mirroring ("rubber-stamp") tests:** Reading existing code
-    and copying its current behavior or formula into `expected` without
-    checking requirements, or testing only isolated helpers without proving
-    the feature is wired end-to-end.
--   **Coverage-only tests for pure logic:** Writing one monolithic test per
-    function just to reach 100% line/branch coverage while skipping ties,
-    duplicates, flag interactions, or removal/out-of-order cases.
--   **Over-mocking internals:** Patching three internal functions to test a
-    fourth makes tests brittle during refactors and hides integration bugs.
--   **Sleep-based synchronization:** Avoid `asyncio.sleep(...)` to wait for
-    background work; await an explicit `asyncio.Event`, queue, or task handle.
--   **Broad exception or truthiness checks:** Prefer `assert result == expected`
-    over `assert result` so failure diffs show exact mismatches. For Python
-    `Enum` / `Flag` members, compare by identity (`assert status is RaceStatus.READY`)
-    rather than `==`, except for `IntEnum` (which supports integer equality).
+## Guardrails & Verification
 
-## Test Checklist
-
-Before finalizing new or updated tests, verify:
-
-1.  Every requested requirement and acceptance criterion (both allowed and
-    rejected paths) maps to an explicit test derived from the spec—not copied
-    from existing code—and any ambiguous requirements were clarified with the
-    user.
-2.  Bugfix and new-feature tests were verified to fail when the desired
-    behavior is missing or broken.
-3.  Each test verifies observable behavior, and user-facing capabilities have
-    at least one vertical-slice integration test alongside focused unit tests.
-4.  Pure functions and deterministic logic have 100% statement and branch
-    coverage (`uv run pytest --cov`) **and** cover boundaries, ties/duplicates,
-    flag interactions, and removal/invalidation edge cases.
-5.  Repeated input/output cases are collapsed into `@pytest.mark.parametrize`.
-6.  Tests pass under `uv run pytest` with randomized execution order and clean
-    up any background tasks or mutated state.
-7.  Existing fixtures in `tests/conftest.py` are reused instead of duplicated.
+-   Avoid implementation-mirroring assertions, coverage-only monolithic tests,
+    over-mocked internals, `asyncio.sleep` waits, and bare truthiness checks
+    (`assert result` instead of `assert result == expected`).
+-   Verify `uv run ruff format --check --diff`, `uv run ruff check`,
+    `uv run ty check`, and `uv run pytest` (plus `--cov` on pure modules).

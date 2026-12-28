@@ -1,3 +1,4 @@
+.agents/
 frontend/src/protobuf/
 backend/pulsarity/frontend/
 node_modules/
