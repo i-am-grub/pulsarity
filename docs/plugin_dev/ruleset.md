@@ -73,7 +73,7 @@ class TargetLapManager(SoloLapsManager):
 
 @register_ruleset
 class TargetLapRuleset(SoloRuleset[TargetLapFields, TargetLapManager]):
-    __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+    __meta__ = RulesetMeta(
         uid="example_target_lap",
         fields=TargetLapFields,
     )
