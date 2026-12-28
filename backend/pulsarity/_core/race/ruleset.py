@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
     from pulsarity._core.database.raceformat import RaceFormat
-    from pulsarity._core.timing_interface.timer_manager import FullLapData
+    from pulsarity._core.timing_interface.timer_interface import FullLapData
 
 
 logger = logging.getLogger(__name__)

@@ -1,7 +1,7 @@
 """Behavioral unit tests for MostProgressRuleset."""
 
 from pulsarity._core.race.ruleset import SafeRaceFormat
-from pulsarity._core.timing_interface.timer_manager import FullLapData
+from pulsarity._core.timing_interface.timer_interface import FullLapData
 from pulsarity._native.rulesets.most_progress import (
     MostProgressRuleset,
     SoloRulesetFields,
@@ -10,7 +10,9 @@ from pulsarity._native.rulesets.most_progress import (
 
 def _lap(millis: int, slot: int, timer_index: int = 0) -> FullLapData:
     """Create a FullLapData record for testing."""
-    return FullLapData(millis, slot, "foo", timer_index)
+    return FullLapData(
+        millis=millis, node_index=slot, timer_identifier="foo", timer_index=timer_index
+    )
 
 
 def test_most_progress_empty_slot_and_holeshot_ranking() -> None:

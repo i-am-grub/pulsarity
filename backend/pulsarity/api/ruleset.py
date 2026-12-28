@@ -26,7 +26,7 @@ from pulsarity._core.race.ruleset import (
     SlotResult,
     register_ruleset,
 )
-from pulsarity._core.timing_interface.timer_manager import FullLapData, TimerMode
+from pulsarity._core.timing_interface.timer_interface import FullLapData, TimerMode
 from pulsarity._core.utils.collections import ValueSortedDict
 
 if TYPE_CHECKING:

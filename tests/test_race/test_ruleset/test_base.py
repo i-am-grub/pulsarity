@@ -18,7 +18,7 @@ from pulsarity._core.race.ruleset import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from pulsarity._core.timing_interface.timer_manager import FullLapData
+    from pulsarity._core.timing_interface.timer_interface import FullLapData
 
 
 @dataclass(frozen=True, slots=True)

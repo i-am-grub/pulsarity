@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from pulsarity._core.database.raceformat import RaceFormat
-    from pulsarity._core.timing_interface.timer_manager import (
+    from pulsarity._core.timing_interface.timer_interface import (
         FullLapData,
         FullSignalData,
     )

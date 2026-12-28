@@ -9,9 +9,16 @@ from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
 from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events import client as client_events
 from pulsarity._core.events import server as server_events
+from pulsarity._core.timing_interface.timer_interface import (
+    ConnectionStatus,
+    FullLapData,
+    FullSignalData,
+    TimerMode,
+)
 from pulsarity._core.user_interface.elements import UIButtonField, UIETree
 from pulsarity._core.user_interface.pages import UIPage
 from pulsarity.api import events as api_events
+from pulsarity.api import timing as api_timing
 from pulsarity.api import ui as api_ui
 
 
@@ -65,6 +72,20 @@ def test_api_ui_reexports_all_declared_symbols() -> None:
     assert api_ui.UIETree is UIETree
     assert api_ui.UIButtonField is UIButtonField
     assert api_ui.SystemDefaultPerms is SystemDefaultPerms
+
+
+def test_api_timing_reexports_public_contract_without_core_internals() -> None:
+    """pulsarity.api.timing exports every symbol in __all__ and hides managers."""
+    assert len(api_timing.__all__) > 0
+    for name in api_timing.__all__:
+        assert hasattr(api_timing, name), f"Missing exported symbol: {name}"
+
+    assert api_timing.FullLapData is FullLapData
+    assert api_timing.FullSignalData is FullSignalData
+    assert api_timing.TimerMode is TimerMode
+    assert api_timing.ConnectionStatus is ConnectionStatus
+    assert not hasattr(api_timing, "TimerInterfaceManager")
+    assert not hasattr(api_timing, "_TimerSink")
 
 
 async def test_client_heartbeat_echoes_event_id_and_uuid() -> None:
