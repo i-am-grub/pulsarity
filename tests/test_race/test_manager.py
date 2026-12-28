@@ -16,7 +16,7 @@ from pulsarity._core.race.manager import (
     _sort_history,
 )
 from pulsarity._core.race.ruleset import RaceRulesetManager
-from pulsarity._core.timing_interface.timer_manager import FullLapData, FullSignalData
+from pulsarity._core.timing_interface.timer_interface import FullLapData, FullSignalData
 from pulsarity._native.rulesets.most_progress import MostProgressRuleset
 
 if TYPE_CHECKING:
@@ -111,7 +111,9 @@ def test_race_manager_initial_state_and_time_accessor_errors() -> None:
 def test_race_manager_lap_mutations_without_ruleset_raise() -> None:
     """Adding or removing laps without an active ruleset raises RuntimeError."""
     manager = RaceManager()
-    lap = FullLapData(1000, 0, "timer", 0)
+    lap = FullLapData(
+        millis=1000, node_index=0, timer_identifier="timer", timer_index=0
+    )
 
     with pytest.raises(RuntimeError, match="ruleset is not set"):
         manager.add_lap_record(0, lap)
@@ -123,8 +125,19 @@ async def test_race_manager_status_aware_recording_ignored_when_ready() -> None:
     """status_aware_lap_record and signal_record ignore inputs while READY."""
     manager = RaceManager()
 
-    manager.status_aware_lap_record(0, FullLapData(1000, 0, "timer", 0))
-    manager.status_aware_signal_record(FullSignalData(1000, 0, 50.0, "timer", 0))
+    manager.status_aware_lap_record(
+        0,
+        FullLapData(millis=1000, node_index=0, timer_identifier="timer", timer_index=0),
+    )
+    manager.status_aware_signal_record(
+        FullSignalData(
+            millis=1000,
+            node_index=0,
+            value=50.0,
+            timer_identifier="timer",
+            timer_index=0,
+        )
+    )
     await manager.save_race_data()
 
     assert await Lap.all().count() == 0
@@ -158,7 +171,13 @@ async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -
 
         # Record a lap while underway
         manager.status_aware_lap_record(
-            basic_slot.id, FullLapData(1500, basic_slot.id, "timer-a", 0)
+            basic_slot.id,
+            FullLapData(
+                millis=1500,
+                node_index=basic_slot.id,
+                timer_identifier="timer-a",
+                timer_index=0,
+            ),
         )
 
         with pytest.raises(ValueError, match="Invalid value for lap key"):
@@ -166,17 +185,35 @@ async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -
 
         # Record unsorted signal samples; save_race_data persists them sorted by millis
         manager.status_aware_signal_record(
-            FullSignalData(200, basic_slot.id, 0.8, "timer-a", 0)
+            FullSignalData(
+                millis=200,
+                node_index=basic_slot.id,
+                value=0.8,
+                timer_identifier="timer-a",
+                timer_index=0,
+            )
         )
         manager.status_aware_signal_record(
-            FullSignalData(100, basic_slot.id, 0.4, "timer-a", 0)
+            FullSignalData(
+                millis=100,
+                node_index=basic_slot.id,
+                value=0.4,
+                timer_identifier="timer-a",
+                timer_index=0,
+            )
         )
 
         manager.pause_race()
         assert manager.status is RaceStatus.PAUSED
         # Ignored while PAUSED
         manager.status_aware_lap_record(
-            basic_slot.id, FullLapData(3500, basic_slot.id, "timer-a", 0)
+            basic_slot.id,
+            FullLapData(
+                millis=3500,
+                node_index=basic_slot.id,
+                timer_identifier="timer-a",
+                timer_index=0,
+            ),
         )
 
         manager.stop_race()
