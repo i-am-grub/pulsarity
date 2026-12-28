@@ -1,7 +1,6 @@
 """Fist to Lap ruleset implementation."""
 
 from collections import defaultdict
-from dataclasses import dataclass, field
 from typing import final, override
 
 from pulsarity.api.ruleset import (
@@ -10,16 +9,18 @@ from pulsarity.api.ruleset import (
     SoloLapsManager,
     SoloRuleset,
     SoloRulesetFields,
+    field_schema,
+    int_field,
     register_ruleset,
 )
 
 
 @final
-@dataclass(frozen=True, slots=True)
+@field_schema
 class _FirstToLapFields(SoloRulesetFields):
     """Fields for first to lap ruleset."""
 
-    goal_lap_count: int = field(default=3, metadata={"display_name": "Lap Number"})
+    goal_lap_count: int = int_field(default=3, display_name="Lap Number", min=1)
 
 
 @final

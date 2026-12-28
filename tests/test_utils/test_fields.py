@@ -120,9 +120,16 @@ def test_get_field_specs_returns_bound_specs_and_rejects_non_schema() -> None:
     class _Plain:
         pass
 
+    class _UndecoratedSub(_BaseSchema):
+        extra: int = 1
+
     plain_cls: Any = _Plain
     with pytest.raises(TypeError, match="not decorated with @field_schema"):
         get_field_specs(plain_cls)
+
+    assert is_field_schema(_UndecoratedSub) is False
+    with pytest.raises(TypeError, match="not decorated with @field_schema"):
+        get_field_specs(_UndecoratedSub)
 
 
 def test_field_schema_rejects_plain_field_without_specifier() -> None:

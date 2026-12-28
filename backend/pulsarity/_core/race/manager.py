@@ -12,7 +12,6 @@ from pulsarity._core.race._state import RaceStateManager, RaceStatus
 from pulsarity._core.race.ruleset import (
     RaceRuleset,
     RaceRulesetManager,
-    RulesetCustomFields,
     SafeRaceFormat,
 )
 
@@ -68,7 +67,7 @@ class RaceManager:
             _SignalHistory
         )
         """Race signal data storage. Key = (node_index, timer_index, timer_ident)"""
-        self._ruleset: RaceRuleset[RulesetCustomFields, Any] | None = None
+        self._ruleset: RaceRuleset[Any, Any] | None = None
         """The ruleset used for processing race data"""
 
     @property
@@ -119,9 +118,7 @@ class RaceManager:
             raise RuntimeError(msg)
 
         ruleset = RaceRulesetManager.get_ruleset(format_.ruleset_id)
-        safe_format: SafeRaceFormat[RulesetCustomFields] = SafeRaceFormat.from_format(
-            format_
-        )
+        safe_format = SafeRaceFormat.from_format(format_)
         self._ruleset = ruleset(safe_format)
         self._state.schedule_race(safe_format, assigned_start)
 

@@ -1,7 +1,7 @@
 """Unit tests for SoloLapsManager and SoloRuleset."""
 
 from collections import defaultdict
-from typing import override
+from typing import ClassVar, override
 
 import pytest
 from pulsarity._core.race.metrics import CombinedMetrics, ConsecutiveMetric
@@ -58,7 +58,9 @@ class _ScoreManager(SoloLapsManager):
 class _DummySoloRuleset(SoloRuleset[SoloRulesetFields, _ScoreManager]):
     """Concrete SoloRuleset for testing caching, ties, and slot queries."""
 
-    __meta__ = RulesetMeta(uid="dummy_solo", fields=SoloRulesetFields)
+    __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+        uid="dummy_solo", fields=SoloRulesetFields
+    )
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:
         """Initialize lap data defaultdict and base ruleset."""
