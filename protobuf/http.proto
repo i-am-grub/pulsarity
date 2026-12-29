@@ -1,5 +1,7 @@
 syntax = "proto3";
 
+import "ui.proto";
+
 package pulsarity.http;
 
 message UserInfo {
@@ -40,4 +42,74 @@ message ServerData {
 message LocalizationData {
     map<string, string> messages = 1;
     map<string, string> pluralization = 2;
+}
+
+message RegisteredTimer {
+    string uid = 1;
+    string display_name = 2;
+    optional string description = 3;
+}
+
+message RegisteredTimers {
+    repeated RegisteredTimer timers = 1;
+}
+
+message ActiveTimer {
+    string id = 1;
+    string uid = 2;
+    string display_name = 3;
+    uint32 index = 4;
+    string connection_status = 5;
+    uint32 node_count = 6;
+}
+
+message ActiveTimers {
+    repeated ActiveTimer timers = 1;
+}
+
+message CreateTimerRequest {
+    string uid = 1;
+    pulsarity.ui.UIFormSubmission config = 2;
+}
+
+message CreateTimerResponse {
+    string id = 1;
+}
+
+message ReorderTimersRequest {
+    repeated string timer_ids = 1;
+}
+
+message RegisteredRuleset {
+    string uid = 1;
+}
+
+message RegisteredRulesets {
+    repeated RegisteredRuleset rulesets = 1;
+}
+
+message RaceFormatData {
+    uint32 id = 1;
+    string name = 2;
+    int32 stage_time_sec = 3;
+    int32 random_stage_delay = 4;
+    bool unlimited_time = 5;
+    int32 race_time_sec = 6;
+    int32 overtime_sec = 7;
+    string ruleset_id = 8;
+}
+
+message RaceFormats {
+    repeated RaceFormatData formats = 1;
+}
+
+message RaceFormatRequest {
+    string name = 1;
+    int32 stage_time_sec = 2;
+    int32 random_stage_delay = 3;
+    bool unlimited_time = 4;
+    int32 race_time_sec = 5;
+    int32 overtime_sec = 6;
+    string ruleset_id = 7;
+    pulsarity.ui.UIFormSubmission custom_fields = 8;
 }

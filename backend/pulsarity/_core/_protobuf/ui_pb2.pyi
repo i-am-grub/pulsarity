@@ -229,6 +229,36 @@ class UIFormSchema(_message.Message):
     fields: _containers.RepeatedCompositeFieldContainer[UIFormField]
     def __init__(self, fields: _Optional[_Iterable[_Union[UIFormField, _Mapping]]] = ...) -> None: ...
 
+class UIFormValue(_message.Message):
+    __slots__ = ("text", "boolean", "number", "datetime", "option_id", "custom_value")
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    BOOLEAN_FIELD_NUMBER: _ClassVar[int]
+    NUMBER_FIELD_NUMBER: _ClassVar[int]
+    DATETIME_FIELD_NUMBER: _ClassVar[int]
+    OPTION_ID_FIELD_NUMBER: _ClassVar[int]
+    CUSTOM_VALUE_FIELD_NUMBER: _ClassVar[int]
+    text: str
+    boolean: bool
+    number: float
+    datetime: _timestamp_pb2.Timestamp
+    option_id: int
+    custom_value: str
+    def __init__(self, text: _Optional[str] = ..., boolean: _Optional[bool] = ..., number: _Optional[float] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., option_id: _Optional[int] = ..., custom_value: _Optional[str] = ...) -> None: ...
+
+class UIFormEntry(_message.Message):
+    __slots__ = ("name", "value")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    value: UIFormValue
+    def __init__(self, name: _Optional[str] = ..., value: _Optional[_Union[UIFormValue, _Mapping]] = ...) -> None: ...
+
+class UIFormSubmission(_message.Message):
+    __slots__ = ("entries",)
+    ENTRIES_FIELD_NUMBER: _ClassVar[int]
+    entries: _containers.RepeatedCompositeFieldContainer[UIFormEntry]
+    def __init__(self, entries: _Optional[_Iterable[_Union[UIFormEntry, _Mapping]]] = ...) -> None: ...
+
 class UIValueUpdateRequest(_message.Message):
     __slots__ = ("text", "boolean", "number", "datetime", "option_id", "custom_value")
     TEXT_FIELD_NUMBER: _ClassVar[int]

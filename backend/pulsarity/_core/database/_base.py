@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Any, Self, override
 
 from tortoise import fields
 from tortoise.models import Model
@@ -14,6 +14,36 @@ if TYPE_CHECKING:
     from google.protobuf.message import Message
 
 JsonParsable = bool | str | int | float | None
+
+
+class ScalarJSONField[T: JsonParsable](fields.JSONField[T]):
+    """`JSONField` subclass that safely stores plain Python strings as JSON values."""
+
+    @override
+    def to_db_value(
+        self,
+        value: T | dict[Any, Any] | list[Any] | str | bytes | None,
+        instance: type[Model] | Model,
+    ) -> str | None:
+        self.validate(value)
+
+        if value is None:
+            return None
+
+        return self.encoder(value)
+
+    @override
+    def to_python_value(
+        self,
+        value: T | str | bytes | dict[Any, Any] | list[Any] | None,
+    ) -> Any:
+        if isinstance(value, (str, bytes)):
+            try:
+                return self.decoder(value)
+            except ValueError:
+                return value if isinstance(value, str) else value.decode()
+
+        return value
 
 
 class PulsarityBase(Model):

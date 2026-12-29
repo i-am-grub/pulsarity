@@ -147,6 +147,29 @@ message UIFormSchema {
     repeated UIFormField fields = 1;
 }
 
+// Typed value submitted for a single transient form field
+message UIFormValue {
+    oneof value {
+        string text = 1;
+        bool boolean = 2;
+        double number = 3;
+        google.protobuf.Timestamp datetime = 4;
+        uint32 option_id = 5;
+        string custom_value = 6;
+    }
+}
+
+// Named field value entry within an atomic multi-field form submission
+message UIFormEntry {
+    string name = 1;
+    UIFormValue value = 2;
+}
+
+// Atomic multi-field submission payload for SchemaFormProjection endpoints
+message UIFormSubmission {
+    repeated UIFormEntry entries = 1;
+}
+
 // Request payload for updating a registered UIValueField
 message UIValueUpdateRequest {
     oneof update {

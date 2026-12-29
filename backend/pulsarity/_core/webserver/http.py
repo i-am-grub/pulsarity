@@ -1,8 +1,11 @@
 """HTTP Rest API Routes."""
 
 import asyncio
+import datetime as dt
 import logging
 import secrets
+from enum import Enum
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import async_lru
@@ -11,6 +14,7 @@ from starlette.background import BackgroundTask, BackgroundTasks
 from starlette.responses import Response
 from starlette.routing import BaseRoute, Route
 from starsessions import session
+from tortoise.transactions import in_transaction
 
 import pulsarity
 from pulsarity._core import ctx
@@ -20,8 +24,18 @@ from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.database.pilot import Pilot
 from pulsarity._core.database.raceclass import RaceClass
 from pulsarity._core.database.raceevent import RaceEvent
+from pulsarity._core.database.raceformat import RaceFormat, RulesetField
 from pulsarity._core.database.round import Round
 from pulsarity._core.database.user import User
+from pulsarity._core.fields import (
+    DateFieldSpec,
+    DatetimeFieldSpec,
+    EnumFieldSpec,
+    TimeFieldSpec,
+    get_field_specs,
+    validate_field_value,
+)
+from pulsarity._core.race.ruleset import RaceRulesetManager
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
     UIElementTree,
@@ -30,17 +44,23 @@ from pulsarity._core.user_interface.elements import (
 from pulsarity._core.user_interface.pages import (
     UIPage,
 )
+from pulsarity._core.user_interface.projection import SchemaFormProjection
 from pulsarity._core.user_interface.value_field import (
     UIValueField,
     apply_value_update_message,
 )
 from pulsarity._core.utils import config
 from pulsarity._core.webserver._models import (
+    CreateTimerRequest,
     LocalizationPack,
     LoginRequest,
     LookupParams,
     PaginationParams,
+    RaceFormatRequest,
+    ReorderTimersRequest,
     ResetPasswordRequest,
+    TimerIdParams,
+    UidParams,
     UIElementParams,
     UIValueUpdateRequest,
 )
@@ -50,6 +70,13 @@ from pulsarity._core.webserver._wrapper import (
     UserValidationError,
     endpoint,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from pulsarity._core.database._base import JsonParsable
+    from pulsarity._core.fields import FieldSpec
+    from pulsarity._core.race.ruleset import RulesetCustomFields
 
 logger = logging.getLogger(__name__)
 rng = secrets.SystemRandom()
@@ -446,6 +473,314 @@ async def trigger_button_field(path: UIElementParams) -> Response:
     return Response(status_code=HTTPStatusCodes.NO_CONTENT)
 
 
+def _raceformat_to_message(raceformat: RaceFormat) -> http_pb2.RaceFormatData:
+    """Serialize a `RaceFormat` ORM record into a `RaceFormatData` protobuf."""
+    return http_pb2.RaceFormatData(
+        id=raceformat.id,
+        name=raceformat.name,
+        stage_time_sec=raceformat.stage_time_sec,
+        random_stage_delay=raceformat.random_stage_delay,
+        unlimited_time=raceformat.unlimited_time,
+        race_time_sec=raceformat.race_time_sec,
+        overtime_sec=raceformat.overtime_sec,
+        ruleset_id=raceformat.ruleset_id,
+    )
+
+
+def _serialize_ruleset_field_value(value: object) -> JsonParsable:
+    """Convert a validated `@field_schema` value into a JSON-serializable primitive."""
+    if isinstance(value, Enum):
+        return _serialize_ruleset_field_value(value.value)
+
+    if isinstance(value, (dt.datetime, dt.date, dt.time)):
+        return value.isoformat()
+
+    if isinstance(value, (bool, int, float, str)):
+        return value
+
+    msg = f"Unsupported ruleset field value type: {type(value).__name__}"
+    raise TypeError(msg)
+
+
+def _deserialize_ruleset_field_value(spec: FieldSpec, raw: object) -> object:
+    """Coerce a stored JSON `RulesetField.value` back into the spec's Python type."""
+    if isinstance(spec, EnumFieldSpec) and spec.enum_type is not None:
+        return spec.enum_type(raw)
+
+    if isinstance(spec, DatetimeFieldSpec) and isinstance(raw, str):
+        return dt.datetime.fromisoformat(raw)
+
+    if isinstance(spec, DateFieldSpec) and isinstance(raw, str):
+        return dt.date.fromisoformat(raw)
+
+    if isinstance(spec, TimeFieldSpec) and isinstance(raw, str):
+        return dt.time.fromisoformat(raw)
+
+    return raw
+
+
+def _deserialize_ruleset_initial_values(
+    schema_cls: type[RulesetCustomFields],
+    stored_fields: Iterable[RulesetField[Any]],
+) -> dict[str, object]:
+    """Build valid `initial_values` for `SchemaFormProjection` from stored DB rows."""
+    specs = get_field_specs(schema_cls)
+    initial: dict[str, object] = {}
+
+    for row in stored_fields:
+        spec = specs.get(row.name)
+
+        if spec is None:
+            continue
+
+        try:
+            candidate = _deserialize_ruleset_field_value(spec, row.value)
+            initial[row.name] = validate_field_value(spec, candidate)
+        except TypeError, ValueError:
+            continue
+
+    return initial
+
+
+@endpoint(SystemDefaultPerms.READ_TIMERS)
+async def get_registered_timers() -> Response:
+    """List metadata for all registered `TimerInterface` types."""
+    timers = [
+        http_pb2.RegisteredTimer(
+            uid=spec.meta.uid,
+            display_name=spec.meta.display_name,
+        )
+        for spec in ctx.timer_manager.list_registered()
+    ]
+    return ProtobufResponse(http_pb2.RegisteredTimers(timers=timers))
+
+
+@endpoint(SystemDefaultPerms.READ_TIMERS, path_model=UidParams)
+async def get_timer_config_form(path: UidParams) -> Response:
+    """Project a registered timer's `TimerConfig` schema into a `UIFormSchema`."""
+    try:
+        spec = ctx.timer_manager.get_registered(path.uid)
+    except KeyError:
+        return Response(status_code=HTTPStatusCodes.NOT_FOUND)
+
+    form = await SchemaFormProjection.create(spec.meta.config_fields)
+    return ProtobufResponse(form.to_message())
+
+
+@endpoint(SystemDefaultPerms.READ_TIMERS)
+async def get_active_timers() -> Response:
+    """List snapshots of all active timer instances in track order."""
+    timers = []
+
+    for info in ctx.timer_manager.list_active():
+        spec = ctx.timer_manager.get_registered(info.uid)
+        timers.append(
+            http_pb2.ActiveTimer(
+                id=str(info.instance_id),
+                uid=info.uid,
+                display_name=spec.meta.display_name,
+                index=info.index,
+                connection_status=info.connection_status.name,
+                node_count=info.node_count,
+            )
+        )
+
+    return ProtobufResponse(http_pb2.ActiveTimers(timers=timers))
+
+
+@endpoint(SystemDefaultPerms.WRITE_TIMERS, request_model=CreateTimerRequest)
+async def create_timer(request: CreateTimerRequest) -> Response:
+    """Validate timer configuration atomically and start a new timer instance."""
+    try:
+        spec = ctx.timer_manager.get_registered(request.uid)
+    except KeyError:
+        return Response(status_code=HTTPStatusCodes.NOT_FOUND)
+
+    form = await SchemaFormProjection.create(spec.meta.config_fields)
+
+    try:
+        decoded = form.decode_submission(request.config)
+        await form.validate_submission(decoded)
+        timer_id = await ctx.timer_manager.create_timer(request.uid, decoded)
+    except (TypeError, ValueError) as exc:
+        raise UserValidationError(str(exc)) from exc
+
+    return ProtobufResponse(
+        http_pb2.CreateTimerResponse(id=str(timer_id)),
+        status_code=HTTPStatusCodes.CREATED,
+    )
+
+
+@endpoint(SystemDefaultPerms.WRITE_TIMERS, path_model=TimerIdParams)
+async def remove_timer(path: TimerIdParams) -> Response:
+    """Decommission and remove an active timer instance."""
+    try:
+        await ctx.timer_manager.remove_timer(path.timer_uuid)
+    except KeyError:
+        return Response(status_code=HTTPStatusCodes.NOT_FOUND)
+
+    return Response(status_code=HTTPStatusCodes.NO_CONTENT)
+
+
+@endpoint(SystemDefaultPerms.WRITE_TIMERS, request_model=ReorderTimersRequest)
+async def reorder_timers(request: ReorderTimersRequest) -> Response:
+    """Reorder active timer instances."""
+    try:
+        ctx.timer_manager.reorder_timers(request.timer_ids)
+    except ValueError as exc:
+        raise UserValidationError(str(exc)) from exc
+
+    return Response(status_code=HTTPStatusCodes.NO_CONTENT)
+
+
+@endpoint(SystemDefaultPerms.READ_RACEFORMAT)
+async def get_registered_rulesets() -> Response:
+    """List all registered `RaceRuleset` identifiers."""
+    rulesets = [
+        http_pb2.RegisteredRuleset(uid=ruleset.__meta__.uid)
+        for ruleset in RaceRulesetManager.list_registered()
+    ]
+    return ProtobufResponse(http_pb2.RegisteredRulesets(rulesets=rulesets))
+
+
+@endpoint(SystemDefaultPerms.READ_RACEFORMAT, path_model=UidParams)
+async def get_ruleset_form(path: UidParams) -> Response:
+    """Project a registered ruleset's `RulesetCustomFields` into a `UIFormSchema`."""
+    try:
+        ruleset = RaceRulesetManager.get_ruleset(path.uid)
+    except KeyError:
+        return Response(status_code=HTTPStatusCodes.NOT_FOUND)
+
+    form = await SchemaFormProjection.create(ruleset.__meta__.fields)
+    return ProtobufResponse(form.to_message())
+
+
+@endpoint(SystemDefaultPerms.READ_RACEFORMAT)
+async def get_raceformats() -> Response:
+    """List all persisted `RaceFormat` records."""
+    formats = await RaceFormat.all().order_by("id")
+    return ProtobufResponse(
+        http_pb2.RaceFormats(formats=(_raceformat_to_message(fmt) for fmt in formats))
+    )
+
+
+@endpoint(SystemDefaultPerms.READ_RACEFORMAT, path_model=LookupParams)
+async def get_raceformat_form(path: LookupParams) -> Response:
+    """Project an existing `RaceFormat`'s ruleset fields with persisted values."""
+    raceformat = await RaceFormat.get_or_none(id=path.id).prefetch_related(
+        "ruleset_fields"
+    )
+
+    if raceformat is None:
+        return Response(status_code=HTTPStatusCodes.NOT_FOUND)
+
+    try:
+        ruleset = RaceRulesetManager.get_ruleset(raceformat.ruleset_id)
+    except KeyError:
+        return Response(status_code=HTTPStatusCodes.NOT_FOUND)
+
+    initial_values = _deserialize_ruleset_initial_values(
+        ruleset.__meta__.fields, raceformat.ruleset_fields
+    )
+    form = await SchemaFormProjection.create(
+        ruleset.__meta__.fields, initial_values=initial_values
+    )
+    return ProtobufResponse(form.to_message())
+
+
+async def _validate_raceformat_custom_fields(
+    request: RaceFormatRequest,
+) -> dict[str, JsonParsable]:
+    """Validate `request.ruleset_id` and `request.custom_fields` atomically."""
+    try:
+        ruleset = RaceRulesetManager.get_ruleset(request.ruleset_id)
+    except KeyError as exc:
+        msg = f"Unknown ruleset '{request.ruleset_id}'"
+        raise UserValidationError(msg) from exc
+
+    form = await SchemaFormProjection.create(ruleset.__meta__.fields)
+
+    try:
+        validated = await form.validate_protobuf_submission(request.custom_fields)
+    except (TypeError, ValueError) as exc:
+        raise UserValidationError(str(exc)) from exc
+
+    specs = get_field_specs(ruleset.__meta__.fields)
+    return {
+        name: _serialize_ruleset_field_value(getattr(validated, name)) for name in specs
+    }
+
+
+@endpoint(SystemDefaultPerms.WRITE_RACEFORMAT, request_model=RaceFormatRequest)
+async def create_raceformat(request: RaceFormatRequest) -> Response:
+    """Validate and persist a new `RaceFormat` along with its `RulesetField` rows."""
+    serialized_fields = await _validate_raceformat_custom_fields(request)
+
+    async with in_transaction(RaceFormat._meta.default_connection):
+        raceformat = await RaceFormat.create(
+            name=request.name.strip(),
+            stage_time_sec=request.stage_time_sec,
+            random_stage_delay=request.random_stage_delay,
+            unlimited_time=request.unlimited_time,
+            race_time_sec=request.race_time_sec,
+            overtime_sec=request.overtime_sec,
+            ruleset_id=request.ruleset_id.strip(),
+        )
+
+        if serialized_fields:
+            await RulesetField.bulk_create(
+                [
+                    RulesetField(raceformat=raceformat, name=name, value=value)
+                    for name, value in serialized_fields.items()
+                ]
+            )
+
+    return ProtobufResponse(
+        _raceformat_to_message(raceformat),
+        status_code=HTTPStatusCodes.CREATED,
+    )
+
+
+@endpoint(
+    SystemDefaultPerms.WRITE_RACEFORMAT,
+    path_model=LookupParams,
+    request_model=RaceFormatRequest,
+)
+async def update_raceformat(
+    path: LookupParams,
+    request: RaceFormatRequest,
+) -> Response:
+    """Validate and update an existing `RaceFormat` and its `RulesetField` rows."""
+    raceformat = await RaceFormat.get_or_none(id=path.id)
+
+    if raceformat is None:
+        return Response(status_code=HTTPStatusCodes.NOT_FOUND)
+
+    serialized_fields = await _validate_raceformat_custom_fields(request)
+
+    async with in_transaction(RaceFormat._meta.default_connection):
+        raceformat.name = request.name.strip()
+        raceformat.stage_time_sec = request.stage_time_sec
+        raceformat.random_stage_delay = request.random_stage_delay
+        raceformat.unlimited_time = request.unlimited_time
+        raceformat.race_time_sec = request.race_time_sec
+        raceformat.overtime_sec = request.overtime_sec
+        raceformat.ruleset_id = request.ruleset_id.strip()
+        await raceformat.save()
+
+        await RulesetField.filter(raceformat=raceformat).delete()
+
+        if serialized_fields:
+            await RulesetField.bulk_create(
+                [
+                    RulesetField(raceformat=raceformat, name=name, value=value)
+                    for name, value in serialized_fields.items()
+                ]
+            )
+
+    return ProtobufResponse(_raceformat_to_message(raceformat))
+
+
 ROUTES: list[BaseRoute] = [
     Route("/login", endpoint=login, methods=["POST"]),
     Route("/logout", endpoint=logout),
@@ -476,4 +811,19 @@ ROUTES: list[BaseRoute] = [
         methods=["POST"],
     ),
     Route("/all-elements", endpoint=get_all_elements),
+    Route("/timers/registered", endpoint=get_registered_timers),
+    Route(
+        "/timers/registered/{uid:str}/config-form",
+        endpoint=get_timer_config_form,
+    ),
+    Route("/timers/order", endpoint=reorder_timers, methods=["PUT"]),
+    Route("/timers", endpoint=get_active_timers, methods=["GET"]),
+    Route("/timers", endpoint=create_timer, methods=["POST"]),
+    Route("/timers/{id:str}", endpoint=remove_timer, methods=["DELETE"]),
+    Route("/rulesets", endpoint=get_registered_rulesets),
+    Route("/rulesets/{uid:str}/form", endpoint=get_ruleset_form),
+    Route("/raceformats", endpoint=get_raceformats, methods=["GET"]),
+    Route("/raceformats", endpoint=create_raceformat, methods=["POST"]),
+    Route("/raceformats/{id:int}", endpoint=update_raceformat, methods=["PUT"]),
+    Route("/raceformats/{id:int}/form", endpoint=get_raceformat_form),
 ]

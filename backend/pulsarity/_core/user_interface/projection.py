@@ -537,6 +537,48 @@ class SchemaFormProjection[T: FieldSchema]:
             self._specs, self._fields, field_name, publish=False
         )
 
+    def decode_submission(
+        self, submission: ui_pb2.UIFormSubmission
+    ) -> dict[str, object]:
+        """Decode a `UIFormSubmission` protobuf into a field-name value mapping.
+
+        Args:
+            submission: Serialized form submission entries from the client.
+
+        Returns:
+            A mapping of field names to decoded Python domain values ready for
+            `validate_submission()`.
+
+        Raises:
+            ValueError: If duplicate fields, unknown fields, empty values, or
+                invalid option IDs / temporal payloads are present.
+            TypeError: If a submitted value variant does not match the field.
+        """
+        decoded: dict[str, object] = {}
+
+        for entry in submission.entries:
+            name = entry.name
+
+            if name in decoded:
+                msg = f"Duplicate field '{name}'"
+                raise ValueError(msg)
+
+            ui_field = self._fields.get(name)
+
+            if ui_field is None:
+                msg = f"Unknown field '{name}'"
+                raise ValueError(msg)
+
+            which = entry.value.WhichOneof("value")
+
+            if which is None:
+                msg = f"Field '{name}' value is empty"
+                raise ValueError(msg)
+
+            decoded[name] = ui_field.decode_protobuf_value(which, entry.value)
+
+        return decoded
+
     async def validate_submission(self, values: Mapping[str, object]) -> T:
         """Validate an atomic form submission and return a frozen schema instance.
 
@@ -552,3 +594,10 @@ class SchemaFormProjection[T: FieldSchema]:
         """
         validated = await validate_schema_values(self._schema_type, values)
         return build_schema_instance(self._schema_type, validated)
+
+    async def validate_protobuf_submission(
+        self, submission: ui_pb2.UIFormSubmission
+    ) -> T:
+        """Decode and atomically validate a `UIFormSubmission` protobuf."""
+        decoded = self.decode_submission(submission)
+        return await self.validate_submission(decoded)

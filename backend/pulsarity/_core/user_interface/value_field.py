@@ -236,12 +236,20 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
         """Populate the type-specific `oneof value` payload on `message`."""
 
     @abstractmethod
+    def decode_protobuf_value(
+        self,
+        which: str,
+        message: ui_pb2.UIValueUpdateRequest | ui_pb2.UIFormValue,
+    ) -> FieldValue:
+        """Decode a protobuf value oneof payload into a Python domain value."""
+
     async def _apply_protobuf_update(
         self,
         which: str,
         message: ui_pb2.UIValueUpdateRequest,
     ) -> FieldValue | None:
         """Decode and apply a validated `UIValueUpdateRequest` payload."""
+        return await self.apply_update(self.decode_protobuf_value(which, message))
 
     @override
     def element_to_message(self) -> ui_pb2.UIValueField:
@@ -308,16 +316,16 @@ class UIBoolField(UIValueField[BoolFieldSpec]):
         message.boolean = bool(self._value)
 
     @override
-    async def _apply_protobuf_update(
+    def decode_protobuf_value(
         self,
         which: str,
-        message: ui_pb2.UIValueUpdateRequest,
-    ) -> FieldValue | None:
+        message: ui_pb2.UIValueUpdateRequest | ui_pb2.UIFormValue,
+    ) -> FieldValue:
         if which != "boolean":
             msg = f"{self.label} expects a boolean update"
             raise TypeError(msg)
 
-        return await self.apply_update(message.boolean)
+        return message.boolean
 
 
 @dataclass(eq=False, slots=True, kw_only=True)
@@ -355,24 +363,27 @@ class UINumberField(UIValueField[IntFieldSpec | FloatFieldSpec]):
         )
 
     @override
-    async def _apply_protobuf_update(
+    def decode_protobuf_value(
         self,
         which: str,
-        message: ui_pb2.UIValueUpdateRequest,
-    ) -> FieldValue | None:
+        message: ui_pb2.UIValueUpdateRequest | ui_pb2.UIFormValue,
+    ) -> FieldValue:
         if which != "number":
             msg = f"{self.label} expects a numeric update"
             raise TypeError(msg)
+
         if not math.isfinite(message.number):
             msg = f"{self.label} must be finite"
             raise ValueError(msg)
+
         if isinstance(self.spec, IntFieldSpec):
             if not message.number.is_integer():
                 msg = f"{self.label} must be an integer"
                 raise ValueError(msg)
-            return await self.apply_update(int(message.number))
 
-        return await self.apply_update(message.number)
+            return int(message.number)
+
+        return message.number
 
 
 @dataclass(eq=False, slots=True, kw_only=True)
@@ -395,16 +406,16 @@ class UITextField(UIValueField[StrFieldSpec]):
         )
 
     @override
-    async def _apply_protobuf_update(
+    def decode_protobuf_value(
         self,
         which: str,
-        message: ui_pb2.UIValueUpdateRequest,
-    ) -> FieldValue | None:
+        message: ui_pb2.UIValueUpdateRequest | ui_pb2.UIFormValue,
+    ) -> FieldValue:
         if which != "text":
             msg = f"{self.label} expects a text update"
             raise TypeError(msg)
 
-        return await self.apply_update(message.text)
+        return message.text
 
 
 @dataclass(eq=False, slots=True, kw_only=True)
@@ -430,24 +441,23 @@ class UITemporalField(UIValueField[DateFieldSpec | TimeFieldSpec | DatetimeField
             message.datetime.CopyFrom(ts)
 
     @override
-    async def _apply_protobuf_update(
+    def decode_protobuf_value(
         self,
         which: str,
-        message: ui_pb2.UIValueUpdateRequest,
-    ) -> FieldValue | None:
+        message: ui_pb2.UIValueUpdateRequest | ui_pb2.UIFormValue,
+    ) -> FieldValue:
         if which != "datetime":
             msg = f"{self.label} expects a datetime update"
             raise TypeError(msg)
 
-        val = _timestamp_to_temporal(self.spec, message.datetime)
-        return await self.apply_update(val)
+        return _timestamp_to_temporal(self.spec, message.datetime)
 
 
 class _SelectOption(NamedTuple):
     """Named tuple storing a select option's display label and domain value."""
 
     label: str
-    value: Any
+    value: FieldValue
 
 
 @dataclass(eq=False, slots=True, kw_only=True)
@@ -666,21 +676,27 @@ class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
         )
 
     @override
-    async def _apply_protobuf_update(
+    def decode_protobuf_value(
         self,
         which: str,
-        message: ui_pb2.UIValueUpdateRequest,
-    ) -> FieldValue | None:
+        message: ui_pb2.UIValueUpdateRequest | ui_pb2.UIFormValue,
+    ) -> FieldValue:
         if which == "option_id":
-            return await self.apply_option_id(message.option_id)
+            checked_id = _check_option_id(message.option_id)
+            option = self._options.get(checked_id)
+
+            if option is None:
+                msg = f"Option ID {checked_id} is not valid for {self.label}"
+                raise ValueError(msg)
+
+            return option.value
 
         if which == "custom_value":
             if not (isinstance(self.spec, ChoiceFieldSpec) and self.spec.allow_custom):
                 msg = f"{self.label} does not allow custom values"
                 raise ValueError(msg)
 
-            val = _coerce_custom_choice_value(self.spec, message.custom_value)
-            return await self.apply_update(val)
+            return _coerce_custom_choice_value(self.spec, message.custom_value)
 
         msg = f"{self.label} expects a selection update"
         raise TypeError(msg)

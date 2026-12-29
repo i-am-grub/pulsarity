@@ -119,6 +119,34 @@ export async function postProtobuf(
 	return response;
 }
 
+export async function putProtobuf(
+	url: string,
+	bodyBytes: Uint8Array,
+	statusErrors?: Readonly<Record<number, StatusErrorEntry>>,
+	options?: HttpRequestOptions,
+): Promise<Response> {
+	const response = await fetch(url, {
+		method: "PUT",
+		headers: { "Content-Type": "application/x-protobuf" },
+		body: new Uint8Array(bodyBytes),
+		signal: options?.signal,
+	});
+	await throwIfNotOk(response, statusErrors);
+	return response;
+}
+
+export async function deleteVoid(
+	url: string,
+	statusErrors?: Readonly<Record<number, StatusErrorEntry>>,
+	options?: HttpRequestOptions,
+): Promise<void> {
+	const response = await fetch(url, {
+		method: "DELETE",
+		signal: options?.signal,
+	});
+	await throwIfNotOk(response, statusErrors);
+}
+
 export function buildCursorUrl(
 	basePath: string,
 	idCursor: number,

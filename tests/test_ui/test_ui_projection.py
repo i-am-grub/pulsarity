@@ -5,7 +5,9 @@ import datetime as dt
 from enum import Enum, auto
 
 import pytest
+from google.protobuf.timestamp_pb2 import Timestamp
 from pulsarity._core import ctx
+from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import FieldType
 from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events import server as server_evts
@@ -476,3 +478,118 @@ async def test_schema_form_projection_from_instance_and_initial_values() -> None
 
     with pytest.raises(ValueError, match="Unknown field 'nope'"):
         await SchemaFormProjection.create(existing, initial_values={"nope": 1})
+
+
+async def test_schema_form_projection_decode_and_validate_protobuf_submission() -> None:
+    """decode_submission & validate_protobuf_submission decode all variants cleanly."""
+    ports = [FieldChoice("USB 0", "/dev/ttyUSB0"), FieldChoice("USB 1", "/dev/ttyUSB1")]
+    schema_cls = _make_schema_with_provider(ports, allow_custom=True)
+    form = await SchemaFormProjection.create(schema_cls)
+
+    day_ts = Timestamp()
+    day_ts.FromDatetime(dt.datetime(2026, 7, 4, tzinfo=dt.UTC))
+    submission = ui_pb2.UIFormSubmission(
+        entries=[
+            ui_pb2.UIFormEntry(name="enabled", value=ui_pb2.UIFormValue(boolean=False)),
+            ui_pb2.UIFormEntry(name="channel", value=ui_pb2.UIFormValue(number=5.0)),
+            ui_pb2.UIFormEntry(name="gain", value=ui_pb2.UIFormValue(number=2.5)),
+            ui_pb2.UIFormEntry(name="label", value=ui_pb2.UIFormValue(text="Main")),
+            ui_pb2.UIFormEntry(
+                name="contact", value=ui_pb2.UIFormValue(text="rd@example.com")
+            ),
+            ui_pb2.UIFormEntry(
+                name="race_day", value=ui_pb2.UIFormValue(datetime=day_ts)
+            ),
+            ui_pb2.UIFormEntry(
+                name="port", value=ui_pb2.UIFormValue(custom_value="/dev/ttyACM9")
+            ),
+        ]
+    )
+
+    instance = await form.validate_protobuf_submission(submission)
+    assert instance.enabled is False
+    assert instance.channel == 5
+    assert instance.gain == 2.5
+    assert instance.label == "Main"
+    assert instance.contact == "rd@example.com"
+    assert instance.race_day == dt.date(2026, 7, 4)
+    assert instance.port == "/dev/ttyACM9"
+    assert len(UIValueField._store) == 0
+
+    select_form = await SchemaFormProjection.create(
+        _make_schema_with_provider(ports, allow_custom=False)
+    )
+    select_instance = await select_form.validate_protobuf_submission(
+        ui_pb2.UIFormSubmission(
+            entries=[
+                ui_pb2.UIFormEntry(name="port", value=ui_pb2.UIFormValue(option_id=1)),
+            ]
+        )
+    )
+    assert select_instance.port == "/dev/ttyUSB1"
+    assert len(UIValueField._store) == 0
+
+
+async def test_schema_form_projection_decode_submission_errors() -> None:
+    """decode_submission rejects duplicates, unknowns, empty values, and bad types."""
+    ports = [FieldChoice("USB 0", "/dev/ttyUSB0")]
+    schema_cls = _make_schema_with_provider(ports, allow_custom=False)
+    form = await SchemaFormProjection.create(schema_cls)
+
+    with pytest.raises(ValueError, match="Duplicate field 'channel'"):
+        form.decode_submission(
+            ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="channel", value=ui_pb2.UIFormValue(number=1.0)
+                    ),
+                    ui_pb2.UIFormEntry(
+                        name="channel", value=ui_pb2.UIFormValue(number=2.0)
+                    ),
+                ]
+            )
+        )
+
+    with pytest.raises(ValueError, match="Unknown field 'missing'"):
+        form.decode_submission(
+            ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="missing", value=ui_pb2.UIFormValue(text="x")
+                    ),
+                ]
+            )
+        )
+
+    with pytest.raises(ValueError, match="Field 'channel' value is empty"):
+        form.decode_submission(
+            ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(name="channel", value=ui_pb2.UIFormValue()),
+                ]
+            )
+        )
+
+    with pytest.raises(TypeError, match="Channel expects a numeric update"):
+        form.decode_submission(
+            ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="channel", value=ui_pb2.UIFormValue(text="bad")
+                    ),
+                ]
+            )
+        )
+
+    with pytest.raises(ValueError, match="does not allow custom values"):
+        form.decode_submission(
+            ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="port", value=ui_pb2.UIFormValue(custom_value="/dev/bad")
+                    ),
+                ]
+            )
+        )
+
+    assert len(UIValueField._store) == 0

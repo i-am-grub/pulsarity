@@ -8,7 +8,7 @@ from tortoise import fields
 from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import JsonParsable
+from pulsarity._core.database._base import JsonParsable, ScalarJSONField
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 
@@ -28,7 +28,7 @@ class RulesetField[T: JsonParsable](_PulsarityMessageBase):
         related_name="ruleset_fields",
     )
     name = fields.CharField(max_length=80)
-    value = fields.JSONField[T]()
+    value = ScalarJSONField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:

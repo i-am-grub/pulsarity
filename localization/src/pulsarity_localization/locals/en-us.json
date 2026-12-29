@@ -11,7 +11,17 @@
         "discard": "discard",
         "event_description": "event description",
         "registered_pilots": "registered pilots",
-        "heats_and_classes": "heats and classes"
+        "heats_and_classes": "heats and classes",
+        "add_timer": "add timer",
+        "cancel": "cancel",
+        "remove": "remove",
+        "move_up": "move up",
+        "move_down": "move down",
+        "timer_type": "timer type",
+        "race_formats": "race formats",
+        "new_race_format": "new race format",
+        "edit_race_format": "edit race format",
+        "ruleset": "ruleset"
     },
     "pluralization": {
         "pilot": "no pilots | one pilot | {n} pilots"

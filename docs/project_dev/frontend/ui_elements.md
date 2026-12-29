@@ -98,6 +98,14 @@ for both live `useUIElementStore` trees and standalone `UIFormSchema` forms):
 -   **`ValueField.vue`:** Dispatches a visible `UIValueField` by `fieldType` to
     the matching control in `value_fields/` and renders nothing for
     `FIELD_TYPE_UNKNOWN`.
+-   **`SchemaForm.vue`:** Reusable presentational form for transient
+    `pulsarity.ui.UIFormSchema` payloads (such as the "Add Timer" dialog in
+    `AdminTimerSettingsView.vue` and ruleset custom fields in
+    `RaceFormatEditor.vue`). Keeps draft values in component-local state keyed
+    by `entry.name`, never reads or mutates `useUIElementStore`, renders each
+    visible `UIFormField` with `<ValueField>`, displays per-field and
+    form-level errors with `role="alert"`, and emits a typed
+    `pulsarity.ui.UIFormSubmission` on submit.
 -   **`value_fields/FieldWrapper.vue`:** Provides a single-root `.value-field`
     wrapper with `<label :for="inputId">`, a scoped default slot exposing
     `describedBy`, an optional `#suffix` slot (used by `RangeField` for
