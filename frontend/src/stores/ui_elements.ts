@@ -8,7 +8,7 @@ import {
 	type UIValueField,
 } from "@/protobuf/ui_pb";
 import { defineStore } from "pinia";
-import { shallowReactive } from "vue";
+import { readonly, shallowReactive, shallowRef } from "vue";
 import { getAllUIElements, type HttpRequestOptions } from "@/api/http";
 import { isAbortError } from "@/composables/useAsyncAction";
 
@@ -44,6 +44,9 @@ export const useUIElementStore = defineStore("uiElements", () => {
 	// Value field element IDs to their decoded field payloads
 	const valueFieldsState = shallowReactive(new Map<number, UIValueField>());
 
+	// Tracks whether an initial UI snapshot has been loaded from the server
+	const isLoadedState = shallowRef(false);
+
 	const elementTreeMapping: ReadonlyMap<string, readonly number[]> =
 		elementTreeMappingState;
 	const elementTreeValues: ReadonlyMap<number, UIElementTree> =
@@ -52,6 +55,7 @@ export const useUIElementStore = defineStore("uiElements", () => {
 		markdownFieldsState;
 	const buttonFields: ReadonlyMap<number, UIButtonField> = buttonFieldsState;
 	const valueFields: ReadonlyMap<number, UIValueField> = valueFieldsState;
+	const isLoaded = readonly(isLoadedState);
 
 	/**
 	 * Load a combined snapshot of all UI elements from the server.
@@ -69,6 +73,7 @@ export const useUIElementStore = defineStore("uiElements", () => {
 			replaceMap(markdownFieldsState, uiElements.markdown);
 			replaceMap(buttonFieldsState, uiElements.buttons);
 			replaceMap(valueFieldsState, uiElements.values);
+			isLoadedState.value = true;
 		} catch (error) {
 			if (isAbortError(error)) {
 				return;
@@ -142,6 +147,7 @@ export const useUIElementStore = defineStore("uiElements", () => {
 		markdownFieldsState.clear();
 		buttonFieldsState.clear();
 		valueFieldsState.clear();
+		isLoadedState.value = false;
 	}
 
 	return {
@@ -150,6 +156,7 @@ export const useUIElementStore = defineStore("uiElements", () => {
 		markdownFields,
 		buttonFields,
 		valueFields,
+		isLoaded,
 		loadElementsFromServer,
 		applyElementUpdate,
 		applyMappingUpdate,

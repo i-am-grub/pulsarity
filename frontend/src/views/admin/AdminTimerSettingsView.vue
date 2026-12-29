@@ -1,13 +1,37 @@
 <script setup lang="ts">
-	import SettingsPanel from "@/components/layout/SettingsPanel.vue";
+	import { onMounted, onUnmounted, useId } from "vue";
+	import ElementTreeContainer from "@/components/elements/ElementTreeContainer.vue";
+	import { useAsyncAction } from "@/composables/useAsyncAction";
+	import { useUIElementStore } from "@/stores/ui_elements";
+
+	const headingId = useId();
+	const uiStore = useUIElementStore();
+	const { isLoading, errorMessage, run } = useAsyncAction(
+		(signal: AbortSignal) => uiStore.loadElementsFromServer({ signal }),
+	);
+
+	let loadController: AbortController | null = null;
+
+	onMounted(() => {
+		if (uiStore.isLoaded) {
+			return;
+		}
+		loadController = new AbortController();
+		void run(loadController.signal);
+	});
+
+	onUnmounted(() => {
+		loadController?.abort();
+		loadController = null;
+	});
 </script>
 
 <template>
-	<h1>Timer Settings</h1>
+	<section :aria-labelledby="headingId">
+		<h1 :id="headingId">Timer Settings</h1>
 
-	<SettingsPanel
-		section="admin"
-		:page="$route.params.page as string"
-		panel=""
-	/>
+		<p v-if="isLoading" role="status">Loading timer settings…</p>
+		<p v-else-if="errorMessage" role="alert">{{ errorMessage }}</p>
+		<ElementTreeContainer v-else element-key="timers" />
+	</section>
 </template>

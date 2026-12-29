@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from pulsarity._core.database.permission import SystemDefaultPerms
 
-_default_names = {"admin"}
+_default_names = {"admin", "timers"}
 
 logger = logging.getLogger(__name__)
 

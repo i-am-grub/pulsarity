@@ -57,6 +57,16 @@ benefit; otherwise prefer a plain function, concrete type, `Callable`,
 -   **Keep stateful classes slotted and lean:** Declare `__slots__` (and
     `@final` where inheritance is unintended), keep mutable state minimal, and
     store history entries as immutable records.
+-   **Group cohesive sub-state instead of bloating records:** When a core
+    dataclass starts accumulating fields for a secondary concern (such as UI
+    bindings, sync tasks, or retry metadata), group those fields into a
+    dedicated slotted record or collaborator rather than letting the parent
+    dataclass grow wide.
+-   **Name and document non-obvious state flags:** Avoid vague boolean names
+    like `dirty` or `flag`. Prefer intent-revealing names (e.g.,
+    `_node_rebuild_pending`) paired with a brief one-line docstring directly
+    beneath the attribute definition (so Sphinx and IDEs render it) stating
+    what sets the flag and what consumes it.
 
 ### 3. Tables Over Branch Chains
 

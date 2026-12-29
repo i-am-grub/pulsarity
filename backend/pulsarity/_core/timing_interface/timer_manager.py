@@ -16,6 +16,11 @@ from pulsarity._core.fields import (
     is_field_schema,
     validate_schema_values,
 )
+from pulsarity._core.timing_interface._ui_bindings import (
+    TimerBindingContext,
+    TimerUIBinding,
+    sync_timers_page_order,
+)
 from pulsarity._core.timing_interface.timer_interface import (
     _NODE_ACTION_ATTR,
     _TIMER_ACTION_ATTR,
@@ -77,6 +82,7 @@ class _ActiveTimer:
     sink: _TimerSink
     index: int
     connection_status: ConnectionStatus
+    ui_binding: TimerUIBinding | None = None
 
 
 @final
@@ -392,20 +398,74 @@ class TimerInterfaceManager:
             self._ordered_timers.append(entry)
         else:
             self._ordered_timers.insert(index, entry)
+
         self._active_by_id[instance_id] = entry
         self._reindex()
 
         try:
             await instance.start()
         except Exception:
-            sink.deactivate()
-            self._active_by_id.pop(instance_id, None)
-            self._ordered_timers.remove(entry)
-            self._reindex()
+            self._rollback_entry(entry)
             raise
 
         entry.connection_status = instance.connection_status
+
+        try:
+            is_trailing = entry.index == len(self._ordered_timers) - 1
+            entry.ui_binding = await TimerUIBinding.attach(
+                TimerBindingContext(
+                    manager=self,
+                    timer_id=entry.instance_id,
+                    spec=entry.spec,
+                ),
+                entry.interface,
+                index=entry.index,
+                status_getter=lambda: entry.connection_status,
+                publish_mapping=is_trailing,
+            )
+
+            if not is_trailing:
+                self._sync_timer_ui_order(publish=True)
+        except Exception:
+            self._rollback_entry(entry)
+            await self._shutdown_interface_safely(entry)
+            raise
+
         return instance_id
+
+    def _rollback_entry(self, entry: _ActiveTimer) -> None:
+        """Roll back a partially created timer entry and detach any UI bindings.
+
+        Args:
+            entry: Active timer record being rolled back.
+        """
+        if entry.ui_binding is not None:
+            entry.ui_binding.detach()
+            entry.ui_binding = None
+
+        entry.sink.deactivate()
+        self._active_by_id.pop(entry.instance_id, None)
+
+        if entry in self._ordered_timers:
+            self._ordered_timers.remove(entry)
+
+        self._reindex()
+        self._sync_timer_ui_order(publish=False)
+
+    async def _shutdown_interface_safely(self, entry: _ActiveTimer) -> None:
+        """Shut down `entry.interface`, logging and suppressing any exception.
+
+        Args:
+            entry: Active timer record whose interface should be shut down.
+        """
+        try:
+            await entry.interface.shutdown()
+        except Exception:
+            logger.exception(
+                "Error shutting down timer %s (%s)",
+                entry.uid,
+                entry.instance_id,
+            )
 
     async def remove_timer(self, uuid_: uuid.UUID) -> None:
         """Decommission and shut down an active timer instance.
@@ -418,9 +478,18 @@ class TimerInterfaceManager:
         """
         entry = self._get_active(uuid_)
         entry.sink.deactivate()
+
         self._active_by_id.pop(uuid_)
         self._ordered_timers.remove(entry)
+
         self._reindex()
+
+        if entry.ui_binding is not None:
+            entry.ui_binding.detach()
+            entry.ui_binding = None
+
+        self._sync_timer_ui_order(publish=False)
+
         await entry.interface.shutdown()
 
     def reorder_timers(self, order: Sequence[uuid.UUID]) -> None:
@@ -441,6 +510,7 @@ class TimerInterfaceManager:
 
         self._ordered_timers = [self._active_by_id[item] for item in order]
         self._reindex()
+        self._sync_timer_ui_order(publish=True)
 
     def list_active(self) -> tuple[ActiveTimerInfo, ...]:
         """Return ordered snapshots of all active timer instances."""
@@ -477,8 +547,12 @@ class TimerInterfaceManager:
         new_settings, changed = apply_schema_updates(
             entry.interface.timer_settings, validated
         )
+
         if changed:
             await entry.interface.apply_timer_settings(new_settings, changed)
+
+            if entry.ui_binding is not None:
+                entry.ui_binding.sync_timer_settings(entry.interface.timer_settings)
 
     async def update_node_settings(
         self,
@@ -501,14 +575,21 @@ class TimerInterfaceManager:
         """
         entry = self._get_active(uuid_)
         nodes = entry.interface.nodes
+
         if node_index < 0 or node_index >= len(nodes):
             msg = f"Node index {node_index} out of range"
             raise IndexError(msg)
 
         validated = await validate_schema_values(entry.spec.meta.node_settings, updates)
         new_settings, changed = apply_schema_updates(nodes[node_index], validated)
+
         if changed:
             await entry.interface.apply_node_settings(node_index, new_settings, changed)
+
+            if entry.ui_binding is not None and node_index < len(entry.interface.nodes):
+                entry.ui_binding.sync_single_node(
+                    node_index, entry.interface.nodes[node_index]
+                )
 
     async def run_timer_action(self, uuid_: uuid.UUID, action_uid: str) -> None:
         """Invoke a registered timer-level action on an active timer.
@@ -539,9 +620,11 @@ class TimerInterfaceManager:
             IndexError: If `node_index` is outside `0 <= node_index < len(nodes)`.
         """
         entry = self._get_active(uuid_)
+
         if node_index < 0 or node_index >= len(entry.interface.nodes):
             msg = f"Node index {node_index} out of range"
             raise IndexError(msg)
+
         action_spec = entry.spec.node_actions[action_uid]
         await getattr(entry.interface, action_spec.attr_name)(node_index)
 
@@ -552,6 +635,7 @@ class TimerInterfaceManager:
             raise RuntimeError(msg)
 
         entries = tuple(self._ordered_timers)
+
         for entry in entries:
             entry.sink.deactivate()
 
@@ -561,14 +645,24 @@ class TimerInterfaceManager:
         self._loop_thread_id = None
 
         for entry in entries:
-            try:
-                await entry.interface.shutdown()
-            except Exception:
-                logger.exception(
-                    "Error shutting down timer %s (%s)",
-                    entry.uid,
-                    entry.instance_id,
-                )
+            if entry.ui_binding is not None:
+                entry.ui_binding.detach()
+                entry.ui_binding = None
+
+        for entry in entries:
+            await self._shutdown_interface_safely(entry)
+
+    def _sync_timer_ui_order(self, *, publish: bool) -> None:
+        """Refresh timer `#N` labels and optionally publish updated page order."""
+        bindings: list[TimerUIBinding] = []
+
+        for entry in self._ordered_timers:
+            if entry.ui_binding is not None:
+                entry.ui_binding.update_index_label(entry.index)
+                bindings.append(entry.ui_binding)
+
+        if publish:
+            sync_timers_page_order(bindings, publish=True)
 
     def _on_lap(self, record: FullLapData) -> None:
         ctx.race_manager.status_aware_lap_record(record.node_index, record)
@@ -576,14 +670,23 @@ class TimerInterfaceManager:
     def _on_signal(self, record: FullSignalData) -> None:
         ctx.race_manager.status_aware_signal_record(record)
 
-    def _on_connection_status_changed(self, _entry: _ActiveTimer) -> None:
-        """Hook for future frontend connection-status event broadcasts."""
+    def _on_connection_status_changed(self, entry: _ActiveTimer) -> None:
+        """Disable or re-enable timer and node UI controls on status change."""
+        if entry.ui_binding is not None:
+            entry.ui_binding.sync_connection_status(entry.connection_status)
 
-    def _on_nodes_changed(self, _entry: _ActiveTimer) -> None:
-        """Hook for future frontend node-list update broadcasts."""
+    def _on_nodes_changed(self, entry: _ActiveTimer) -> None:
+        """Sync or rebuild per-node UI bindings when hardware nodes change."""
+        if entry.ui_binding is not None:
+            entry.ui_binding.sync_nodes(
+                lambda: entry.interface.nodes,
+                lambda: entry.connection_status,
+            )
 
-    def _on_settings_changed(self, _entry: _ActiveTimer) -> None:
-        """Hook for future frontend settings-update broadcasts."""
+    def _on_settings_changed(self, entry: _ActiveTimer) -> None:
+        """Push updated timer-level settings into the live UI binding."""
+        if entry.ui_binding is not None:
+            entry.ui_binding.sync_timer_settings(entry.interface.timer_settings)
 
 
 def register_timer[T: TimerInterface[Any, Any, Any]](

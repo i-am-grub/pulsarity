@@ -123,13 +123,17 @@ describe("useUIElementStore", () => {
 		expect(store.elementTreeMapping.get("home")).toStrictEqual([10]);
 	});
 
-	it("empties all 5 maps on clear()", async () => {
+	it("empties all 5 maps and resets isLoaded on clear()", async () => {
 		const store = useUIElementStore();
+		expect(store.isLoaded).toBe(false);
+
 		mockedGetAllUIElements.mockResolvedValueOnce(makeSnapshot(10, "home"));
 		await store.loadElementsFromServer();
+		expect(store.isLoaded).toBe(true);
 
 		store.clear();
 
+		expect(store.isLoaded).toBe(false);
 		expect(store.elementTreeMapping.size).toBe(0);
 		expect(store.elementTreeValues.size).toBe(0);
 		expect(store.markdownFields.size).toBe(0);

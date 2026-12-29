@@ -87,6 +87,50 @@ def test_ui_page_rejects_missing_parent() -> None:
         UIPage("child", parent="missing-parent")
 
 
+def test_default_timers_page_is_registered_without_dynamic_route_entry() -> None:
+    """Built-in 'timers' page name is recognized but omitted from dynamic UIPages."""
+    assert UIPage.is_name_registered("timers") is True
+    assert UIPage.is_name_registered("TIMERS") is True
+
+    with _with_permissions(set()):
+        assert list(UIPage.store_to_message().pages) == []
+
+
+async def test_element_tree_set_page_mapping_order_reorders_and_validates() -> None:
+    """set_page_mapping_order reorders trees, publishes once, and rejects bad input."""
+    t1 = UIElementTree(label="First", auto_register=True)
+    t2 = UIElementTree(label="Second", auto_register=True)
+    t3 = UIElementTree(label="Other", auto_register=True)
+    t1.map_to_page("timers", publish=False)
+    t2.map_to_page("timers", publish=False)
+    t3.map_to_page("timers", publish=False)
+
+    events, sub_task = await _collect_events(1)
+    UIElementTree.set_page_mapping_order("timers", [t2, t1], publish=True)
+    await asyncio.wait_for(sub_task, timeout=1.0)
+
+    assert len(events) == 1
+    assert isinstance(events[0], server_evts.UIETreeMappingUpdate)
+    assert events[0].page_name == "timers"
+    assert events[0].trees == (t2, t1, t3)
+
+    # No-op reorder does not mutate
+    UIElementTree.set_page_mapping_order("timers", [t2, t1], publish=True)
+    with _with_permissions(set()):
+        mapped = UIElementTree.mappings_to_message().mapping["timers"].element_ids
+    assert list(mapped) == [t2.uid, t1.uid, t3.uid]
+
+    unmapped = UIElementTree(label="Unmapped", auto_register=True)
+    with pytest.raises(ValueError, match="not mapped to page"):
+        UIElementTree.set_page_mapping_order("timers", [unmapped])
+    with pytest.raises(ValueError, match="Duplicate"):
+        UIElementTree.set_page_mapping_order("timers", [t1, t1])
+    with pytest.raises(ValueError, match="No element trees are mapped"):
+        UIElementTree.set_page_mapping_order("missing_page", [t1])
+    # Empty sequence on an unmapped page is a safe no-op
+    UIElementTree.set_page_mapping_order("missing_page", [])
+
+
 @pytest.mark.parametrize(
     ("name", "is_valid"),
     [
