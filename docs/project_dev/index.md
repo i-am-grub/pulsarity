@@ -57,7 +57,8 @@ flowchart LR
     package providing language packs served to clients via
     `/api/localization-pack/{key}`.
 -   **Plugin API (`pulsarity.api`):** Public extension boundary connecting the
-    backend to community plugins (events, race rulesets, and dynamic UI).
+    backend to community plugins (events, field schemas, race rulesets, and
+    timing interfaces).
 -   **Timer Interface:** Hardware abstraction layer managing serial and
     hardware I/O with external timing hardware.
 -   **Database (`system_db` & `event_db`):** Tortoise ORM persistence split

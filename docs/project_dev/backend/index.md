@@ -13,22 +13,28 @@ flowchart LR
     Race["Race Manager, State & Rulesets (race/)"]
     DB[("Database & ORM (database/)")]
     TimerIF["Timer Interface (timing_interface/)"]
-    UIRegistry["UI Registry (user_interface/)"]
+    Fields["Typed Field Schemas (utils/fields.py)"]
+    UIElements["UI Elements & Projection (user_interface/)"]
     PluginAPI["Plugin API (pulsarity.api)"]
     Plugins["Built-in & External Plugins"]
 
     REST -->|"auth & entity queries"| DB
-    REST -->|"pages & element snapshots"| UIRegistry
+    REST -->|"pages & element snapshots"| UIElements
     WS <-->|"inbound dispatch & outbound push"| Events
     Events <-->|"race commands & Race* events"| Race
     Events <-->|"entity mutations & change events"| DB
     Events -->|"timer config & commands"| TimerIF
-    Events <-->|"UI updates & broadcasts"| UIRegistry
+    Events <-->|"UI updates & broadcasts"| UIElements
     Race -->|"RaceFormat, Lap & SignalHistory"| DB
     TimerIF -->|"lap & signal records"| Race
+    Race -->|"ruleset schemas"| Fields
+    TimerIF -->|"config & settings schemas"| Fields
+    DB -.->|"planned attribute schemas"| Fields
+    Fields -->|"FieldSpec projection & validation"| UIElements
     PluginAPI <-->|"event callbacks"| Events
+    PluginAPI -->|"field schemas"| Fields
     PluginAPI -->|"rulesets"| Race
-    PluginAPI -->|"pages & UI fields"| UIRegistry
+    PluginAPI -->|"timers"| TimerIF
     Plugins -->|"imports"| PluginAPI
 
     click REST "rest_api.html" "REST API & Protobuf Handler Mapping"
@@ -37,12 +43,14 @@ flowchart LR
     click Race "race.html" "Race Management, State Machine & Rulesets"
     click DB "database.html" "Database Schema & ORM Entities"
     click TimerIF "timing.html" "Timer Interface & Manager"
+    click Fields "fields.html" "Typed Field Schemas"
+    click UIElements "ui_elements.html" "UI Elements & Schema Projection"
     click PluginAPI "../../plugin_dev/index.html" "Plugin Development API"
 
     classDef linked stroke-width:2px
     classDef unlinked stroke-dasharray: 5 5
-    class REST,WS,Events,Race,DB,TimerIF,PluginAPI linked
-    class UIRegistry,Plugins unlinked
+    class REST,WS,Events,Race,DB,TimerIF,Fields,UIElements,PluginAPI linked
+    class Plugins unlinked
 ```
 
 > [!NOTE]
@@ -66,16 +74,22 @@ flowchart LR
 -   **Database & ORM (`database/`):** Tortoise ORM models partitioned into
     `system` (auth/RBAC) and `event` (race hierarchy, telemetry, and EAV
     attributes).
--   **Timer Interface & UI Registry (`timing_interface/`, `user_interface/`):**
-    `asyncio`-native `TimerInterface` protocol, `TimerInterfaceManager`
-    lifecycle/indexing feeding `RaceManager`, and in-memory registries for UI
-    pages and elements.
--   **Shared Utilities (`utils/fields.py`):** Reusable [Typed Field
-    Schemas](fields.md) (`@field_schema`, typed `*_field()` specifiers, static
-    and dynamic choice resolution, and validation helpers) used across timing
-    interfaces and configurable subsystems.
+-   **Timer Interface (`timing_interface/`):** `asyncio`-native
+    `TimerInterface` protocol and `TimerInterfaceManager` lifecycle/indexing
+    feeding `RaceManager`.
+-   **Typed Field Schemas (`utils/fields.py`):** Required intermediate schema
+    and validation layer ([Typed Field Schemas](fields.md)) providing
+    `@field_schema`, typed `*_field()` specifiers, static and dynamic choice
+    resolution, and shared validation between domain subsystems and
+    `user_interface/`.
+-   **UI Elements & Projection (`user_interface/`):** [UI Elements & Schema
+    Projection](ui_elements.md) managing `UIPage`, `UIElementTree`, validated
+    bidirectional `UIValueField`/`UIButtonField` registries, and
+    `@field_schema` projections (`LiveSchemaBinding` and
+    `SchemaFormProjection`).
 -   **Plugin API (`pulsarity.api`):** Stable public interface used by built-in
-    `_native/` modules and external community plugins.
+    `_native/` modules and external community plugins (`events`, `fields`,
+    `ruleset`, and `timing`).
 
 ```{toctree}
 :maxdepth: 1

@@ -193,7 +193,7 @@ Server event classes in `backend/pulsarity/_core/events/server.py`:
 | `ServerStartup` | `EVENT_STARTUP` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
 | `ServerShutdown` | `EVENT_SHUTDOWN` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
 | `ServerRestart` | `EVENT_RESTART` | `LOW` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `UIElementUpdate` | `EVENT_UI_UPDATE` | `LOW` | `READ_WEBSOCKET` | `ui_element_update` (omits `uuid`) |
+| `UIElementUpdate` | `EVENT_UI_UPDATE` | `LOW` | `READ_WEBSOCKET` | `uuid` + `ui_element_update` |
 | `RaceSchedule` | `EVENT_RACE_SCHEDULE` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
 | `RaceStage` | `EVENT_RACE_STAGE` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
 | `RaceStart` | `EVENT_RACE_START` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |

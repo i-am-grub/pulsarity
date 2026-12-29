@@ -1,7 +1,7 @@
 <!-- Store-connected component for rendering a UIElementTree and its visible children -->
 
 <script setup lang="ts">
-	import { computed } from "vue";
+	import { computed, useId } from "vue";
 	import {
 		type UIButtonField,
 		UIElementType,
@@ -51,6 +51,10 @@
 	}>();
 
 	const uiStore = useUIElementStore();
+	const headingId = useId();
+	const sectionLabelledBy = computed(() =>
+		depth === 0 && treeLabel.value ? headingId : undefined,
+	);
 
 	const nextAncestors = computed<ReadonlySet<number>>(() => {
 		const next = new Set(ancestors);
@@ -64,6 +68,7 @@
 			? "element-tree element-tree--section"
 			: "element-tree element-tree--group",
 	);
+	const treeLabel = computed(() => uiStore.elementTreeValues.get(id)?.label);
 
 	const entries = computed<readonly ResolvedElementEntry[]>(() => {
 		const tree = uiStore.elementTreeValues.get(id);
@@ -149,7 +154,18 @@
 		v-if="entries.length > 0"
 		:class="containerClass"
 		:data-depth="depth"
+		:aria-labelledby="sectionLabelledBy"
 	>
+		<h2
+			v-if="depth === 0 && treeLabel"
+			:id="headingId"
+			class="element-tree__heading"
+		>
+			{{ treeLabel }}
+		</h2>
+		<legend v-else-if="depth > 0 && treeLabel" class="element-tree__legend">
+			{{ treeLabel }}
+		</legend>
 		<template v-for="entry in entries" :key="entry.key">
 			<ElementTree
 				v-if="entry.kind === 'etree'"

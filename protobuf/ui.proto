@@ -27,6 +27,7 @@ message UIElementTree {
     uint32 element_id = 1;
     bool visible = 2;
     repeated UIElementTreeEntry elements = 3;
+    optional string label = 4;
 }
 
 // A message modeling all stored element trees
@@ -40,7 +41,7 @@ message MappedElementTrees {
 }
 
 // A message modeling the mapping between a key and
-// and an array of element tree ids
+// an array of element tree ids
 message UIETreeMapping {
     map<string, MappedElementTrees> mapping = 1;
 }
@@ -50,29 +51,31 @@ message UIMarkdownField {
     uint32 element_id = 1;
     bool visible = 2;
     string text = 3;
-} 
+}
 
 // Message modeling the stored UI markdown fields
 message UIMarkdownFields {
     repeated UIMarkdownField fields = 1;
-} 
+}
 
-// Message modeling the data required for a markdown field
+// Message modeling the data required for a button field
 message UIButtonField {
     uint32 element_id = 1;
     bool visible = 2;
     string text = 3;
-} 
+    optional string description = 4;
+    bool disabled = 5;
+}
 
-// Message modeling the stored UI markdown fields
+// Message modeling the stored UI button fields
 message UIButtonFields {
     repeated UIButtonField fields = 1;
-} 
+}
 
 // Message modeling the different types of UI field values
 enum FieldType {
     FIELD_TYPE_UNKNOWN = 0x00;
-    FIELD_TYPE_TEXT =  0x01;
+    FIELD_TYPE_TEXT = 0x01;
     FIELD_TYPE_NUMBER = 0x02;
     FIELD_TYPE_RANGE = 0x03;
     FIELD_TYPE_SELECT = 0x04;
@@ -86,32 +89,43 @@ enum FieldType {
     FIELD_TYPE_URL = 0x12;
 }
 
-// Message to contain all the parameters needed for a number field
-message NumberFieldData {
-    float value = 1;
-    optional float min = 2;
-    optional float max = 3;
-    optional float step = 4;
+// Message containing the value and constraints for a text-family field
+message TextFieldData {
+    optional string value = 1;
+    optional uint32 max_length = 2;
 }
 
-// Message to contain all the parameters needed for a number field
+// Message containing the value and constraints for a number or range field
+message NumberFieldData {
+    optional double value = 1;
+    optional double min = 2;
+    optional double max = 3;
+    optional double step = 4;
+    bool integer_only = 5;
+}
+
+// Message containing options and selection state for a select/choice field
 message SelectFieldData {
     map<uint32, string> mapping = 1;
-    uint32 selected = 2;
+    optional uint32 selected = 2;
+    bool allow_custom = 3;
+    optional string custom_value = 4;
+    map<uint32, string> option_values = 5;
 }
 
-
-// Message modeling the user interface field data
+// Message modeling a user interface value field
 message UIValueField {
     uint32 element_id = 1;
     bool visible = 2;
     FieldType field_type = 3;
-    string description = 4;
+    optional string description = 4;
+    string label = 5;
+    bool disabled = 6;
 
     oneof value {
-        string text = 9;
-        NumberFieldData number = 11;
+        TextFieldData text = 9;
         bool boolean = 10;
+        NumberFieldData number = 11;
         google.protobuf.Timestamp datetime = 12;
         SelectFieldData select = 13;
     }
@@ -120,6 +134,17 @@ message UIValueField {
 // Message modeling the stored UI value fields
 message UIValueFields {
     repeated UIValueField fields = 1;
+}
+
+// A named field entry within an atomic multi-field form schema
+message UIFormField {
+    string name = 1;
+    UIValueField field = 2;
+}
+
+// Ordered collection of transient form fields not registered in UIElement stores
+message UIFormSchema {
+    repeated UIFormField fields = 1;
 }
 
 // Payload for EVENT_UI_UPDATE
@@ -144,7 +169,6 @@ message UIData {
     UIValueFields values = 5;
 }
 
-
 // Payload for a user interface page
 message UIPage {
     uint32 element_id = 1;
@@ -152,7 +176,7 @@ message UIPage {
     string name = 3;
 }
 
-// Payload for a user interface pages
+// Payload for user interface pages
 message UIPages {
     repeated UIPage pages = 1;
 }

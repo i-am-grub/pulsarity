@@ -6,7 +6,6 @@ from typing import Any
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
-from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events import client as client_events
 from pulsarity._core.events import server as server_events
 from pulsarity._core.race.ruleset import (
@@ -23,12 +22,12 @@ from pulsarity._core.timing_interface.timer_interface import (
     FullSignalData,
     TimerMode,
 )
-from pulsarity._core.user_interface.elements import UIButtonField, UIETree
-from pulsarity._core.user_interface.pages import UIPage
+from pulsarity._core.user_interface.elements import UIButtonField
+from pulsarity._core.utils import fields as core_fields
 from pulsarity.api import events as api_events
+from pulsarity.api import fields as api_fields
 from pulsarity.api import ruleset as api_ruleset
 from pulsarity.api import timing as api_timing
-from pulsarity.api import ui as api_ui
 
 
 async def test_api_events_register_and_decorator_respect_priority_and_kwargs() -> None:
@@ -71,16 +70,27 @@ async def test_api_events_unregister_stops_callback() -> None:
     assert seen == []
 
 
-def test_api_ui_reexports_all_declared_symbols() -> None:
-    """pulsarity.api.ui exports every symbol in __all__ with exact class identity."""
-    assert len(api_ui.__all__) > 0
-    for name in api_ui.__all__:
-        assert hasattr(api_ui, name), f"Missing exported symbol: {name}"
+def test_api_fields_reexports_public_contract_without_core_internals() -> None:
+    """pulsarity.api.fields exports every symbol in __all__ and hides internals."""
+    assert len(api_fields.__all__) > 0
+    for name in api_fields.__all__:
+        assert hasattr(api_fields, name), f"Missing exported symbol: {name}"
 
-    assert api_ui.UIPage is UIPage
-    assert api_ui.UIETree is UIETree
-    assert api_ui.UIButtonField is UIButtonField
-    assert api_ui.SystemDefaultPerms is SystemDefaultPerms
+    assert api_fields.field_schema is core_fields.field_schema
+    assert api_fields.FieldSchema is core_fields.FieldSchema
+    assert api_fields.bool_field is core_fields.bool_field
+    assert api_fields.int_field is core_fields.int_field
+    assert api_fields.float_field is core_fields.float_field
+    assert api_fields.str_field is core_fields.str_field
+    assert api_fields.date_field is core_fields.date_field
+    assert api_fields.time_field is core_fields.time_field
+    assert api_fields.datetime_field is core_fields.datetime_field
+    assert api_fields.enum_field is core_fields.enum_field
+    assert api_fields.choice_field is core_fields.choice_field
+    assert api_fields.TextFormat is core_fields.TextFormat
+    assert not hasattr(api_fields, "validate_field_value")
+    assert not hasattr(api_fields, "build_schema_instance")
+    assert not hasattr(api_fields, "apply_schema_updates")
 
 
 def test_api_timing_reexports_public_contract_without_core_internals() -> None:
@@ -95,6 +105,8 @@ def test_api_timing_reexports_public_contract_without_core_internals() -> None:
     assert api_timing.ConnectionStatus is ConnectionStatus
     assert not hasattr(api_timing, "TimerInterfaceManager")
     assert not hasattr(api_timing, "_TimerSink")
+    assert "field_schema" not in api_timing.__all__
+    assert not hasattr(api_timing, "field_schema")
 
 
 def test_api_ruleset_reexports_public_contract_without_core_internals() -> None:
@@ -109,9 +121,12 @@ def test_api_ruleset_reexports_public_contract_without_core_internals() -> None:
     assert api_ruleset.SafeRaceFormat is SafeRaceFormat
     assert api_ruleset.SlotResult is SlotResult
     assert api_ruleset.register_ruleset is register_ruleset
-    assert api_ruleset.field_schema is api_timing.field_schema
-    assert api_ruleset.bool_field is api_timing.bool_field
-    assert api_ruleset.int_field is api_timing.int_field
+    assert "field_schema" not in api_ruleset.__all__
+    assert not hasattr(api_ruleset, "field_schema")
+    assert not hasattr(api_ruleset, "bool_field")
+    assert not hasattr(api_ruleset, "int_field")
+    assert not hasattr(api_ruleset, "date_field")
+    assert not hasattr(api_ruleset, "TextFormat")
     assert not hasattr(api_ruleset, "RaceRulesetManager")
 
 
@@ -237,13 +252,14 @@ def test_server_events_serialize_event_id_and_uuid(
 def test_server_payload_events_serialize_nested_fields() -> None:
     """Server events with nested payloads preserve their domain fields in protobuf."""
     button = UIButtonField(text="Go", callback=lambda: None)
-    ui_evt = server_events.UIElementUpdate(ui_element=button)  # ty: ignore[invalid-argument-type]
+    ui_evt = server_events.UIElementUpdate(ui_element=button)
     add_evt = server_events.PilotAdd(pilot_id=1)
     alter_evt = server_events.PilotAlter(pilot_id=2)
     delete_evt = server_events.PilotDelete(pilot_id=3)
 
     ui_decoded = WebsocketEvent.FromString(ui_evt.message_dump_protobuf())
     assert ui_decoded.event_id == EventID.EVENT_UI_UPDATE
+    assert uuid.UUID(bytes=ui_decoded.uuid) == ui_evt.uuid
     assert ui_decoded.ui_element_update.element_id == button.uid
     assert ui_decoded.ui_element_update.button.text == "Go"
 

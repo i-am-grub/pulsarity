@@ -3,7 +3,6 @@
 import itertools
 import logging
 import re
-from abc import ABC
 from dataclasses import InitVar, dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, ClassVar, Self
@@ -12,6 +11,8 @@ from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from pulsarity._core.database.permission import SystemDefaultPerms
 
 _default_names = {"admin"}
@@ -19,15 +20,15 @@ _default_names = {"admin"}
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True, slots=True)
-class UIPage(ABC):
-    """Class for plugin based user interface pages/routes."""
+@dataclass(eq=False, slots=True)
+class UIPage:
+    """Plugin-defined user interface page / route registration."""
 
     _registered_names: ClassVar[set[str]] = _default_names.copy()
 
     _store: ClassVar[list[Self]] = []
 
-    _counter: ClassVar = itertools.count()
+    _counter: ClassVar[Iterator[int]] = itertools.count()
     uid: int = field(default_factory=partial(next, _counter), init=False)
 
     name: str
@@ -46,7 +47,7 @@ class UIPage(ABC):
         if isinstance(parent, UIPage):
             parent = parent.name
 
-        if parent not in self._registered_names:
+        if parent.lower() not in self._registered_names:
             msg = f"UIPage with name {parent} does not exist"
             raise RuntimeError(msg)
 
@@ -57,7 +58,7 @@ class UIPage(ABC):
             )
             raise ValueError(msg)
 
-        object.__setattr__(self, "parent_name", parent)
+        self.parent_name = parent
 
         if auto_register:
             self.register()
@@ -69,14 +70,14 @@ class UIPage(ABC):
 
     @classmethod
     def is_name_registered(cls, page: UIPage | str) -> bool:
-        """Check if a name is registered to a page."""
+        """Check if a page name is registered (case-insensitive)."""
         if isinstance(page, UIPage):
             page = page.name
 
-        return page in cls._registered_names
+        return page.lower() in cls._registered_names
 
     def register(self) -> None:
-        """Registers a page to be shown in the user interface."""
+        """Register this page to be shown in the user interface."""
         if self in self._store:
             msg = f"Page {self.name} is already registered for use."
             raise RuntimeError(msg)
@@ -91,7 +92,7 @@ class UIPage(ABC):
         self._store.append(self)
 
     def unregister(self) -> None:
-        """Unregisteres a page to be shown in the user interface."""
+        """Unregister this page from the user interface."""
         if self not in self._store:
             msg = f"Page {self.name} is not registered for use."
             raise RuntimeError(msg)
@@ -103,14 +104,14 @@ class UIPage(ABC):
 
     @classmethod
     def _clear_registered(cls) -> None:
-        """UNIT TESTING ONLY: Clears all registered pages in cls store."""
+        """UNIT TESTING ONLY: Clear all registered pages in the class store."""
         cls._store.clear()
         cls._registered_names = _default_names.copy()
 
     @classmethod
     def store_to_message(cls) -> ui_pb2.UIPages:
-        """Convert the store data to message."""
-        scopes = ctx.user_permissions_ctx.get()
+        """Convert the store data to a protobuf message."""
+        scopes = ctx.user_permissions_ctx.get(frozenset())
         pages = (
             ui_pb2.UIPage(
                 element_id=page.uid, parent_name=page.parent_name, name=page.name

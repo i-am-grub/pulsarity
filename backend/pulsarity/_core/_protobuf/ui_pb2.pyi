@@ -61,14 +61,16 @@ class UIElementTreeEntry(_message.Message):
     def __init__(self, type: _Optional[_Union[UIElementType, str]] = ..., element_id: _Optional[int] = ...) -> None: ...
 
 class UIElementTree(_message.Message):
-    __slots__ = ("element_id", "visible", "elements")
+    __slots__ = ("element_id", "visible", "elements", "label")
     ELEMENT_ID_FIELD_NUMBER: _ClassVar[int]
     VISIBLE_FIELD_NUMBER: _ClassVar[int]
     ELEMENTS_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
     element_id: int
     visible: bool
     elements: _containers.RepeatedCompositeFieldContainer[UIElementTreeEntry]
-    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., elements: _Optional[_Iterable[_Union[UIElementTreeEntry, _Mapping]]] = ...) -> None: ...
+    label: str
+    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., elements: _Optional[_Iterable[_Union[UIElementTreeEntry, _Mapping]]] = ..., label: _Optional[str] = ...) -> None: ...
 
 class UIElementTrees(_message.Message):
     __slots__ = ("etrees",)
@@ -112,14 +114,18 @@ class UIMarkdownFields(_message.Message):
     def __init__(self, fields: _Optional[_Iterable[_Union[UIMarkdownField, _Mapping]]] = ...) -> None: ...
 
 class UIButtonField(_message.Message):
-    __slots__ = ("element_id", "visible", "text")
+    __slots__ = ("element_id", "visible", "text", "description", "disabled")
     ELEMENT_ID_FIELD_NUMBER: _ClassVar[int]
     VISIBLE_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    DISABLED_FIELD_NUMBER: _ClassVar[int]
     element_id: int
     visible: bool
     text: str
-    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., text: _Optional[str] = ...) -> None: ...
+    description: str
+    disabled: bool
+    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., text: _Optional[str] = ..., description: _Optional[str] = ..., disabled: _Optional[bool] = ...) -> None: ...
 
 class UIButtonFields(_message.Message):
     __slots__ = ("fields",)
@@ -127,21 +133,38 @@ class UIButtonFields(_message.Message):
     fields: _containers.RepeatedCompositeFieldContainer[UIButtonField]
     def __init__(self, fields: _Optional[_Iterable[_Union[UIButtonField, _Mapping]]] = ...) -> None: ...
 
+class TextFieldData(_message.Message):
+    __slots__ = ("value", "max_length")
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    MAX_LENGTH_FIELD_NUMBER: _ClassVar[int]
+    value: str
+    max_length: int
+    def __init__(self, value: _Optional[str] = ..., max_length: _Optional[int] = ...) -> None: ...
+
 class NumberFieldData(_message.Message):
-    __slots__ = ("value", "min", "max", "step")
+    __slots__ = ("value", "min", "max", "step", "integer_only")
     VALUE_FIELD_NUMBER: _ClassVar[int]
     MIN_FIELD_NUMBER: _ClassVar[int]
     MAX_FIELD_NUMBER: _ClassVar[int]
     STEP_FIELD_NUMBER: _ClassVar[int]
+    INTEGER_ONLY_FIELD_NUMBER: _ClassVar[int]
     value: float
     min: float
     max: float
     step: float
-    def __init__(self, value: _Optional[float] = ..., min: _Optional[float] = ..., max: _Optional[float] = ..., step: _Optional[float] = ...) -> None: ...
+    integer_only: bool
+    def __init__(self, value: _Optional[float] = ..., min: _Optional[float] = ..., max: _Optional[float] = ..., step: _Optional[float] = ..., integer_only: _Optional[bool] = ...) -> None: ...
 
 class SelectFieldData(_message.Message):
-    __slots__ = ("mapping", "selected")
+    __slots__ = ("mapping", "selected", "allow_custom", "custom_value", "option_values")
     class MappingEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: int
+        value: str
+        def __init__(self, key: _Optional[int] = ..., value: _Optional[str] = ...) -> None: ...
+    class OptionValuesEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
         VALUE_FIELD_NUMBER: _ClassVar[int]
@@ -150,37 +173,61 @@ class SelectFieldData(_message.Message):
         def __init__(self, key: _Optional[int] = ..., value: _Optional[str] = ...) -> None: ...
     MAPPING_FIELD_NUMBER: _ClassVar[int]
     SELECTED_FIELD_NUMBER: _ClassVar[int]
+    ALLOW_CUSTOM_FIELD_NUMBER: _ClassVar[int]
+    CUSTOM_VALUE_FIELD_NUMBER: _ClassVar[int]
+    OPTION_VALUES_FIELD_NUMBER: _ClassVar[int]
     mapping: _containers.ScalarMap[int, str]
     selected: int
-    def __init__(self, mapping: _Optional[_Mapping[int, str]] = ..., selected: _Optional[int] = ...) -> None: ...
+    allow_custom: bool
+    custom_value: str
+    option_values: _containers.ScalarMap[int, str]
+    def __init__(self, mapping: _Optional[_Mapping[int, str]] = ..., selected: _Optional[int] = ..., allow_custom: _Optional[bool] = ..., custom_value: _Optional[str] = ..., option_values: _Optional[_Mapping[int, str]] = ...) -> None: ...
 
 class UIValueField(_message.Message):
-    __slots__ = ("element_id", "visible", "field_type", "description", "text", "number", "boolean", "datetime", "select")
+    __slots__ = ("element_id", "visible", "field_type", "description", "label", "disabled", "text", "boolean", "number", "datetime", "select")
     ELEMENT_ID_FIELD_NUMBER: _ClassVar[int]
     VISIBLE_FIELD_NUMBER: _ClassVar[int]
     FIELD_TYPE_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    DISABLED_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
-    NUMBER_FIELD_NUMBER: _ClassVar[int]
     BOOLEAN_FIELD_NUMBER: _ClassVar[int]
+    NUMBER_FIELD_NUMBER: _ClassVar[int]
     DATETIME_FIELD_NUMBER: _ClassVar[int]
     SELECT_FIELD_NUMBER: _ClassVar[int]
     element_id: int
     visible: bool
     field_type: FieldType
     description: str
-    text: str
-    number: NumberFieldData
+    label: str
+    disabled: bool
+    text: TextFieldData
     boolean: bool
+    number: NumberFieldData
     datetime: _timestamp_pb2.Timestamp
     select: SelectFieldData
-    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., field_type: _Optional[_Union[FieldType, str]] = ..., description: _Optional[str] = ..., text: _Optional[str] = ..., number: _Optional[_Union[NumberFieldData, _Mapping]] = ..., boolean: _Optional[bool] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., select: _Optional[_Union[SelectFieldData, _Mapping]] = ...) -> None: ...
+    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., field_type: _Optional[_Union[FieldType, str]] = ..., description: _Optional[str] = ..., label: _Optional[str] = ..., disabled: _Optional[bool] = ..., text: _Optional[_Union[TextFieldData, _Mapping]] = ..., boolean: _Optional[bool] = ..., number: _Optional[_Union[NumberFieldData, _Mapping]] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., select: _Optional[_Union[SelectFieldData, _Mapping]] = ...) -> None: ...
 
 class UIValueFields(_message.Message):
     __slots__ = ("fields",)
     FIELDS_FIELD_NUMBER: _ClassVar[int]
     fields: _containers.RepeatedCompositeFieldContainer[UIValueField]
     def __init__(self, fields: _Optional[_Iterable[_Union[UIValueField, _Mapping]]] = ...) -> None: ...
+
+class UIFormField(_message.Message):
+    __slots__ = ("name", "field")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    FIELD_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    field: UIValueField
+    def __init__(self, name: _Optional[str] = ..., field: _Optional[_Union[UIValueField, _Mapping]] = ...) -> None: ...
+
+class UIFormSchema(_message.Message):
+    __slots__ = ("fields",)
+    FIELDS_FIELD_NUMBER: _ClassVar[int]
+    fields: _containers.RepeatedCompositeFieldContainer[UIFormField]
+    def __init__(self, fields: _Optional[_Iterable[_Union[UIFormField, _Mapping]]] = ...) -> None: ...
 
 class UIElementUpdate(_message.Message):
     __slots__ = ("element_type", "element_id", "etree", "markdown", "button", "value")

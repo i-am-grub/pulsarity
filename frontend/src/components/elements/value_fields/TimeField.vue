@@ -15,16 +15,24 @@
 	const formattedTime = computed(() =>
 		field.value.case === "datetime" ? formatUtcTime(field.value.value) : "",
 	);
+	const isDisabled = computed(() => disabled || field.disabled);
 </script>
 
 <template>
-	<FieldWrapper :label="field.description" :input-id="inputId">
-		<input
-			:id="inputId"
-			type="time"
-			step="1"
-			:value="formattedTime"
-			:disabled="disabled"
-		/>
+	<FieldWrapper
+		:label="field.label"
+		:description="field.description"
+		:input-id="inputId"
+	>
+		<template #default="{ describedBy }">
+			<input
+				:id="inputId"
+				type="time"
+				step="1"
+				:value="formattedTime"
+				:disabled="isDisabled"
+				:aria-describedby="describedBy"
+			/>
+		</template>
 	</FieldWrapper>
 </template>

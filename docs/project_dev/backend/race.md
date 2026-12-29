@@ -15,7 +15,7 @@ through the public `pulsarity.api.ruleset` boundary rather than importing
 | `_state.py` (`RaceStateManager`, `RaceStatus`) | Internal | Enforces state transitions, event-loop timers, race clock calculation, and server event emission |
 | `ruleset.py` (`RaceRulesetManager`, `RaceRuleset`, `SafeRaceFormat`, `SlotResult`) | Internal | Registers `RaceRuleset`-conforming classes by `uid`, validates `@field_schema` format fields, and defines the structural scoring `Protocol` |
 | `metrics.py` (`calculate_*`, `CombinedMetrics`, `ConsecutiveMetric`) | Internal | Pure functions calculating lap counts, totals, averages, fastest laps, and consecutive windows |
-| `pulsarity.api.ruleset` (`SoloRuleset`, `SoloLapsManager`, `SoloRulesetFields`) | Public | Re-exports core ruleset/metric primitives and [Typed Field Schemas](fields.md) helpers, and provides solo-racing convenience classes for plugins |
+| `pulsarity.api.ruleset` (`SoloRuleset`, `SoloLapsManager`, `SoloRulesetFields`) | Public | Re-exports core ruleset/metric primitives and provides solo-racing convenience classes for plugins (pair with `pulsarity.api.fields` for custom schemas) |
 
 ```mermaid
 flowchart LR
@@ -23,6 +23,8 @@ flowchart LR
     RaceMgr["race/manager.py (RaceManager)"]
     State["race/_state.py (RaceStateManager)"]
     Ruleset["race/ruleset.py (RaceRuleset / Manager)"]
+    Fields["utils/fields.py (@field_schema & Validation)"]
+    UIProj["user_interface/ (SchemaFormProjection)"]
     Events["events/ (EventBroker)"]
     DB["database/ (RaceFormat, Lap, SignalHistory)"]
     API["pulsarity.api.ruleset"]
@@ -33,6 +35,8 @@ flowchart LR
     RaceMgr -->|"delegates transitions & clock"| State
     RaceMgr -->|"instantiates & forwards laps"| Ruleset
     RaceMgr -->|"bulk_create(Lap, SignalHistory)"| DB
+    Ruleset -->|"RulesetCustomFields validation"| Fields
+    Fields -.->|"planned RaceFormat form projection"| UIProj
     State -->|"trigger_background(Race*)"| Events
     API -->|"wraps"| Ruleset
     Native -->|"imports & @register_ruleset"| API
@@ -227,12 +231,11 @@ crossing is treated as the start trigger rather than a completed lap.
 ### Public Plugin Boundary (`backend/pulsarity/api/ruleset.py`)
 
 External plugins and built-in rulesets must import from `pulsarity.api.ruleset`
+(and `pulsarity.api.fields` for `@field_schema` / `*_field()` declarations)
 rather than `pulsarity._core.race`. In addition to re-exporting `RaceRuleset`,
 `RulesetCustomFields`, `RulesetMeta`, `SafeRaceFormat`, `SlotResult`,
-`register_ruleset`, all `metrics.py` helpers, and the [Typed Field
-Schemas](fields.md) primitives (`@field_schema`, `FieldSchema`, typed
-`*_field()` specifiers, `*FieldSpec`, and `FieldChoice`),
-`pulsarity.api.ruleset` provides:
+`register_ruleset`, and all `metrics.py` helpers, `pulsarity.api.ruleset`
+provides:
 
 -   **`SoloLapsManager`:** Categorizes `FullLapData` into `ValueSortedDict`
     buckets by `TimerMode` (`PRIMARY` vs `SPLIT`) and overtime threshold
@@ -253,8 +256,9 @@ Schemas](fields.md) primitives (`@field_schema`, `FieldSchema`, typed
 
 1.  **New solo ruleset:** Import `SoloRuleset`, `SoloLapsManager`,
     `SoloRulesetFields`, `RulesetMeta`, `SafeRaceFormat`, and `register_ruleset`
-    (plus `field_schema` and typed `*_field()` specifiers if adding custom
-    fields) from `pulsarity.api.ruleset`. Subclass `SoloLapsManager`
+    from `pulsarity.api.ruleset` (plus `field_schema` and typed `*_field()`
+    specifiers from `pulsarity.api.fields` if adding custom fields). Subclass
+    `SoloLapsManager`
     (implementing `build_score()`), subclass `SoloRuleset` with
     `__meta__: ClassVar[RulesetMeta] = RulesetMeta(uid=..., fields=...)`, and
     decorate with `@register_ruleset`. Built-in rulesets live in

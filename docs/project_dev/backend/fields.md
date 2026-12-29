@@ -1,8 +1,26 @@
 # Typed Field Schemas
 
-`backend/pulsarity/_core/utils/fields.py` provides a reusable, standard-library
-typed dataclass schema and validation layer shared by timing interfaces and
-other configurable backend subsystems.
+`backend/pulsarity/_core/utils/fields.py` provides the single, standard-library
+typed dataclass schema and validation layer shared across timing interfaces,
+race rulesets, UI transport (`UIValueField`), and other configurable backend
+subsystems. Domain subsystems declare and validate settings through this layer
+before projecting values into the `user_interface/` transport boundary, and
+external plugins import the public schema declaration primitives from
+`pulsarity.api.fields`.
+
+```mermaid
+flowchart LR
+    Timer["timing_interface/ (TimerConfig, TimerSettings, NodeSettings)"]
+    Ruleset["race/ruleset.py (RulesetCustomFields)"]
+    DBAttrs["database/ (Planned Event Entity Attributes)"]
+    Fields["utils/fields.py (@field_schema, FieldSpec & Validation)"]
+    UI["user_interface/ (LiveSchemaBinding, SchemaFormProjection, UIValueField)"]
+
+    Timer -->|"defines & applies"| Fields
+    Ruleset -->|"defines & validates"| Fields
+    DBAttrs -.->|"planned migration"| Fields
+    Fields -->|"single validation rulebook & UI projection"| UI
+```
 
 ## Overview
 
@@ -19,23 +37,28 @@ inheritance and immutable updates via `dataclasses.replace()`.
 
 ## Field Specifiers & Metadata Specs
 
-| Specifier | Spec Dataclass | Value Type | Supported Constraints |
+| Specifier | Spec Dataclass | Value Type | Supported Constraints & UI Hints |
 | :--- | :--- | :--- | :--- |
 | `bool_field(...)` | `BoolFieldSpec` | `bool` | `display_name`, `description` |
-| `int_field(...)` | `IntFieldSpec` | `int` | `min`, `max`, `step` (rejects `bool`) |
-| `float_field(...)` | `FloatFieldSpec` | `float` | `min`, `max`, `step` (finite only; rejects `bool`) |
-| `str_field(...)` | `StrFieldSpec` | `str` | `max_length` (`>= 0`) |
+| `int_field(...)` | `IntFieldSpec` | `int` | `min`, `max`, `step`, `use_slider` (requires `min` & `max`; rejects `bool`) |
+| `float_field(...)` | `FloatFieldSpec` | `float` | `min`, `max`, `step`, `use_slider` (finite only; requires `min` & `max`; rejects `bool`) |
+| `str_field(...)` | `StrFieldSpec` | `str` | `max_length` (`>= 0`), `text_format` (`TextFormat`: `PLAIN`, `PASSWORD`, `EMAIL`, `URL`, `TEL`) |
+| `date_field(...)` | `DateFieldSpec` | `datetime.date` | Rejects `datetime.datetime` |
+| `time_field(...)` | `TimeFieldSpec` | `datetime.time` | Exact `datetime.time` validation |
+| `datetime_field(...)` | `DatetimeFieldSpec` | `datetime.datetime` | Exact `datetime.datetime` validation |
 | `enum_field(...)` | `EnumFieldSpec` | `Enum` subclass | Exact `Enum` subclass bound from annotation |
 | `choice_field(...)` | `ChoiceFieldSpec[T]` | `str \| int \| float` | Static `Sequence[FieldChoice[T]]` or sync/async `ChoiceProvider[T]`, `allow_custom` |
 
 -   **Eager definition-time validation:** Constructors reject blank
-    `display_name` values, `min > max`, `step <= 0`, negative `max_length`,
+    `display_name` values, `min > max`, `step <= 0`, `use_slider=True` without
+    both `min` and `max`, negative `max_length`, invalid `text_format`,
     non-finite floats (`NaN`, `±inf`), duplicate static choice values, and
     defaults that violate their own constraints.
 -   **Annotation enforcement:** `@field_schema` inspects every dataclass field
     at class-definition time, rejecting plain fields without a `*_field()`
-    specifier or mismatched type annotations, and binds `EnumFieldSpec.enum_type`
-    and `ChoiceFieldSpec.value_type` onto the stored specs.
+    specifier or mismatched type annotations, and binds
+    `EnumFieldSpec.enum_type` and `ChoiceFieldSpec.value_type` onto the stored
+    specs.
 
 ## Validation, Choice Resolution, & Update Helpers
 
@@ -43,11 +66,18 @@ inheritance and immutable updates via `dataclasses.replace()`.
 | :--- | :--- |
 | `is_field_schema(cls)` | Returns `True` if `cls` is a `@field_schema`-decorated dataclass |
 | `get_field_specs(schema)` | Returns an immutable `Mapping[str, FieldSpec]` for a schema class or instance |
-| `validate_field_value(spec, value)` | Synchronously validates and normalizes a single value (distinguishes `bool` from `int`/`float`) |
+| `validate_field_value(spec, value)` | Synchronously validates and normalizes a single value (single validation rulebook shared with [UI Elements](ui_elements.md)) |
 | `resolve_field_choices(spec)` | `async` helper resolving static sequences or sync/async `ChoiceProvider`s to `tuple[FieldChoice[T], ...]` |
 | `validate_schema_values(schema, values)` | `async` helper validating all keys/values, including resolving dynamic `ChoiceProvider`s when `allow_custom=False` |
 | `build_schema_instance(schema, values, *, ignore_invalid=False)` | Builds a validated schema instance (with `ignore_invalid=True` skipping stale/invalid keys so defaults apply) |
 | `apply_schema_updates(current, updates)` | Atomically validates updates and returns `(updated_instance, changed_fields)` without mutating `current` |
+
+> [!NOTE]
+> `resolve_field_choices()` invokes synchronous `ChoiceProvider` callables
+> directly on the `asyncio` event loop thread (and awaits returned `Awaitable`s
+> when async). Synchronous providers must be fast and non-blocking; use an
+> `async def` provider (or offload via `run_in_executor()`) for I/O such as
+> hardware or serial port discovery.
 
 ## Usage Example
 

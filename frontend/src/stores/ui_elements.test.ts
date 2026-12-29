@@ -59,7 +59,7 @@ function makeSnapshot(id: number, route: string): UIData {
 				id + 3,
 				create(UIValueFieldSchema, {
 					elementId: id + 3,
-					description: `val-${String(id)}`,
+					label: `val-${String(id)}`,
 				}),
 			],
 		]),

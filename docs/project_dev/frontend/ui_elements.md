@@ -1,9 +1,11 @@
 # Dynamic UI Elements
 
 The dynamic UI elements system under `frontend/src/components/elements/` renders
-server- and plugin-configured element trees attached to application routes. It
-separates store-connected tree resolution from pure presentational field
-components so updates stay fast, predictable, and easy to extend.
+server-projected element trees attached to application routes as well as
+standalone presentational value fields (such as fields serialized in a transient
+`UIFormSchema`). It separates store-connected tree resolution from pure
+presentational field components so updates stay fast, predictable, and
+accessible.
 
 ```mermaid
 flowchart LR
@@ -14,6 +16,7 @@ flowchart LR
     Tree -->|"UIButtonField prop"| Btn["ButtonField.vue"]
     Tree -->|"UIMarkdownField prop"| Md["MarkdownField.vue"]
     Tree -->|"UIValueField prop"| Val["ValueField.vue"]
+    Form["Transient Form (UIFormSchema)"] -->|"UIValueField prop"| Val
     Val -->|"field + inputType"| Fields["value_fields/*.vue"]
     Fields --> Wrapper["FieldWrapper.vue"]
 ```
@@ -27,11 +30,13 @@ exposed as `ReadonlyMap`:
 -   `elementTreeMapping`: Route name (`string`) to ordered root element tree IDs
     (`readonly number[]`).
 -   `elementTreeValues`: Element tree ID (`number`) to full
-    `pulsarity.ui.UIElementTree` message (preserving both `visible` and
-    `elements`).
+    `pulsarity.ui.UIElementTree` message (preserving `visible`, optional
+    `label`, and `elements`).
 -   `markdownFields`: Element ID to `pulsarity.ui.UIMarkdownField`.
--   `buttonFields`: Element ID to `pulsarity.ui.UIButtonField`.
--   `valueFields`: Element ID to `pulsarity.ui.UIValueField`.
+-   `buttonFields`: Element ID to `pulsarity.ui.UIButtonField` (including
+    optional `description` and server-controlled `disabled`).
+-   `valueFields`: Element ID to `pulsarity.ui.UIValueField` (including
+    `label`, optional `description`, `disabled`, and typed constraint payloads).
 
 Because the maps use `shallowReactive`, store mutations must always **replace**
 entries via `map.set(elementId, decodedMessage)` rather than mutating fields on
@@ -56,61 +61,72 @@ Only two components read from `useUIElementStore`:
 
 -   **Two-level structural hierarchy (`MAX_TREE_DEPTH = 1`):**
     -   `depth 0` renders a `<section class="element-tree element-tree--section"
-        data-depth="0">` representing a top-level panel or page section.
+        data-depth="0">` representing a top-level panel or page section. When
+        `tree.label` is set, it renders `<h2 class="element-tree__heading">`
+        linked via `aria-labelledby`.
     -   `depth 1` renders a `<fieldset class="element-tree element-tree--group"
-        data-depth="1">` representing a logical group of related controls.
+        data-depth="1">` representing a logical group of related controls, with
+        an optional `<legend class="element-tree__legend">` when `tree.label` is
+        set.
     -   Nested `ELEMENT_TYPE_ETREE` entries beyond `MAX_TREE_DEPTH` are ignored.
 -   **Uniform visibility enforcement:** `ElementTree` checks `visible === true`
     on the current tree and on every child (`UIElementTree`, `UIMarkdownField`,
-    `UIButtonField`, `UIValueField`). `ValueField` also re-checks `field.visible`
-    as defense in depth when mounted standalone.
+    `UIButtonField`, `UIValueField`). `ValueField` also re-checks
+    `field.visible` as defense in depth when mounted standalone.
 -   **Cycle protection:** Each tree passes an updated `ancestors` set containing
     its own `id` to child trees, preventing infinite recursion if cyclic
     references are ever sent.
 -   **Stable `v-for` keys:** Resolved children are keyed by
     `${kind}-${elementId}` (appending an occurrence suffix only when the same
     `(kind, elementId)` appears multiple times in one tree). Avoiding array
-    indices preserves DOM focus and component instances when live updates insert,
-    remove, or reorder entries.
+    indices preserves DOM focus and component instances when live updates
+    insert, remove, or reorder entries.
 
 ## Presentational components
 
 All leaf components under `frontend/src/components/elements/` and
-`value_fields/` are decoupled from Pinia and accept typed props:
+`value_fields/` are decoupled from Pinia and accept typed props (allowing reuse
+for both live `useUIElementStore` trees and standalone `UIFormSchema` forms):
 
--   **`ButtonField.vue`:** Renders `<button type="button" class="button-field">`
-    from a `UIButtonField` prop (with optional `disabled?: boolean`).
+-   **`ButtonField.vue`:** Renders a `.button-field` wrapper containing
+    `<button type="button" class="button-field__control">` from a
+    `UIButtonField` prop, honoring both the component `disabled` prop and
+    server-provided `field.disabled`, and associating optional
+    `field.description` help text via `aria-describedby`.
 -   **`MarkdownField.vue`:** Renders sanitized Markdown using
     `<VueMarkdown :markdown="field.text" sanitize />` inside `.markdown-field`.
 -   **`ValueField.vue`:** Dispatches a visible `UIValueField` by `fieldType` to
     the matching control in `value_fields/` and renders nothing for
     `FIELD_TYPE_UNKNOWN`.
 -   **`value_fields/FieldWrapper.vue`:** Provides a single-root `.value-field`
-    wrapper with `<label :for="inputId">`, a default slot for the control, and
-    an optional `#suffix` slot (used by `RangeField` for `<output>`).
+    wrapper with `<label :for="inputId">`, a scoped default slot exposing
+    `describedBy`, an optional `#suffix` slot (used by `RangeField` for
+    `<output>`), and an optional `<p class="value-field__description">` linked
+    via `aria-describedby` when `field.description` is non-empty.
 
-Every leaf value control generates its DOM ID with Vue 3.5's `useId()`, keeping
-`<label for>` associations unique and reactive even when the same field renders
-more than once.
+Every leaf value control generates its DOM IDs with Vue 3.5's `useId()`, keeping
+`<label for>` and `aria-describedby` associations unique even when the same
+field renders more than once, and disables the underlying control whenever
+either the local `disabled` prop or `field.disabled` is `true`.
 
-### Value field mapping and formatting rules
+### Value field mapping and constraint bindings
 
-| Protobuf `FieldType` | Component | Notes |
+| Protobuf `FieldType` | Component | Wire Payload & Native HTML Attributes |
 | :--- | :--- | :--- |
-| `TEXT`, `EMAIL`, `PASSWORD`, `TEL`, `URL` | `TextInputField.vue` | Parameterized by `inputType` |
-| `NUMBER` | `NumberField.vue` | Omits unset `min`, `max`, `step` |
-| `RANGE` | `RangeField.vue` | Includes `<output :for>` readout |
-| `CHECKBOX` | `CheckboxField.vue` | Binds `:checked` |
-| `SELECT` | `SelectField.vue` | Binds option ID keys and `select.selected` |
-| `DATE` | `DateField.vue` | UTC `YYYY-MM-DD` via `formatUtcDate` |
-| `TIME` | `TimeField.vue` | UTC `HH:MM:SS` with `step="1"` via `formatUtcTime` |
-| `DATETIME` | `DatetimeField.vue` | Local `YYYY-MM-DDTHH:MM` via `formatLocalDatetime` |
+| `TEXT`, `EMAIL`, `PASSWORD`, `TEL`, `URL` | `TextInputField.vue` | `TextFieldData`: optional `value` (`""` when unset), optional `maxlength` |
+| `NUMBER` | `NumberField.vue` | `NumberFieldData` (`double`): optional `value`, `min`, `max`, `step` (defaults to `1` with `inputmode="numeric"` when `integerOnly`, or `"any"` with `inputmode="decimal"` for floats) |
+| `RANGE` | `RangeField.vue` | `NumberFieldData` (`double`): `min`, `max`, `step` (defaults to `1` when `integerOnly` or `"any"` for floats), plus `<output :for>` readout |
+| `CHECKBOX` | `CheckboxField.vue` | `boolean`: binds `:checked` |
+| `SELECT` | `SelectField.vue` | `SelectFieldData`: optional `selected` (hidden disabled placeholder keeps `<select>` empty when unset); when `allowCustom` is `true`, renders `<input type="text" :list>` + `<datalist>` using `optionValues` and `customValue` |
+| `DATE` | `DateField.vue` | `Timestamp`: UTC `YYYY-MM-DD` via `formatUtcDate` |
+| `TIME` | `TimeField.vue` | `Timestamp`: UTC `HH:MM:SS` with `step="1"` via `formatUtcTime` |
+| `DATETIME` | `DatetimeField.vue` | `Timestamp`: local `YYYY-MM-DDTHH:MM` via `formatLocalDatetime` |
 
 Timestamp conversion lives in `frontend/src/components/elements/formatting.ts`:
 
 -   `formatUtcDate` and `formatUtcTime` format in UTC to match the backend's
-    UTC-midnight (`UIDateValueField`) and seconds-since-midnight
-    (`UITimeValueField`) encodings without local timezone shifts.
+    UTC-midnight (`DateFieldSpec`) and seconds-since-midnight (`TimeFieldSpec`)
+    encodings without local timezone shifts.
 -   `formatLocalDatetime` formats in the browser's local timezone for
     `<input type="datetime-local">`.
 -   All formatters convert protobuf `Timestamp.seconds` safely via `Number(...)`
@@ -131,6 +147,8 @@ Timestamp conversion lives in `frontend/src/components/elements/formatting.ts`:
 
 ## See also
 
+-   [UI Elements & Schema Projection](../backend/ui_elements.md) for the backend
+    registries, validation contract, and live vs. form projection modes.
 -   [Data Flow and Stores](data_flow.md) for the HTTP/WebSocket transport layer
     and Pinia store conventions.
 -   [Dynamic Routing](routing.md) for how server-registered pages map route

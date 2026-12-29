@@ -3,14 +3,13 @@
 from collections import defaultdict
 from typing import final, override
 
+from pulsarity.api.fields import field_schema, int_field
 from pulsarity.api.ruleset import (
     RulesetMeta,
     SafeRaceFormat,
     SoloLapsManager,
     SoloRuleset,
     SoloRulesetFields,
-    field_schema,
-    int_field,
     register_ruleset,
 )
 

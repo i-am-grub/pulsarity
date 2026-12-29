@@ -27,26 +27,14 @@ from pulsarity._core.race.ruleset import (
 )
 from pulsarity._core.timing_interface.timer_interface import FullLapData, TimerMode
 from pulsarity._core.utils.collections import ValueSortedDict
-from pulsarity._core.utils.fields import (
-    BoolFieldSpec,
-    ChoiceFieldSpec,
-    ChoiceProvider,
-    ChoiceValue,
-    EnumFieldSpec,
-    FieldChoice,
-    FieldSchema,
-    FieldSpec,
-    FieldValue,
-    FloatFieldSpec,
-    IntFieldSpec,
-    StrFieldSpec,
-    bool_field,
-    choice_field,
-    enum_field,
-    field_schema,
-    float_field,
-    int_field,
-    str_field,
+from pulsarity.api.fields import (
+    bool_field as _bool_field,
+)
+from pulsarity.api.fields import (
+    field_schema as _field_schema,
+)
+from pulsarity.api.fields import (
+    int_field as _int_field,
 )
 
 if TYPE_CHECKING:
@@ -56,19 +44,8 @@ if TYPE_CHECKING:
 
 
 __all__ = (
-    "BoolFieldSpec",
-    "ChoiceFieldSpec",
-    "ChoiceProvider",
-    "ChoiceValue",
     "CombinedMetrics",
     "ConsecutiveMetric",
-    "EnumFieldSpec",
-    "FieldChoice",
-    "FieldSchema",
-    "FieldSpec",
-    "FieldValue",
-    "FloatFieldSpec",
-    "IntFieldSpec",
     "RaceRuleset",
     "RulesetCustomFields",
     "RulesetMeta",
@@ -78,21 +55,13 @@ __all__ = (
     "SoloResultData",
     "SoloRuleset",
     "SoloRulesetFields",
-    "StrFieldSpec",
-    "bool_field",
     "calculate_average_lap_time_ms",
     "calculate_combined_metrics",
     "calculate_fastest_consecutive_metric",
     "calculate_fastest_time_ms",
     "calculate_num_laps",
     "calculate_total_time_ms",
-    "choice_field",
-    "enum_field",
-    "field_schema",
-    "float_field",
-    "int_field",
     "register_ruleset",
-    "str_field",
 )
 
 
@@ -499,12 +468,12 @@ class SoloLapsManager(Sized, ABC):
         return object.__hash__(self)
 
 
-@field_schema
+@_field_schema
 class SoloRulesetFields(RulesetCustomFields):
     """Basic fields for solo racing."""
 
-    holeshot: bool = bool_field(default=False, display_name="Holeshot")
-    consecutive: int = int_field(default=3, display_name="Consecutive Laps", min=1)
+    holeshot: bool = _bool_field(default=False, display_name="Holeshot")
+    consecutive: int = _int_field(default=3, display_name="Consecutive Laps", min=1)
 
 
 class SoloRuleset[T: SoloRulesetFields, U: SoloLapsManager](

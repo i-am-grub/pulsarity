@@ -1,6 +1,6 @@
 """Server event serialization definitions."""
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Any, override
 
 from pulsarity._core._protobuf.websocket_pb2 import (
     EventID,
@@ -13,8 +13,6 @@ from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events._base import EvtPriority, ServerEventData, server_event
 
 if TYPE_CHECKING:
-    from google.protobuf.message import Message
-
     from pulsarity._core.user_interface.elements import UIElement
 
 
@@ -71,13 +69,15 @@ class UIElementUpdate(ServerEventData):
     priority = EvtPriority.LOW
     permission = SystemDefaultPerms.READ_WEBSOCKET
 
-    ui_element: UIElement[Message]
+    ui_element: UIElement[Any]
 
     @override
     def serialize_message(self) -> bytes:
         update_data = self.ui_element.to_element_update_message()
         return WebsocketEvent(
-            event_id=self.event_id, ui_element_update=update_data
+            uuid=self.uuid.bytes,
+            event_id=self.event_id,
+            ui_element_update=update_data,
         ).SerializeToString()
 
 

@@ -1,5 +1,6 @@
 """Requirement-based unit tests for typed dataclass field schemas."""
 
+import datetime as dt
 from dataclasses import FrozenInstanceError, replace
 from enum import Enum, auto
 from typing import Any
@@ -8,16 +9,22 @@ import pytest
 from pulsarity._core.utils.fields import (
     BoolFieldSpec,
     ChoiceFieldSpec,
+    DateFieldSpec,
+    DatetimeFieldSpec,
     EnumFieldSpec,
     FieldChoice,
     FieldSchema,
     FloatFieldSpec,
     IntFieldSpec,
     StrFieldSpec,
+    TextFormat,
+    TimeFieldSpec,
     apply_schema_updates,
     bool_field,
     build_schema_instance,
     choice_field,
+    date_field,
+    datetime_field,
     enum_field,
     field_schema,
     float_field,
@@ -26,6 +33,7 @@ from pulsarity._core.utils.fields import (
     is_field_schema,
     resolve_field_choices,
     str_field,
+    time_field,
     validate_field_value,
     validate_schema_values,
 )
@@ -141,6 +149,10 @@ def test_field_schema_rejects_plain_field_without_specifier() -> None:
             raw: int = 5
 
 
+def _untyped(value: object) -> Any:
+    return value
+
+
 @pytest.mark.parametrize(
     "bad_factory",
     [
@@ -153,7 +165,7 @@ def test_field_schema_rejects_plain_field_without_specifier() -> None:
             id="blank-display-name",
         ),
         pytest.param(
-            lambda: bool_field(display_name="Flag", default=1),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            lambda: bool_field(display_name="Flag", default=_untyped(1)),
             id="bool-default-int",
         ),
         pytest.param(
@@ -201,15 +213,15 @@ def test_field_schema_rejects_plain_field_without_specifier() -> None:
             id="str-default-too-long",
         ),
         pytest.param(
-            lambda: enum_field(display_name="Band", default="R"),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            lambda: enum_field(display_name="Band", default=_untyped("R")),
             id="enum-default-not-enum",
         ),
         pytest.param(
-            lambda: ChoiceFieldSpec(display_name="Opt", choices="abc"),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            lambda: ChoiceFieldSpec(display_name="Opt", choices=_untyped("abc")),
             id="choice-str-not-sequence",
         ),
         pytest.param(
-            lambda: ChoiceFieldSpec(display_name="Opt", choices=("bad",)),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            lambda: ChoiceFieldSpec(display_name="Opt", choices=_untyped(("bad",))),
             id="choice-non-fieldchoice-item",
         ),
         pytest.param(
@@ -218,6 +230,67 @@ def test_field_schema_rejects_plain_field_without_specifier() -> None:
                 choices=(FieldChoice("A", 1), FieldChoice("B", 1)),
             ),
             id="choice-duplicate-values",
+        ),
+        pytest.param(
+            lambda: ChoiceFieldSpec(
+                display_name="Opt",
+                choices=(),
+                allow_custom=_untyped("yes"),
+            ),
+            id="choice-non-bool-allow-custom",
+        ),
+        pytest.param(
+            lambda: int_field(display_name="Level", min=0, use_slider=True),
+            id="int-slider-missing-max",
+        ),
+        pytest.param(
+            lambda: int_field(display_name="Level", max=10, use_slider=True),
+            id="int-slider-missing-min",
+        ),
+        pytest.param(
+            lambda: int_field(
+                display_name="Level",
+                min=0,
+                max=10,
+                use_slider=_untyped(1),
+            ),
+            id="int-slider-non-bool",
+        ),
+        pytest.param(
+            lambda: float_field(display_name="Gain", min=0.0, use_slider=True),
+            id="float-slider-missing-max",
+        ),
+        pytest.param(
+            lambda: float_field(display_name="Gain", max=1.0, use_slider=True),
+            id="float-slider-missing-min",
+        ),
+        pytest.param(
+            lambda: str_field(
+                display_name="Email",
+                text_format=_untyped("email"),
+            ),
+            id="str-invalid-text-format",
+        ),
+        pytest.param(
+            lambda: date_field(
+                display_name="Day",
+                default=dt.datetime(2026, 6, 15, tzinfo=dt.UTC),
+            ),
+            id="date-default-rejects-datetime",
+        ),
+        pytest.param(
+            lambda: time_field(
+                display_name="Start",
+                default=_untyped("12:00"),
+            ),
+            id="time-default-rejects-str",
+        ),
+        pytest.param(
+            lambda: datetime_field(
+                display_name="When",
+                default=_untyped(dt.date(2026, 6, 15)),
+            ),
+            id="datetime-default-rejects-date",
         ),
     ],
 )
@@ -270,6 +343,10 @@ def test_field_schema_rejects_annotation_mismatches_and_bad_choice_types() -> No
                 display_name="X",
                 choices=(FieldChoice("One", 1),),
             )
+
+
+def _untyped(value: object) -> Any:
+    return value
 
 
 @pytest.mark.parametrize(
@@ -340,6 +417,24 @@ def test_field_schema_rejects_annotation_mismatches_and_bad_choice_types() -> No
             2.0,
             id="choice-custom-float-from-int",
         ),
+        pytest.param(
+            DateFieldSpec(display_name="D"),
+            dt.date(2026, 6, 15),
+            dt.date(2026, 6, 15),
+            id="date-valid",
+        ),
+        pytest.param(
+            TimeFieldSpec(display_name="T"),
+            dt.time(9, 30, 0),
+            dt.time(9, 30, 0),
+            id="time-valid",
+        ),
+        pytest.param(
+            DatetimeFieldSpec(display_name="DT"),
+            dt.datetime(2026, 6, 15, 9, 30, tzinfo=dt.UTC),
+            dt.datetime(2026, 6, 15, 9, 30, tzinfo=dt.UTC),
+            id="datetime-valid",
+        ),
     ],
 )
 def test_validate_field_value_accepts_valid_inputs(
@@ -347,6 +442,10 @@ def test_validate_field_value_accepts_valid_inputs(
 ) -> None:
     """validate_field_value accepts valid values across all spec types."""
     assert validate_field_value(spec, value) == expected
+
+
+def _untyped(value: object) -> Any:
+    return value
 
 
 @pytest.mark.parametrize(
@@ -445,6 +544,30 @@ def test_validate_field_value_accepts_valid_inputs(
             2,
             ValueError,
             id="choice-not-in-static-list",
+        ),
+        pytest.param(
+            DateFieldSpec(display_name="D"),
+            dt.datetime(2026, 6, 15, 12, 0, tzinfo=dt.UTC),
+            TypeError,
+            id="date-rejects-datetime",
+        ),
+        pytest.param(
+            DateFieldSpec(display_name="D"),
+            "2026-06-15",
+            TypeError,
+            id="date-rejects-str",
+        ),
+        pytest.param(
+            TimeFieldSpec(display_name="T"),
+            "09:30",
+            TypeError,
+            id="time-rejects-str",
+        ),
+        pytest.param(
+            DatetimeFieldSpec(display_name="DT"),
+            dt.date(2026, 6, 15),
+            TypeError,
+            id="datetime-rejects-date",
         ),
     ],
 )
@@ -585,3 +708,67 @@ def test_apply_schema_updates_atomic_and_tracks_changed_fields() -> None:
 
     with pytest.raises(ValueError, match="<= 10"):
         apply_schema_updates(current, {"gain": 2.0, "retries": 99})
+
+
+def test_temporal_slider_and_text_format_field_schema() -> None:
+    """@field_schema supports date, time, datetime, TextFormat, and use_slider."""
+
+    @field_schema
+    class _EventMetaSchema(FieldSchema):
+        req_date: dt.date = date_field(display_name="Required Date")
+        req_time: dt.time = time_field(display_name="Required Time")
+        req_datetime: dt.datetime = datetime_field(display_name="Required Datetime")
+        event_date: dt.date = date_field(
+            default=dt.date(2026, 7, 4), display_name="Event Date"
+        )
+        start_time: dt.time = time_field(
+            default=dt.time(8, 30, 0), display_name="Start Time"
+        )
+        published_at: dt.datetime = datetime_field(
+            default=dt.datetime(2026, 7, 4, 8, 30, tzinfo=dt.UTC),
+            display_name="Published At",
+        )
+        contact_email: str = str_field(
+            default="race@example.com",
+            display_name="Contact Email",
+            text_format=TextFormat.EMAIL,
+        )
+        volume: int = int_field(
+            default=50, display_name="Volume", min=0, max=100, step=5, use_slider=True
+        )
+        sensitivity: float = float_field(
+            default=0.5,
+            display_name="Sensitivity",
+            min=0.0,
+            max=1.0,
+            step=0.1,
+            use_slider=True,
+        )
+
+    specs = get_field_specs(_EventMetaSchema)
+    assert isinstance(specs["req_date"], DateFieldSpec)
+    assert isinstance(specs["req_time"], TimeFieldSpec)
+    assert isinstance(specs["req_datetime"], DatetimeFieldSpec)
+    assert isinstance(specs["event_date"], DateFieldSpec)
+    assert isinstance(specs["start_time"], TimeFieldSpec)
+    assert isinstance(specs["published_at"], DatetimeFieldSpec)
+    assert isinstance(specs["contact_email"], StrFieldSpec)
+    assert specs["contact_email"].text_format is TextFormat.EMAIL
+    assert isinstance(specs["volume"], IntFieldSpec)
+    assert specs["volume"].use_slider is True
+    assert isinstance(specs["sensitivity"], FloatFieldSpec)
+    assert specs["sensitivity"].use_slider is True
+
+    inst = _EventMetaSchema(
+        req_date=dt.date(2026, 7, 5),
+        req_time=dt.time(10, 0, 0),
+        req_datetime=dt.datetime(2026, 7, 5, 10, 0, tzinfo=dt.UTC),
+    )
+    assert inst.event_date == dt.date(2026, 7, 4)
+    assert inst.start_time == dt.time(8, 30, 0)
+
+    with pytest.raises(TypeError, match="annotated as date"):
+
+        @field_schema
+        class _BadDateAnn(FieldSchema):
+            day: str = date_field(display_name="Day")  # type: ignore[assignment]

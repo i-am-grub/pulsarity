@@ -28,11 +28,13 @@ function makeTree(
 	elementId: number,
 	entries: readonly UIElementTreeEntry[],
 	visible = true,
+	label?: string,
 ): UIElementTree {
 	return create(UIElementTreeSchema, {
 		elementId,
 		visible,
 		elements: [...entries],
+		label,
 	});
 }
 
@@ -125,8 +127,8 @@ describe("ElementTree.vue", () => {
 					13,
 					create(UIValueFieldSchema, {
 						elementId: 13,
-						description: "Race Name",
-						value: { case: "text", value: "Finals" },
+						label: "Race Name",
+						value: { case: "text", value: { value: "Finals" } },
 						fieldType: FieldType.TEXT,
 						visible: true,
 					}),
@@ -135,8 +137,8 @@ describe("ElementTree.vue", () => {
 					14,
 					create(UIValueFieldSchema, {
 						elementId: 14,
-						description: "Hidden Value",
-						value: { case: "text", value: "Secret" },
+						label: "Hidden Value",
+						value: { case: "text", value: { value: "Secret" } },
 						fieldType: FieldType.TEXT,
 						visible: false,
 					}),
@@ -199,23 +201,33 @@ describe("ElementTree.vue", () => {
 		expect(wrapper.findAll("*")).toHaveLength(0);
 	});
 
-	it("renders depth 0 as section, depth 1 as fieldset, and stops beyond MAX_TREE_DEPTH (1)", async () => {
+	it("renders depth 0 as section, depth 1 as fieldset, labels as h2/legend, and stops beyond MAX_TREE_DEPTH (1)", async () => {
 		await seedUIStore({
 			etrees: new Map([
 				[
 					1,
-					makeTree(1, [
-						makeEntry(10, UIElementType.ELEMENT_TYPE_BUTTON),
-						makeEntry(2, UIElementType.ELEMENT_TYPE_ETREE),
-						makeEntry(99, UIElementType.ELEMENT_TYPE_ETREE),
-					]),
+					makeTree(
+						1,
+						[
+							makeEntry(10, UIElementType.ELEMENT_TYPE_BUTTON),
+							makeEntry(2, UIElementType.ELEMENT_TYPE_ETREE),
+							makeEntry(99, UIElementType.ELEMENT_TYPE_ETREE),
+						],
+						true,
+						"Timer 1",
+					),
 				],
 				[
 					2,
-					makeTree(2, [
-						makeEntry(20, UIElementType.ELEMENT_TYPE_BUTTON),
-						makeEntry(3, UIElementType.ELEMENT_TYPE_ETREE),
-					]),
+					makeTree(
+						2,
+						[
+							makeEntry(20, UIElementType.ELEMENT_TYPE_BUTTON),
+							makeEntry(3, UIElementType.ELEMENT_TYPE_ETREE),
+						],
+						true,
+						"Node 1",
+					),
 				],
 				[3, makeTree(3, [makeEntry(30, UIElementType.ELEMENT_TYPE_BUTTON)])],
 				[
@@ -268,8 +280,16 @@ describe("ElementTree.vue", () => {
 			global: { plugins: [pinia] },
 		});
 
+		const section = wrapper.get("section");
+		const heading = wrapper.get("section > h2");
 		expect(wrapper.findAll("section")).toHaveLength(1);
 		expect(wrapper.findAll("fieldset")).toHaveLength(1);
+		expect(heading.text()).toBe("Timer 1");
+		expect(heading.attributes("id")).toMatch(/.+/);
+		expect(section.attributes("aria-labelledby")).toBe(
+			heading.attributes("id"),
+		);
+		expect(wrapper.get("fieldset > legend").text()).toBe("Node 1");
 
 		const buttonTexts = wrapper
 			.findAll('button[type="button"]')

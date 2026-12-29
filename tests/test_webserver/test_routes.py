@@ -1,6 +1,6 @@
 """HTTP REST API route tests."""
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 from pulsarity._core._protobuf import database_pb2, http_pb2
@@ -16,22 +16,28 @@ from pulsarity._core._protobuf.ui_pb2 import (
 from pulsarity._core.database.pilot import Pilot
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
-    UICheckboxValueField,
-    UIDatetimeValueField,
-    UIDateValueField,
-    UIEmailValueField,
-    UIETree,
+    UIElementTree,
     UIMarkdownField,
-    UINumberValueField,
-    UIPasswordValueField,
-    UIRangeValueField,
-    UISelectValueField,
-    UITextValueField,
-    UITimeValueField,
-    UIURLValueField,
-    UIValueField,
 )
 from pulsarity._core.user_interface.pages import UIPage
+from pulsarity._core.user_interface.value_field import (
+    UIBoolField,
+    UINumberField,
+    UISelectField,
+    UITemporalField,
+    UITextField,
+    UIValueField,
+)
+from pulsarity._core.utils.fields import (
+    BoolFieldSpec,
+    ChoiceFieldSpec,
+    DateFieldSpec,
+    DatetimeFieldSpec,
+    IntFieldSpec,
+    StrFieldSpec,
+    TextFormat,
+    TimeFieldSpec,
+)
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
 if TYPE_CHECKING:
@@ -297,7 +303,7 @@ async def test_get_etree_mappings_empty_and_populated(
     assert empty_resp.status_code == HTTPStatusCodes.OK
     assert len(UIETreeMapping.FromString(empty_resp.content).mapping) == 0
 
-    tree = UIETree(auto_register=True)
+    tree = UIElementTree(auto_register=True)
     tree.map_to_page("foo")
     tree.map_to_page("bar")
 
@@ -310,13 +316,13 @@ async def test_get_etree_mappings_empty_and_populated(
 
 
 async def test_get_etrees_empty_and_populated(authed_client: AsyncClient) -> None:
-    """GET /etrees returns empty initially and registered UIETree IDs once created."""
+    """GET /etrees returns empty initially and registered UIElementTree IDs."""
     empty_resp = await authed_client.get("/etrees")
     assert empty_resp.status_code == HTTPStatusCodes.OK
     assert len(UIElementTrees.FromString(empty_resp.content).etrees) == 0
 
-    tree1 = UIETree(auto_register=True)
-    tree2 = UIETree(auto_register=True)
+    tree1 = UIElementTree(auto_register=True)
+    tree2 = UIElementTree(auto_register=True)
 
     resp = await authed_client.get("/etrees")
     assert resp.status_code == HTTPStatusCodes.OK
@@ -368,18 +374,39 @@ async def test_get_value_fields_empty_and_populated(
     assert empty_resp.status_code == HTTPStatusCodes.OK
     assert len(UIValueFields.FromString(empty_resp.content).fields) == 0
 
-    init_fields: list[UIValueField[Any]] = [
-        UITextValueField(auto_register=True),
-        UIPasswordValueField(auto_register=True),
-        UIEmailValueField(auto_register=True),
-        UIURLValueField(auto_register=True),
-        UINumberValueField(auto_register=True),
-        UIRangeValueField(auto_register=True),
-        UICheckboxValueField(auto_register=True),
-        UIDatetimeValueField(auto_register=True),
-        UIDateValueField(auto_register=True),
-        UITimeValueField(auto_register=True),
-        UISelectValueField(auto_register=True),
+    init_fields: list[UIValueField] = [
+        UITextField(spec=StrFieldSpec(display_name="Text"), auto_register=True),
+        UITextField(
+            spec=StrFieldSpec(display_name="Password", text_format=TextFormat.PASSWORD),
+            auto_register=True,
+        ),
+        UITextField(
+            spec=StrFieldSpec(display_name="Email", text_format=TextFormat.EMAIL),
+            auto_register=True,
+        ),
+        UITextField(
+            spec=StrFieldSpec(display_name="URL", text_format=TextFormat.URL),
+            auto_register=True,
+        ),
+        UITextField(
+            spec=StrFieldSpec(display_name="Tel", text_format=TextFormat.TEL),
+            auto_register=True,
+        ),
+        UINumberField(spec=IntFieldSpec(display_name="Number"), auto_register=True),
+        UINumberField(
+            spec=IntFieldSpec(display_name="Range", min=0, max=100, use_slider=True),
+            auto_register=True,
+        ),
+        UIBoolField(spec=BoolFieldSpec(display_name="Checkbox"), auto_register=True),
+        UITemporalField(
+            spec=DatetimeFieldSpec(display_name="Datetime"), auto_register=True
+        ),
+        UITemporalField(spec=DateFieldSpec(display_name="Date"), auto_register=True),
+        UITemporalField(spec=TimeFieldSpec(display_name="Time"), auto_register=True),
+        UISelectField(
+            spec=ChoiceFieldSpec(display_name="Select", choices=(), value_type=str),
+            auto_register=True,
+        ),
     ]
 
     resp = await authed_client.get("/value-fields")
@@ -409,11 +436,13 @@ async def test_get_all_elements_aggregates_registered_ui_data(
     authed_client: AsyncClient,
 ) -> None:
     """GET /all-elements aggregates mappings, trees, markdown, buttons, and values."""
-    tree = UIETree(auto_register=True)
+    tree = UIElementTree(auto_register=True)
     tree.map_to_page("home")
     md = UIMarkdownField("hello", auto_register=True)
     btn = UIButtonField("run", lambda: None, auto_register=True)
-    val = UITextValueField(default="abc", auto_register=True)
+    val = UITextField(
+        spec=StrFieldSpec(display_name="Code"), default="abc", auto_register=True
+    )
 
     resp = await authed_client.get("/all-elements")
     assert resp.status_code == HTTPStatusCodes.OK
