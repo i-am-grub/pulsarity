@@ -36,6 +36,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+class UserValidationError(Exception):
+    """Validation error whose message is safe to return to the HTTP client (422)."""
+
+
 @final
 class ProtobufResponse(Response):
     """Response sending protocol buffer data."""
@@ -204,12 +208,27 @@ def _validate_compatibility(
         raise KeyError(msg)
 
 
-async def _process_request(  # noqa: C901
-    func: Callable[..., Coroutine[None, None, Response]],
+def _parse_mapping_model[T: _HttpModel](
+    model_cls: type[T],
+    raw_params: Mapping[str, str],
+    label: str,
+) -> T:
+    """Instantiate a query or path model, mapping type/value errors to HTTP 400/422."""
+    try:
+        return model_cls(**raw_params)
+    except TypeError as ex:
+        detail = f"{label} data used improper types"
+        raise HTTPException(HTTPStatusCodes.BAD_REQUEST, detail) from ex
+    except ValueError as ex:
+        detail = f"{label} data failed validation"
+        raise HTTPException(HTTPStatusCodes.UNPROCESSABLE_CONTENT, detail) from ex
+
+
+async def _parse_request_kwargs(
     request: Request,
     val_models: _ValModels,
-) -> Response:
-    """Processes the incoming request."""
+) -> dict[str, _HttpModel]:
+    """Parse and validate protobuf body, query, and path models for a request."""
     kwargs: dict[str, _HttpModel] = {}
 
     if val_models.request is not None:
@@ -229,27 +248,30 @@ async def _process_request(  # noqa: C901
             raise HTTPException(HTTPStatusCodes.UNPROCESSABLE_CONTENT, detail) from ex
 
     if val_models.query is not None:
-        try:
-            kwargs["query"] = val_models.query(**request.query_params)
-        except TypeError as ex:
-            detail = "Query parameter data used improper types"
-            raise HTTPException(HTTPStatusCodes.BAD_REQUEST, detail) from ex
-        except ValueError as ex:
-            detail = "Query parameter data failed validation"
-            raise HTTPException(HTTPStatusCodes.UNPROCESSABLE_CONTENT, detail) from ex
+        kwargs["query"] = _parse_mapping_model(
+            val_models.query, request.query_params, "Query parameter"
+        )
 
     if val_models.path is not None:
-        try:
-            kwargs["path"] = val_models.path(**request.path_params)
-        except TypeError as ex:
-            detail = "Request path data used improper types"
-            raise HTTPException(HTTPStatusCodes.BAD_REQUEST, detail) from ex
-        except ValueError as ex:
-            detail = "Request path data failed validation"
-            raise HTTPException(HTTPStatusCodes.UNPROCESSABLE_CONTENT, detail) from ex
+        kwargs["path"] = _parse_mapping_model(
+            val_models.path, request.path_params, "Request path"
+        )
+
+    return kwargs
+
+
+async def _process_request(
+    func: Callable[..., Coroutine[None, None, Response]],
+    request: Request,
+    val_models: _ValModels,
+) -> Response:
+    """Processes the incoming request."""
+    kwargs = await _parse_request_kwargs(request, val_models)
 
     try:
         endpoint_result = await ensure_async(func, **kwargs)
+    except UserValidationError as ex:
+        raise HTTPException(HTTPStatusCodes.UNPROCESSABLE_CONTENT, str(ex)) from ex
     except ValueError as ex:
         detail = "A server errored occured while processing the request"
         raise HTTPException(HTTPStatusCodes.INTERNAL_SERVER_ERROR, detail) from ex

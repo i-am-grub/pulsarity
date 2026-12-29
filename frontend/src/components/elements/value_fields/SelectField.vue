@@ -3,11 +3,21 @@
 <script setup lang="ts">
 	import { computed, useId } from "vue";
 	import type { UIValueField } from "@/protobuf/ui_pb";
+	import type { UIValueUpdate } from "../types";
 	import FieldWrapper from "./FieldWrapper.vue";
 
-	const { field, disabled } = defineProps<{
+	const {
+		field,
+		disabled,
+		error = "",
+	} = defineProps<{
 		field: UIValueField;
 		disabled?: boolean;
+		error?: string;
+	}>();
+
+	const emit = defineEmits<{
+		update: [payload: UIValueUpdate];
 	}>();
 
 	const inputId = useId();
@@ -57,15 +67,32 @@
 		}
 		return "";
 	});
+
+	function onCustomChange(event: Event): void {
+		const target = event.target as HTMLInputElement;
+		emit("update", { kind: "customValue", value: target.value });
+	}
+
+	function onSelectChange(event: Event): void {
+		const raw = (event.target as HTMLSelectElement).value;
+		if (raw === "") {
+			return;
+		}
+		const parsed = Number(raw);
+		if (Number.isInteger(parsed) && parsed >= 0) {
+			emit("update", { kind: "optionId", value: parsed });
+		}
+	}
 </script>
 
 <template>
 	<FieldWrapper
 		:label="field.label"
 		:description="field.description"
+		:error="error"
 		:input-id="inputId"
 	>
-		<template #default="{ describedBy }">
+		<template #default="{ describedBy, invalid }">
 			<template v-if="allowCustom">
 				<input
 					:id="inputId"
@@ -74,6 +101,8 @@
 					:value="customInputValue"
 					:disabled="isDisabled"
 					:aria-describedby="describedBy"
+					:aria-invalid="invalid || undefined"
+					@change="onCustomChange"
 				/>
 				<datalist :id="datalistId">
 					<option
@@ -91,6 +120,8 @@
 				:value="selectedKey"
 				:disabled="isDisabled"
 				:aria-describedby="describedBy"
+				:aria-invalid="invalid || undefined"
+				@change="onSelectChange"
 			>
 				<option v-if="selectedKey === ''" value="" disabled hidden />
 				<option v-for="[key, label] in options" :key="key" :value="key">

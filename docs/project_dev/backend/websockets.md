@@ -79,8 +79,12 @@ flowchart LR
     creates a per-connection `asyncio.PriorityQueue[ServerEventData](maxsize=1000)`
     ordered by `(priority, _id)`.
 -   `send_event_data()` iterates over the subscription stream, filters out
-    events whose `event.permission` is not in `ctx.user_permissions_ctx`, and
+    events where `event.is_authorized(permissions)` is `False` (supporting both
+    event-level and per-element permissions such as `UIElementUpdate`), and
     sends `event.message_dump_protobuf()` via `websocket.send_bytes()`.
+    Permission-filtered events (`UIElementTree` updates and
+    `UIETreeMappingUpdate`) serialize per subscriber instead of sharing a cached
+    payload.
 -   If a client's queue reaches `maxsize=1000`, `EventBroker.publish()` drops
     the event for that slow consumer and logs a warning
     (`"Websocket client queue full."`).
@@ -116,6 +120,7 @@ message WebsocketEvent {
 
     oneof event_data {
         pulsarity.ui.UIElementUpdate ui_element_update = 4;
+        pulsarity.ui.UIETreeMappingUpdate ui_mapping_update = 5;
         PilotAddData pilot_add = 16;
         PilotAlterData pilot_alter = 17;
         PilotDeleteData pilot_delete = 18;
@@ -193,7 +198,8 @@ Server event classes in `backend/pulsarity/_core/events/server.py`:
 | `ServerStartup` | `EVENT_STARTUP` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
 | `ServerShutdown` | `EVENT_SHUTDOWN` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
 | `ServerRestart` | `EVENT_RESTART` | `LOW` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `UIElementUpdate` | `EVENT_UI_UPDATE` | `LOW` | `READ_WEBSOCKET` | `uuid` + `ui_element_update` |
+| `UIElementUpdate` | `EVENT_UI_ELEMENT_UPDATE` | `LOW` | `READ_WEBSOCKET` | `uuid` + `ui_element_update` |
+| `UIETreeMappingUpdate` | `EVENT_UI_MAPPING_UPDATE` | `LOW` | `READ_WEBSOCKET` | `uuid` + `ui_mapping_update` |
 | `RaceSchedule` | `EVENT_RACE_SCHEDULE` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
 | `RaceStage` | `EVENT_RACE_STAGE` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
 | `RaceStart` | `EVENT_RACE_START` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |

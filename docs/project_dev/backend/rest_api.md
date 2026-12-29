@@ -87,7 +87,7 @@ dataclasses) and inherit from one of three base classes:
 | `PathDataModelType` | `request.path_params` | `model(**request.path_params)` | `TypeError` → `400`; `ValueError` → `422` |
 
 Handlers can also read the active `PulsarityRequest` and `set[str]` permission
-scopes via `ctx.request_ctx.get()` and `ctx.user_permissions_ctx.get(frozenset())`
+scopes via `ctx.request_ctx.get()` and `ctx.user_permissions_ctx.get()`
 (`backend/pulsarity/_core/ctx.py`).
 
 ### Response Serialization (`ProtobufResponse`)
@@ -124,32 +124,32 @@ All HTTP routes are registered in `ROUTES`
 
 | Method & Path | Handler | Auth / Perms | Request / Path Model | Response Payload |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST /login` | `login` | `requires_auth=False` | `_LoginRequest` (`http_pb2.LoginRequest`) | `http_pb2.LoginResponse` (sets session `auth_id`), or `401` |
+| `POST /login` | `login` | `requires_auth=False` | `LoginRequest` (`http_pb2.LoginRequest`) | `http_pb2.LoginResponse` (sets session `auth_id`), or `401` |
 | `GET /logout` | `logout` | Authenticated | — | `200 OK` (clears session) |
 | `GET /auth-check` | `check_auth` | `requires_auth=False` | — | `http_pb2.AuthenticatedResponse` |
-| `POST /reset-password` | `reset_password` | Authenticated | `_ResetPasswordRequest` (`http_pb2.ResetPasswordRequest`) | `200 OK`, `400`, or `401` |
+| `POST /reset-password` | `reset_password` | Authenticated | `ResetPasswordRequest` (`http_pb2.ResetPasswordRequest`) | `200 OK`, `400`, or `401` |
 | `GET /server-info` | `get_server_info` | `requires_auth=False` | — | `http_pb2.ServerData` |
-| `GET /localization-pack/{key:str}` | `get_localization_pack` | `requires_auth=False` | `_LocalizationPack` (`key: str`) | `http_pb2.LocalizationData` (cached via `alru_cache`), or `204` |
+| `GET /localization-pack/{key:str}` | `get_localization_pack` | `requires_auth=False` | `LocalizationPack` (`key: str`) | `http_pb2.LocalizationData` (cached via `alru_cache`), or `204` |
 
 ### Race Domain Entities (`protobuf/database.proto` → `database_pb2`)
 
-Single-record endpoints use `_LookupParams` (`id: int > 0`) and
+Single-record endpoints use `LookupParams` (`id: int > 0`) and
 `Model.get_by_id_with_attributes(path.id)` → `to_message()` (or
-`204 NO_CONTENT`). List endpoints use `_PaginationParams` (`cursor: int = 0`,
+`204 NO_CONTENT`). List endpoints use `PaginationParams` (`cursor: int = 0`,
 `limit: int = 10`) and `Model.iterable_to_message(...)`.
 
 | Method & Path | Handler | Permission (`SystemDefaultPerms`) | Params Model | Response Message (`database_pb2`) |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET /pilots/{id:int}` | `get_pilot` | `READ_PILOTS` | `_LookupParams` | `Pilot` (or `204`) |
-| `GET /pilots` | `get_pilots` | `READ_PILOTS` | `_PaginationParams` | `Pilots` |
-| `GET /events/{id:int}` | `get_event` | `READ_EVENTS` | `_LookupParams` | `RaceEvent` (or `204`) |
-| `GET /events` | `get_events` | `READ_EVENTS` | `_PaginationParams` | `RaceEvents` |
-| `GET /events/{id:int}/raceclasses` | `get_raceclasses_for_event` | `READ_RACECLASS` | `_LookupParams`, `_PaginationParams` | `RaceClasses` |
-| `GET /raceclasses/{id:int}` | `get_raceclass` | `READ_RACECLASS` | `_LookupParams` | `RaceClass` (or `204`) |
-| `GET /raceclasses/{id:int}/rounds` | `get_rounds_for_raceclass` | `READ_ROUND` | `_LookupParams`, `_PaginationParams` | `Rounds` |
-| `GET /rounds/{id:int}` | `get_round` | `READ_ROUND` | `_LookupParams` | `Round` (or `204`) |
-| `GET /rounds/{id:int}/heats` | `get_heats_for_round` | `READ_HEAT` | `_LookupParams`, `_PaginationParams` | `Heats` |
-| `GET /heats/{id:int}` | `get_heat` | `READ_HEAT` | `_LookupParams` | `Heat` (or `204`) |
+| `GET /pilots/{id:int}` | `get_pilot` | `READ_PILOTS` | `LookupParams` | `Pilot` (or `204`) |
+| `GET /pilots` | `get_pilots` | `READ_PILOTS` | `PaginationParams` | `Pilots` |
+| `GET /events/{id:int}` | `get_event` | `READ_EVENTS` | `LookupParams` | `RaceEvent` (or `204`) |
+| `GET /events` | `get_events` | `READ_EVENTS` | `PaginationParams` | `RaceEvents` |
+| `GET /events/{id:int}/raceclasses` | `get_raceclasses_for_event` | `READ_RACECLASS` | `LookupParams`, `PaginationParams` | `RaceClasses` |
+| `GET /raceclasses/{id:int}` | `get_raceclass` | `READ_RACECLASS` | `LookupParams` | `RaceClass` (or `204`) |
+| `GET /raceclasses/{id:int}/rounds` | `get_rounds_for_raceclass` | `READ_ROUND` | `LookupParams`, `PaginationParams` | `Rounds` |
+| `GET /rounds/{id:int}` | `get_round` | `READ_ROUND` | `LookupParams` | `Round` (or `204`) |
+| `GET /rounds/{id:int}/heats` | `get_heats_for_round` | `READ_HEAT` | `LookupParams`, `PaginationParams` | `Heats` |
+| `GET /heats/{id:int}` | `get_heat` | `READ_HEAT` | `LookupParams` | `Heat` (or `204`) |
 
 ### UI Configuration (`protobuf/ui.proto` → `ui_pb2`)
 
@@ -164,6 +164,8 @@ returned elements by the caller's permissions via `ctx.user_permissions_ctx`.
 | `GET /markdown-fields` | `get_markdown_fields` | `UIMarkdownField.store_to_message()` | `UIMarkdownFields` |
 | `GET /button-fields` | `get_button_fields` | `UIButtonField.store_to_message()` | `UIButtonFields` |
 | `GET /value-fields` | `get_value_fields` | `UIValueField.store_to_message()` | `UIValueFields` |
+| `POST /value-fields/{id:int}` | `update_value_field` | `apply_value_update_message()` (`UIValueUpdateRequest` → `204` / `403` / `404` / `422`) | — |
+| `POST /button-fields/{id:int}/trigger` | `trigger_button_field` | `UIButtonField.trigger()` (`204` / `403` / `404` / `422`) | — |
 | `GET /all-elements` | `get_all_elements` | Aggregates `UIElementTree`, `UIMarkdownField`, `UIButtonField`, `UIValueField` | `UIData` |
 
 ---
@@ -173,7 +175,7 @@ returned elements by the caller's permissions via `ctx.user_permissions_ctx`.
 1.  **Define or reuse Protobuf messages** in `protobuf/` (`http.proto`,
     `database.proto`, or `ui.proto`). If you modify `.proto` files, regenerate
     bindings per `protobuf/README.md`.
-2.  **Define route models** in `backend/pulsarity/_core/webserver/http.py`
+2.  **Define route models** in `backend/pulsarity/_core/webserver/_models.py`
     decorated with `@http_route_dataclass` (inheriting from `RequestModelType`,
     `QueryDataModelType`, or `PathDataModelType`), raising `ValueError` in
     `__post_init__` for validation failures.

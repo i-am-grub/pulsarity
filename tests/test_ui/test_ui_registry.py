@@ -8,7 +8,9 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from google.protobuf.timestamp_pb2 import Timestamp
 from pulsarity._core import ctx
+from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import FieldType, UIElementType
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
 from pulsarity._core.database.permission import SystemDefaultPerms
@@ -39,6 +41,7 @@ from pulsarity._core.user_interface.value_field import (
     UITemporalField,
     UITextField,
     UIValueField,
+    apply_value_update_message,
 )
 
 if TYPE_CHECKING:
@@ -731,7 +734,8 @@ def test_ui_element_tree_page_mapping_warnings_and_unmap(
         tree.map_to_page(page)
 
     tree.unregister()
-    assert "controls" not in UIElementTree.mappings_to_message().mapping
+    with _with_permissions(set()):
+        assert "controls" not in UIElementTree.mappings_to_message().mapping
     with pytest.raises(RuntimeError, match="not registered"):
         tree.unregister()
 
@@ -757,8 +761,9 @@ async def test_ui_element_tree_updates_labels_and_detachment() -> None:
             task.cancel()
 
     assert len(published) == 4
-    assert parent_tree.element_to_message().label == "Timer 1"
-    assert child_tree.element_to_message().label == "Node 1"
+    with _with_permissions(set()):
+        assert parent_tree.element_to_message().label == "Timer 1"
+        assert child_tree.element_to_message().label == "Node 1"
     assert list(parent_tree) == [child_tree]
 
     parent_tree.set_label("Timer Primary")
@@ -813,12 +818,11 @@ def test_ui_element_tree_warnings_and_permission_filtered_mappings(
     public_tree.add_element(gated_leaf, publish=False)
     public_tree.map_to_page("public-page")
 
-    # Without user_permissions_ctx set, gated entries and mappings fail closed
-    assert "secret-page" not in UIElementTree.mappings_to_message().mapping
-    assert "public-page" in UIElementTree.mappings_to_message().mapping
-    assert [e.element_id for e in public_tree.element_to_message().elements] == [
-        public_leaf.uid
-    ]
+    # Without user_permissions_ctx set, context lookups fail loudly
+    with pytest.raises(LookupError):
+        UIElementTree.mappings_to_message()
+    with pytest.raises(LookupError):
+        public_tree.element_to_message()
 
     with _with_permissions(set()):
         assert "secret-page" not in UIElementTree.mappings_to_message().mapping
@@ -887,7 +891,7 @@ async def test_ui_tree_recursive_unregister_preserves_shared_children() -> None:
     tree_b.add_element(shared_leaf, publish=False)
     tree_b.add_element(shared_sub, publish=False)
 
-    published, task = await _collect_events(1)
+    published, task = await _collect_events(4)
     try:
         tree_a.unregister(recursive=True)
         assert tree_a.registered is False
@@ -905,9 +909,19 @@ async def test_ui_tree_recursive_unregister_preserves_shared_children() -> None:
         if not task.done():
             task.cancel()
 
-    assert len(published) == 1
-    assert isinstance(published[0], server_evts.UIElementUpdate)
-    assert published[0].ui_element is sentinel
+    assert len(published) == 4
+    removed_elements = [
+        evt.ui_element
+        for evt in published
+        if isinstance(evt, server_evts.UIElementUpdate) and evt.removed
+    ]
+    assert removed_elements == [tree_a, exclusive]
+    updated_elements = [
+        evt.ui_element
+        for evt in published
+        if isinstance(evt, server_evts.UIElementUpdate) and not evt.removed
+    ]
+    assert updated_elements == [sentinel, sentinel]
 
     tree_b.unregister(recursive=True)
     assert tree_b.registered is False
@@ -939,13 +953,14 @@ async def test_ui_tree_recursive_unregister_force_removes_shared_and_mapped() ->
     assert shared_leaf.registered is True
     assert mapped_sub.registered is True
     assert mapped_leaf.registered is True
-    assert "shared-page" in UIElementTree.mappings_to_message().mapping
+    with _with_permissions(set()):
+        assert "shared-page" in UIElementTree.mappings_to_message().mapping
 
     tree_c = UIElementTree(label="C", auto_register=True)
     tree_c.add_element(shared_leaf, publish=False)
     tree_c.add_element(mapped_sub, publish=False)
 
-    published, task = await _collect_events(1)
+    published, task = await _collect_events(6)
     try:
         tree_c.unregister(recursive=True, force=True)
         await asyncio.wait_for(task, timeout=1.0)
@@ -957,9 +972,20 @@ async def test_ui_tree_recursive_unregister_force_removes_shared_and_mapped() ->
     assert mapped_sub.registered is False
     assert mapped_leaf.registered is False
     assert shared_leaf not in tree_b
-    assert "shared-page" not in UIElementTree.mappings_to_message().mapping
-    assert isinstance(published[0], server_evts.UIElementUpdate)
-    assert published[0].ui_element is tree_b
+    with _with_permissions(set()):
+        assert "shared-page" not in UIElementTree.mappings_to_message().mapping
+    assert any(
+        isinstance(evt, server_evts.UIElementUpdate)
+        and evt.ui_element is tree_b
+        and not evt.removed
+        for evt in published
+    )
+    assert any(
+        isinstance(evt, server_evts.UIETreeMappingUpdate)
+        and evt.page_name == "shared-page"
+        and evt.trees == ()
+        for evt in published
+    )
 
 
 def test_ui_tree_recursive_unregister_handles_diamonds_duplicates_and_cycles() -> None:
@@ -1052,10 +1078,318 @@ def test_ui_element_update_serializes_to_websocket_event(
     """UIElementUpdate encodes uuid, element_type, and oneof payload on the wire."""
     elem = element_factory()
     evt = server_evts.UIElementUpdate(ui_element=elem)
-    wire = WebsocketEvent.FromString(evt.serialize_message())
+    with _with_permissions(set()):
+        wire = WebsocketEvent.FromString(evt.serialize_message())
 
-    assert wire.event_id == EventID.EVENT_UI_UPDATE
+    assert wire.event_id == EventID.EVENT_UI_ELEMENT_UPDATE
     assert wire.uuid == evt.uuid.bytes
     assert wire.ui_element_update.element_type == expected_type
     assert wire.ui_element_update.element_id == elem.uid
     assert wire.ui_element_update.WhichOneof("field") == expected_oneof
+
+
+async def test_ui_element_register_and_unregister_publish_controls() -> None:
+    """register(publish=False) suppresses publish; unregister emits removed=True."""
+    published, task = await _collect_events(3)
+    try:
+        quiet = UIMarkdownField("quiet")
+        quiet.register(publish=False)
+        loud = UIMarkdownField("loud")
+        loud.register()
+        quiet.unregister()
+        loud.unregister()
+        await asyncio.wait_for(task, timeout=1.0)
+    finally:
+        if not task.done():
+            task.cancel()
+
+    assert len(published) == 3
+    assert isinstance(published[0], server_evts.UIElementUpdate)
+    assert published[0].ui_element is loud
+    assert published[0].removed is False
+    assert isinstance(published[1], server_evts.UIElementUpdate)
+    assert published[1].ui_element is quiet
+    assert published[1].removed is True
+    assert isinstance(published[2], server_evts.UIElementUpdate)
+    assert published[2].ui_element is loud
+    assert published[2].removed is True
+
+    removed_wire = WebsocketEvent.FromString(published[2].message_dump_protobuf())
+    assert removed_wire.ui_element_update.WhichOneof("field") == "removed"
+    assert removed_wire.ui_element_update.removed is True
+
+
+def test_ui_element_update_and_mapping_update_enforce_per_subscriber_rbac() -> None:
+    """Tree and mapping events filter per subscriber without cross-cache leakage."""
+    restricted = UITextField(
+        spec=StrFieldSpec(display_name="Secret"),
+        permission=SystemDefaultPerms.WRITE_TIMERS,
+        auto_register=True,
+    )
+    public = UITextField(spec=StrFieldSpec(display_name="Public"), auto_register=True)
+    tree = UIElementTree(label="Panel", auto_register=True)
+    tree.add_element(public, publish=False)
+    tree.add_element(restricted, publish=False)
+
+    restricted_evt = server_evts.UIElementUpdate(ui_element=restricted)
+    assert restricted.is_authorized(set()) is False
+    assert restricted.is_authorized({SystemDefaultPerms.WRITE_TIMERS}) is True
+    assert public.is_authorized(set()) is True
+    with pytest.raises(LookupError):
+        restricted.is_authorized()
+    with _with_permissions(set()):
+        assert restricted.is_authorized() is False
+    with _with_permissions({SystemDefaultPerms.WRITE_TIMERS}):
+        assert restricted.is_authorized() is True
+
+    assert restricted_evt.is_authorized({SystemDefaultPerms.READ_WEBSOCKET}) is False
+    assert (
+        restricted_evt.is_authorized(
+            {SystemDefaultPerms.READ_WEBSOCKET, SystemDefaultPerms.WRITE_TIMERS}
+        )
+        is True
+    )
+
+    tree_evt = server_evts.UIElementUpdate(ui_element=tree)
+    with _with_permissions({SystemDefaultPerms.READ_WEBSOCKET}):
+        wire_without = WebsocketEvent.FromString(tree_evt.message_dump_protobuf())
+    with _with_permissions(
+        {SystemDefaultPerms.READ_WEBSOCKET, SystemDefaultPerms.WRITE_TIMERS}
+    ):
+        wire_with = WebsocketEvent.FromString(tree_evt.message_dump_protobuf())
+
+    assert [e.element_id for e in wire_without.ui_element_update.etree.elements] == [
+        public.uid
+    ]
+    assert [e.element_id for e in wire_with.ui_element_update.etree.elements] == [
+        public.uid,
+        restricted.uid,
+    ]
+
+    gated_tree = UIElementTree(
+        label="Gated",
+        permission=SystemDefaultPerms.WRITE_TIMERS,
+        auto_register=True,
+    )
+    mapping_evt = server_evts.UIETreeMappingUpdate(
+        page_name="timers",
+        trees=(tree, gated_tree),
+    )
+    with _with_permissions({SystemDefaultPerms.READ_WEBSOCKET}):
+        map_without = WebsocketEvent.FromString(mapping_evt.message_dump_protobuf())
+    with _with_permissions(
+        {SystemDefaultPerms.READ_WEBSOCKET, SystemDefaultPerms.WRITE_TIMERS}
+    ):
+        map_with = WebsocketEvent.FromString(mapping_evt.message_dump_protobuf())
+
+    assert map_without.event_id == EventID.EVENT_UI_MAPPING_UPDATE
+    assert map_without.ui_mapping_update.page_name == "timers"
+    assert list(map_without.ui_mapping_update.element_ids) == [tree.uid]
+    assert list(map_with.ui_mapping_update.element_ids) == [tree.uid, gated_tree.uid]
+
+
+async def test_apply_value_update_message_covers_all_types() -> None:
+    """apply_value_update_message decodes and applies every field type."""
+    text_f = UITextField(spec=StrFieldSpec(display_name="Name"))
+    bool_f = UIBoolField(spec=BoolFieldSpec(display_name="Flag"))
+    int_f = UINumberField(spec=IntFieldSpec(display_name="Count", min=0, max=10))
+    float_f = UINumberField(spec=FloatFieldSpec(display_name="Gain", min=0.0, max=1.0))
+    date_f = UITemporalField(spec=DateFieldSpec(display_name="Day"))
+    time_f = UITemporalField(spec=TimeFieldSpec(display_name="Clock"))
+    dt_f = UITemporalField(spec=DatetimeFieldSpec(display_name="When"))
+    strict_sel = UISelectField(
+        spec=ChoiceFieldSpec(
+            display_name="Band",
+            choices=(FieldChoice("R", "R"),),
+            value_type=str,
+        )
+    )
+    int_custom_sel = UISelectField(
+        spec=ChoiceFieldSpec(
+            display_name="Channel",
+            choices=(FieldChoice("Ch1", 1),),
+            value_type=int,
+            allow_custom=True,
+        )
+    )
+    float_custom_sel = UISelectField(
+        spec=ChoiceFieldSpec(
+            display_name="Freq",
+            choices=(FieldChoice("5.8", 5.8),),
+            value_type=float,
+            allow_custom=True,
+        )
+    )
+    str_custom_sel = UISelectField(
+        spec=ChoiceFieldSpec(
+            display_name="Port",
+            choices=(FieldChoice("USB0", "/dev/ttyUSB0"),),
+            value_type=str,
+            allow_custom=True,
+        )
+    )
+
+    assert (
+        await apply_value_update_message(text_f, ui_pb2.UIValueUpdateRequest(text="hi"))
+        == "hi"
+    )
+    assert (
+        await apply_value_update_message(
+            bool_f, ui_pb2.UIValueUpdateRequest(boolean=True)
+        )
+        is True
+    )
+    assert (
+        await apply_value_update_message(int_f, ui_pb2.UIValueUpdateRequest(number=5.0))
+        == 5
+    )
+    assert (
+        await apply_value_update_message(
+            float_f, ui_pb2.UIValueUpdateRequest(number=0.5)
+        )
+        == 0.5
+    )
+
+    day_ts = Timestamp()
+    day_ts.FromDatetime(dt.datetime(2026, 7, 1, tzinfo=dt.UTC))
+    assert await apply_value_update_message(
+        date_f, ui_pb2.UIValueUpdateRequest(datetime=day_ts)
+    ) == dt.date(2026, 7, 1)
+
+    time_ts = Timestamp(seconds=3661, nanos=500_000_000)
+    assert await apply_value_update_message(
+        time_f, ui_pb2.UIValueUpdateRequest(datetime=time_ts)
+    ) == dt.time(1, 1, 1, 500_000)
+
+    dt_val = dt.datetime(2026, 7, 1, 12, 30, tzinfo=dt.UTC)
+    dt_ts = Timestamp()
+    dt_ts.FromDatetime(dt_val)
+    assert (
+        await apply_value_update_message(
+            dt_f, ui_pb2.UIValueUpdateRequest(datetime=dt_ts)
+        )
+        == dt_val
+    )
+
+    assert (
+        await apply_value_update_message(
+            strict_sel, ui_pb2.UIValueUpdateRequest(option_id=0)
+        )
+        == "R"
+    )
+    assert (
+        await apply_value_update_message(
+            str_custom_sel, ui_pb2.UIValueUpdateRequest(custom_value="/dev/tty1")
+        )
+        == "/dev/tty1"
+    )
+    assert (
+        await apply_value_update_message(
+            int_custom_sel, ui_pb2.UIValueUpdateRequest(custom_value=" 42 ")
+        )
+        == 42
+    )
+    assert (
+        await apply_value_update_message(
+            float_custom_sel, ui_pb2.UIValueUpdateRequest(custom_value=" 5.65 ")
+        )
+        == 5.65
+    )
+
+
+async def test_apply_value_update_message_rejects_bad_payloads() -> None:
+    """apply_value_update_message rejects empty, mismatched, or invalid payloads."""
+    text_f = UITextField(spec=StrFieldSpec(display_name="Name"))
+    bool_f = UIBoolField(spec=BoolFieldSpec(display_name="Flag"))
+    int_f = UINumberField(spec=IntFieldSpec(display_name="Count", min=0, max=10))
+    float_f = UINumberField(spec=FloatFieldSpec(display_name="Gain", min=0.0, max=1.0))
+    date_f = UITemporalField(spec=DateFieldSpec(display_name="Day"))
+    time_f = UITemporalField(spec=TimeFieldSpec(display_name="Clock"))
+    dt_f = UITemporalField(spec=DatetimeFieldSpec(display_name="When"))
+    strict_sel = UISelectField(
+        spec=ChoiceFieldSpec(
+            display_name="Band",
+            choices=(FieldChoice("R", "R"),),
+            value_type=str,
+        )
+    )
+    int_custom_sel = UISelectField(
+        spec=ChoiceFieldSpec(
+            display_name="Channel",
+            choices=(FieldChoice("Ch1", 1),),
+            value_type=int,
+            allow_custom=True,
+        )
+    )
+    float_custom_sel = UISelectField(
+        spec=ChoiceFieldSpec(
+            display_name="Freq",
+            choices=(FieldChoice("5.8", 5.8),),
+            value_type=float,
+            allow_custom=True,
+        )
+    )
+    bool_custom_sel = UISelectField(
+        spec=ChoiceFieldSpec(
+            display_name="BoolChoice",
+            choices=(),
+            value_type=bool,
+            allow_custom=True,
+        )
+    )
+
+    with pytest.raises(ValueError, match="empty"):
+        await apply_value_update_message(text_f, ui_pb2.UIValueUpdateRequest())
+
+    for bad_target, payload in (
+        (text_f, ui_pb2.UIValueUpdateRequest(boolean=True)),
+        (bool_f, ui_pb2.UIValueUpdateRequest(text="x")),
+        (int_f, ui_pb2.UIValueUpdateRequest(text="x")),
+        (dt_f, ui_pb2.UIValueUpdateRequest(text="x")),
+        (strict_sel, ui_pb2.UIValueUpdateRequest(text="x")),
+        (bool_custom_sel, ui_pb2.UIValueUpdateRequest(custom_value="true")),
+    ):
+        with pytest.raises(TypeError):
+            await apply_value_update_message(bad_target, payload)
+
+    with pytest.raises(ValueError, match="finite"):
+        await apply_value_update_message(
+            float_f, ui_pb2.UIValueUpdateRequest(number=float("nan"))
+        )
+    with pytest.raises(ValueError, match="integer"):
+        await apply_value_update_message(int_f, ui_pb2.UIValueUpdateRequest(number=1.5))
+    with pytest.raises(ValueError, match="nanoseconds"):
+        await apply_value_update_message(
+            time_f,
+            ui_pb2.UIValueUpdateRequest(
+                datetime=Timestamp(seconds=0, nanos=1_000_000_000)
+            ),
+        )
+    with pytest.raises(ValueError, match="out of range"):
+        await apply_value_update_message(
+            time_f,
+            ui_pb2.UIValueUpdateRequest(datetime=Timestamp(seconds=86_400, nanos=0)),
+        )
+    with pytest.raises(ValueError, match="Invalid timestamp"):
+        await apply_value_update_message(
+            date_f,
+            ui_pb2.UIValueUpdateRequest(
+                datetime=Timestamp(seconds=999_999_999_999_999, nanos=0)
+            ),
+        )
+    with pytest.raises(ValueError, match="does not allow custom values"):
+        await apply_value_update_message(
+            strict_sel, ui_pb2.UIValueUpdateRequest(custom_value="X")
+        )
+    with pytest.raises(ValueError, match="integer"):
+        await apply_value_update_message(
+            int_custom_sel, ui_pb2.UIValueUpdateRequest(custom_value="abc")
+        )
+    with pytest.raises(ValueError, match="finite number"):
+        await apply_value_update_message(
+            float_custom_sel, ui_pb2.UIValueUpdateRequest(custom_value="abc")
+        )
+    with pytest.raises(ValueError, match="finite number"):
+        await apply_value_update_message(
+            float_custom_sel, ui_pb2.UIValueUpdateRequest(custom_value="inf")
+        )

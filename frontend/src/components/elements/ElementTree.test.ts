@@ -1,8 +1,16 @@
 import { create } from "@bufbuild/protobuf";
-import { mount, type VueWrapper } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia, type Pinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAllUIElements, type UIData } from "@/api/http";
+import type * as httpApi from "@/api/http";
+import {
+	getAllUIElements,
+	HttpApiError,
+	HttpErrorCode,
+	triggerUIButtonField,
+	updateUIValueField,
+	type UIData,
+} from "@/api/http";
 import {
 	FieldType,
 	UIButtonFieldSchema,
@@ -11,6 +19,7 @@ import {
 	UIElementTreeEntrySchema,
 	UIElementTreeSchema,
 	UIElementType,
+	UIElementUpdateSchema,
 	UIMarkdownFieldSchema,
 	UIValueFieldSchema,
 } from "@/protobuf/ui_pb";
@@ -18,11 +27,19 @@ import { useUIElementStore } from "@/stores/ui_elements";
 import ElementTree from "./ElementTree.vue";
 import ElementTreeContainer from "./ElementTreeContainer.vue";
 
-vi.mock("@/api/http", () => ({
-	getAllUIElements: vi.fn(),
-}));
+vi.mock("@/api/http", async (importOriginal) => {
+	const actual = await importOriginal<typeof httpApi>();
+	return {
+		...actual,
+		getAllUIElements: vi.fn(),
+		updateUIValueField: vi.fn(),
+		triggerUIButtonField: vi.fn(),
+	};
+});
 
 const mockedGetAllUIElements = vi.mocked(getAllUIElements);
+const mockedUpdateUIValueField = vi.mocked(updateUIValueField);
+const mockedTriggerUIButtonField = vi.mocked(triggerUIButtonField);
 
 function makeTree(
 	elementId: number,
@@ -359,6 +376,100 @@ describe("ElementTree.vue", () => {
 		});
 
 		expect(wrapper.findAll('button[type="button"]')).toHaveLength(2);
+	});
+
+	it("submits value updates and button triggers with pending state and inline errors", async () => {
+		mockedUpdateUIValueField.mockReset();
+		mockedTriggerUIButtonField.mockReset();
+
+		await seedUIStore({
+			etrees: new Map([
+				[
+					1,
+					makeTree(1, [
+						makeEntry(10, UIElementType.ELEMENT_TYPE_BUTTON),
+						makeEntry(13, UIElementType.ELEMENT_TYPE_VALUE),
+					]),
+				],
+			]),
+			buttons: new Map([
+				[
+					10,
+					create(UIButtonFieldSchema, {
+						elementId: 10,
+						visible: true,
+						text: "Calibrate",
+					}),
+				],
+			]),
+			values: new Map([
+				[
+					13,
+					create(UIValueFieldSchema, {
+						elementId: 13,
+						label: "Gain",
+						fieldType: FieldType.NUMBER,
+						visible: true,
+						value: { case: "number", value: { value: 10 } },
+					}),
+				],
+			]),
+		});
+
+		let resolveButton!: () => void;
+		mockedTriggerUIButtonField.mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					resolveButton = resolve;
+				}),
+		);
+		mockedUpdateUIValueField.mockRejectedValueOnce(
+			new HttpApiError(HttpErrorCode.HTTP_ERROR, 422, "Gain must be <= 100"),
+		);
+
+		wrapper = mount(ElementTree, {
+			props: { id: 1 },
+			global: { plugins: [pinia] },
+		});
+
+		const button = wrapper.get('button[type="button"]');
+		await button.trigger("click");
+		expect((button.element as HTMLButtonElement).disabled).toBe(true);
+		resolveButton();
+		await flushPromises();
+		expect((button.element as HTMLButtonElement).disabled).toBe(false);
+		expect(mockedTriggerUIButtonField).toHaveBeenCalledWith(10);
+
+		const input = wrapper.get('input[type="number"]');
+		(input.element as HTMLInputElement).value = "200";
+		await input.trigger("change");
+		await flushPromises();
+
+		expect(mockedUpdateUIValueField).toHaveBeenCalledWith(13, {
+			kind: "number",
+			value: 200,
+		});
+		expect(wrapper.get('[role="alert"]').text()).toBe("Gain must be <= 100");
+
+		// A subsequent store update clears the stale error message
+		useUIElementStore(pinia).applyElementUpdate(
+			create(UIElementUpdateSchema, {
+				elementType: UIElementType.ELEMENT_TYPE_VALUE,
+				elementId: 13,
+				field: {
+					case: "value",
+					value: {
+						elementId: 13,
+						label: "Gain",
+						fieldType: FieldType.NUMBER,
+						visible: true,
+						value: { case: "number", value: { value: 50 } },
+					},
+				},
+			}),
+		);
+		await flushPromises();
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 	});
 });
 

@@ -15,7 +15,8 @@ class EventID(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     EVENT_STARTUP: _ClassVar[EventID]
     EVENT_SHUTDOWN: _ClassVar[EventID]
     EVENT_RESTART: _ClassVar[EventID]
-    EVENT_UI_UPDATE: _ClassVar[EventID]
+    EVENT_UI_ELEMENT_UPDATE: _ClassVar[EventID]
+    EVENT_UI_MAPPING_UPDATE: _ClassVar[EventID]
     EVENT_RACE_SCHEDULE: _ClassVar[EventID]
     EVENT_RACE_STAGE: _ClassVar[EventID]
     EVENT_RACE_START: _ClassVar[EventID]
@@ -32,7 +33,8 @@ EVENT_PERMISSIONS_UPDATE: EventID
 EVENT_STARTUP: EventID
 EVENT_SHUTDOWN: EventID
 EVENT_RESTART: EventID
-EVENT_UI_UPDATE: EventID
+EVENT_UI_ELEMENT_UPDATE: EventID
+EVENT_UI_MAPPING_UPDATE: EventID
 EVENT_RACE_SCHEDULE: EventID
 EVENT_RACE_STAGE: EventID
 EVENT_RACE_START: EventID
@@ -63,17 +65,19 @@ class PilotDeleteData(_message.Message):
     def __init__(self, pilot_id: _Optional[int] = ...) -> None: ...
 
 class WebsocketEvent(_message.Message):
-    __slots__ = ("uuid", "event_id", "ui_element_update", "pilot_add", "pilot_alter", "pilot_delete")
+    __slots__ = ("uuid", "event_id", "ui_element_update", "ui_mapping_update", "pilot_add", "pilot_alter", "pilot_delete")
     UUID_FIELD_NUMBER: _ClassVar[int]
     EVENT_ID_FIELD_NUMBER: _ClassVar[int]
     UI_ELEMENT_UPDATE_FIELD_NUMBER: _ClassVar[int]
+    UI_MAPPING_UPDATE_FIELD_NUMBER: _ClassVar[int]
     PILOT_ADD_FIELD_NUMBER: _ClassVar[int]
     PILOT_ALTER_FIELD_NUMBER: _ClassVar[int]
     PILOT_DELETE_FIELD_NUMBER: _ClassVar[int]
     uuid: bytes
     event_id: EventID
     ui_element_update: _ui_pb2.UIElementUpdate
+    ui_mapping_update: _ui_pb2.UIETreeMappingUpdate
     pilot_add: PilotAddData
     pilot_alter: PilotAlterData
     pilot_delete: PilotDeleteData
-    def __init__(self, uuid: _Optional[bytes] = ..., event_id: _Optional[_Union[EventID, str]] = ..., ui_element_update: _Optional[_Union[_ui_pb2.UIElementUpdate, _Mapping]] = ..., pilot_add: _Optional[_Union[PilotAddData, _Mapping]] = ..., pilot_alter: _Optional[_Union[PilotAlterData, _Mapping]] = ..., pilot_delete: _Optional[_Union[PilotDeleteData, _Mapping]] = ...) -> None: ...
+    def __init__(self, uuid: _Optional[bytes] = ..., event_id: _Optional[_Union[EventID, str]] = ..., ui_element_update: _Optional[_Union[_ui_pb2.UIElementUpdate, _Mapping]] = ..., ui_mapping_update: _Optional[_Union[_ui_pb2.UIETreeMappingUpdate, _Mapping]] = ..., pilot_add: _Optional[_Union[PilotAddData, _Mapping]] = ..., pilot_alter: _Optional[_Union[PilotAlterData, _Mapping]] = ..., pilot_delete: _Optional[_Union[PilotDeleteData, _Mapping]] = ...) -> None: ...

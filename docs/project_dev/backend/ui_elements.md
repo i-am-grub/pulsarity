@@ -57,11 +57,22 @@ constraints or validation rules:
     membership when `ChoiceFieldSpec.allow_custom=False`).
 -   **Automatic server-to-client updates:** Mutating `.value`, `.visible`,
     `set_visible()`, `set_invisible()`, `set_disabled()`, `set_text()`,
-    `UIElementTree.add_element()` / `remove_element()`, or `set_choices()` /
-    `refresh_choices()` automatically publishes a `UIElementUpdate` event when
-    the element is registered. Pass `publish=False` during initialization or
-    echo-loop avoidance. Unregistered elements never publish broker events.
+    `register()`, `unregister()`, `UIElementTree.add_element()` /
+    `remove_element()`, `map_to_page()` / `unmap_from_page()`, or
+    `set_choices()` / `refresh_choices()` automatically publishes a
+    `UIElementUpdate` (or `UIETreeMappingUpdate`) event when the element is
+    registered. Pass `publish=False` during initialization or echo-loop
+    avoidance. Unregistered elements never publish broker events.
+-   **Per-subscriber RBAC on WebSocket broadcasts:** `UIElementUpdate` checks
+    `ui_element.permission` via `is_authorized()`, `UIElementTree` updates
+    serialize child entries per subscriber without cross-subscriber caching, and
+    `UIETreeMappingUpdate` filters root tree IDs per subscriber.
 -   **Validated async writeback:**
+    -   HTTP endpoints `POST /api/value-fields/{id:int}` and
+        `POST /api/button-fields/{id:int}/trigger` look up registered elements
+        (supporting 0-indexed `uid`s), enforce `element.permission` (`403`),
+        decode `UIValueUpdateRequest`, and return `204` on success or `422`
+        on validation/disabled errors.
     -   `UIValueField.apply_update(value)` rejects edits when `disabled=True`,
         validates against `spec`, short-circuits if unchanged, awaits sync or
         `async` `on_change(validated)`, and commits + publishes **only** if the
@@ -175,7 +186,7 @@ async def attach_timer_panel(manager, timer_id, page_name: str = "timers"):
         label=f"{entry.spec.meta.display_name} #{entry.index + 1}",
         on_field_change=on_timer_field_change,
         actions=timer_actions,
-        permission=SystemDefaultPerms.MODIFY_TIMER,
+        permission=SystemDefaultPerms.WRITE_TIMERS,
         auto_register=True,
     )
 
@@ -191,7 +202,7 @@ async def attach_timer_panel(manager, timer_id, page_name: str = "timers"):
                 ),
                 node_idx,
             ),
-            permission=SystemDefaultPerms.MODIFY_TIMER,
+            permission=SystemDefaultPerms.WRITE_TIMERS,
             auto_register=True,
         )
         timer_binding.tree.add_element(node_binding.tree, publish=False)

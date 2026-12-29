@@ -1,14 +1,27 @@
 import { create } from "@bufbuild/protobuf";
-import { describe, expect, it, vi } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { UIElementType } from "@/protobuf/ui_pb";
 import { EventID, WebsocketEventSchema } from "@/protobuf/websocket_pb";
+import { useUIElementStore } from "@/stores/ui_elements";
 import * as wsClient from "./client";
 import { initWebsocketRouter, routeWebsocketEvent } from "./router";
 
-const allEventIds = Object.values(EventID);
+const uiHandledEventIds = new Set<number>([
+	EventID.EVENT_UI_ELEMENT_UPDATE,
+	EventID.EVENT_UI_MAPPING_UPDATE,
+]);
+const placeholderEventIds = Object.values(EventID).filter(
+	(id) => !uiHandledEventIds.has(id),
+);
 
 describe("routeWebsocketEvent", () => {
-	it.each(allEventIds)(
-		"dispatches registered EventID %i without warning or throwing",
+	beforeEach(() => {
+		setActivePinia(createPinia());
+	});
+
+	it.each(placeholderEventIds)(
+		"dispatches placeholder EventID %i without warning or throwing",
 		(eventId) => {
 			const logSpy = vi
 				.spyOn(console, "log")
@@ -25,6 +38,39 @@ describe("routeWebsocketEvent", () => {
 			expect(warnSpy).not.toHaveBeenCalled();
 		},
 	);
+
+	it("routes EVENT_UI_ELEMENT_UPDATE and EVENT_UI_MAPPING_UPDATE into useUIElementStore", () => {
+		const store = useUIElementStore();
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, {
+				eventId: EventID.EVENT_UI_ELEMENT_UPDATE,
+				eventData: {
+					case: "uiElementUpdate",
+					value: {
+						elementType: UIElementType.ELEMENT_TYPE_MARKDOWN,
+						elementId: 42,
+						field: {
+							case: "markdown",
+							value: { elementId: 42, visible: true, text: "Live" },
+						},
+					},
+				},
+			}),
+		);
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, {
+				eventId: EventID.EVENT_UI_MAPPING_UPDATE,
+				eventData: {
+					case: "uiMappingUpdate",
+					value: { pageName: "timers", elementIds: [7] },
+				},
+			}),
+		);
+
+		expect(store.markdownFields.get(42)?.text).toBe("Live");
+		expect(store.elementTreeMapping.get("timers")).toStrictEqual([7]);
+	});
 
 	it.each([
 		{ label: "out-of-range positive ID", eventId: 9999 },

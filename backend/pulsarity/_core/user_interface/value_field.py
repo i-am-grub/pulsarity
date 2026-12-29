@@ -11,6 +11,7 @@ wire-aligned subclasses matching the `oneof value` payloads in `protobuf/ui.prot
 """
 
 import datetime as dt
+import math
 from abc import ABC, abstractmethod
 from dataclasses import InitVar, dataclass, field
 from itertools import count
@@ -44,6 +45,12 @@ if TYPE_CHECKING:
 
     from pulsarity._core.fields import FieldSpec, FieldValue
     from pulsarity._core.user_interface.elements import SyncOrAsyncCallback
+
+_NANOS_PER_SECOND: Final = 1_000_000_000
+_SECONDS_PER_DAY: Final = 86_400
+_SECONDS_PER_HOUR: Final = 3600
+_SECONDS_PER_MINUTE: Final = 60
+_NANOS_PER_MICROSECOND: Final = 1000
 
 _TEXT_FORMAT_FIELD_TYPES: dict[TextFormat, FieldType] = {
     TextFormat.PLAIN: FieldType.FIELD_TYPE_TEXT,
@@ -228,6 +235,14 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
     def _populate_value_message(self, message: ui_pb2.UIValueField) -> None:
         """Populate the type-specific `oneof value` payload on `message`."""
 
+    @abstractmethod
+    async def _apply_protobuf_update(
+        self,
+        which: str,
+        message: ui_pb2.UIValueUpdateRequest,
+    ) -> FieldValue | None:
+        """Decode and apply a validated `UIValueUpdateRequest` payload."""
+
     @override
     def element_to_message(self) -> ui_pb2.UIValueField:
         """Serialize the field metadata, constraints, and value to protobuf."""
@@ -292,6 +307,18 @@ class UIBoolField(UIValueField[BoolFieldSpec]):
     def _populate_value_message(self, message: ui_pb2.UIValueField) -> None:
         message.boolean = bool(self._value)
 
+    @override
+    async def _apply_protobuf_update(
+        self,
+        which: str,
+        message: ui_pb2.UIValueUpdateRequest,
+    ) -> FieldValue | None:
+        if which != "boolean":
+            msg = f"{self.label} expects a boolean update"
+            raise TypeError(msg)
+
+        return await self.apply_update(message.boolean)
+
 
 @dataclass(eq=False, slots=True, kw_only=True)
 class UINumberField(UIValueField[IntFieldSpec | FloatFieldSpec]):
@@ -327,6 +354,26 @@ class UINumberField(UIValueField[IntFieldSpec | FloatFieldSpec]):
             )
         )
 
+    @override
+    async def _apply_protobuf_update(
+        self,
+        which: str,
+        message: ui_pb2.UIValueUpdateRequest,
+    ) -> FieldValue | None:
+        if which != "number":
+            msg = f"{self.label} expects a numeric update"
+            raise TypeError(msg)
+        if not math.isfinite(message.number):
+            msg = f"{self.label} must be finite"
+            raise ValueError(msg)
+        if isinstance(self.spec, IntFieldSpec):
+            if not message.number.is_integer():
+                msg = f"{self.label} must be an integer"
+                raise ValueError(msg)
+            return await self.apply_update(int(message.number))
+
+        return await self.apply_update(message.number)
+
 
 @dataclass(eq=False, slots=True, kw_only=True)
 class UITextField(UIValueField[StrFieldSpec]):
@@ -346,6 +393,18 @@ class UITextField(UIValueField[StrFieldSpec]):
         message.text.CopyFrom(
             ui_pb2.TextFieldData(value=text_val, max_length=self.spec.max_length)
         )
+
+    @override
+    async def _apply_protobuf_update(
+        self,
+        which: str,
+        message: ui_pb2.UIValueUpdateRequest,
+    ) -> FieldValue | None:
+        if which != "text":
+            msg = f"{self.label} expects a text update"
+            raise TypeError(msg)
+
+        return await self.apply_update(message.text)
 
 
 @dataclass(eq=False, slots=True, kw_only=True)
@@ -369,6 +428,19 @@ class UITemporalField(UIValueField[DateFieldSpec | TimeFieldSpec | DatetimeField
         ts = _temporal_to_timestamp(self.spec, self._value)
         if ts is not None:
             message.datetime.CopyFrom(ts)
+
+    @override
+    async def _apply_protobuf_update(
+        self,
+        which: str,
+        message: ui_pb2.UIValueUpdateRequest,
+    ) -> FieldValue | None:
+        if which != "datetime":
+            msg = f"{self.label} expects a datetime update"
+            raise TypeError(msg)
+
+        val = _timestamp_to_temporal(self.spec, message.datetime)
+        return await self.apply_update(val)
 
 
 class _SelectOption(NamedTuple):
@@ -592,3 +664,93 @@ class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
                 option_values=option_values,
             )
         )
+
+    @override
+    async def _apply_protobuf_update(
+        self,
+        which: str,
+        message: ui_pb2.UIValueUpdateRequest,
+    ) -> FieldValue | None:
+        if which == "option_id":
+            return await self.apply_option_id(message.option_id)
+
+        if which == "custom_value":
+            if not (isinstance(self.spec, ChoiceFieldSpec) and self.spec.allow_custom):
+                msg = f"{self.label} does not allow custom values"
+                raise ValueError(msg)
+
+            val = _coerce_custom_choice_value(self.spec, message.custom_value)
+            return await self.apply_update(val)
+
+        msg = f"{self.label} expects a selection update"
+        raise TypeError(msg)
+
+
+def _timestamp_to_temporal(
+    spec: DateFieldSpec | TimeFieldSpec | DatetimeFieldSpec,
+    ts: Timestamp,
+) -> dt.date | dt.time | dt.datetime:
+    """Decode a protobuf `Timestamp` into a Python temporal value matching `spec`."""
+    if ts.nanos < 0 or ts.nanos >= _NANOS_PER_SECOND:
+        msg = "Invalid timestamp nanoseconds"
+        raise ValueError(msg)
+
+    if isinstance(spec, TimeFieldSpec):
+        if ts.seconds < 0 or ts.seconds >= _SECONDS_PER_DAY:
+            msg = "Time timestamp out of range"
+            raise ValueError(msg)
+
+        hour, rem = divmod(ts.seconds, _SECONDS_PER_HOUR)
+        minute, second = divmod(rem, _SECONDS_PER_MINUTE)
+        return dt.time(hour, minute, second, ts.nanos // _NANOS_PER_MICROSECOND)
+
+    try:
+        dt_val = ts.ToDatetime(tzinfo=dt.UTC)
+    except (ValueError, OverflowError, OSError) as exc:
+        msg = "Invalid timestamp"
+        raise ValueError(msg) from exc
+
+    if isinstance(spec, DateFieldSpec):
+        return dt_val.date()
+    return dt_val
+
+
+def _coerce_custom_choice_value(
+    spec: ChoiceFieldSpec[Any], raw: str
+) -> str | int | float:
+    """Coerce a custom choice string into `spec.value_type`."""
+    value_type = spec.value_type
+    if value_type is str:
+        return raw
+    if value_type is int:
+        try:
+            return int(raw.strip())
+        except ValueError as exc:
+            msg = f"{spec.display_name} must be an integer"
+            raise ValueError(msg) from exc
+
+    if value_type is float:
+        try:
+            val = float(raw.strip())
+        except ValueError as exc:
+            msg = f"{spec.display_name} must be a finite number"
+            raise ValueError(msg) from exc
+        if not math.isfinite(val):
+            msg = f"{spec.display_name} must be a finite number"
+            raise ValueError(msg)
+        return val
+
+    msg = f"Unsupported custom value type for {spec.display_name}"
+    raise TypeError(msg)
+
+
+async def apply_value_update_message(
+    field: UIValueField[Any],
+    message: ui_pb2.UIValueUpdateRequest,
+) -> FieldValue | None:
+    """Decode a `UIValueUpdateRequest` and dispatch it to `field.apply_update`."""
+    which = message.WhichOneof("update")
+    if which is None:
+        msg = "Value update payload is empty"
+        raise ValueError(msg)
+    return await field._apply_protobuf_update(which, message)

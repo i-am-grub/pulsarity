@@ -9,8 +9,11 @@ import pytest
 from httpx2 import AsyncClient
 from httpx2.websockets import ASGIWebSocketTransport, WebSocketDisconnect
 from pulsarity._core import ctx
-from pulsarity._core._protobuf import http_pb2, websocket_pb2
+from pulsarity._core._protobuf import http_pb2, ui_pb2, websocket_pb2
 from pulsarity._core.events.server import SystemHeartBeat
+from pulsarity._core.fields import StrFieldSpec
+from pulsarity._core.user_interface.elements import UIElementTree
+from pulsarity._core.user_interface.value_field import UITextField
 from pulsarity._core.webserver import application
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
@@ -88,3 +91,62 @@ async def test_websocket_simplex_streams_published_server_events(
 
     assert received.event_id == websocket_pb2.EVENT_HEARTBEAT
     assert uuid.UUID(bytes=received.uuid) == server_evt.uuid
+
+
+async def test_websocket_simplex_streams_ui_writeback_mapping_and_removal(
+    user_creds: tuple[str, str],
+) -> None:
+    """HTTP UI writeback, mapping, and unregister stream filtered WS events."""
+    public_field = UITextField(
+        spec=StrFieldSpec(display_name="Public"), default="init", auto_register=True
+    )
+    restricted_field = UITextField(
+        spec=StrFieldSpec(display_name="Secret"),
+        default="hidden",
+        permission="custom.restricted",
+        auto_register=True,
+    )
+    tree = UIElementTree(label="Panel", auto_register=True)
+
+    async with (
+        _ws_client(user_creds) as client,
+        client.websocket("https://localhost/ws/simplex") as ws,
+    ):
+        restricted_field.set_value("secret-next")
+
+        resp = await client.post(
+            f"/value-fields/{public_field.uid}",
+            content=ui_pb2.UIValueUpdateRequest(text="updated").SerializeToString(),
+            headers={"Content-Type": "application/x-protobuf"},
+        )
+        assert resp.status_code == HTTPStatusCodes.NO_CONTENT
+
+        tree.map_to_page("timers")
+        tree.unregister(recursive=True)
+
+        received_events: list[websocket_pb2.WebsocketEvent] = []
+        async with asyncio.timeout(5.0):
+            while len(received_events) < 4:
+                data = await ws.receive_bytes()
+                received_events.append(websocket_pb2.WebsocketEvent.FromString(data))
+
+    assert all(
+        evt.ui_element_update.element_id != restricted_field.uid
+        for evt in received_events
+        if evt.event_id == websocket_pb2.EVENT_UI_ELEMENT_UPDATE
+    )
+    assert received_events[0].event_id == websocket_pb2.EVENT_UI_ELEMENT_UPDATE
+    assert received_events[0].ui_element_update.element_id == public_field.uid
+    assert received_events[0].ui_element_update.value.text.value == "updated"
+
+    assert received_events[1].event_id == websocket_pb2.EVENT_UI_MAPPING_UPDATE
+    assert received_events[1].ui_mapping_update.page_name == "timers"
+    assert list(received_events[1].ui_mapping_update.element_ids) == [tree.uid]
+
+    assert received_events[2].event_id == websocket_pb2.EVENT_UI_MAPPING_UPDATE
+    assert received_events[2].ui_mapping_update.page_name == "timers"
+    assert list(received_events[2].ui_mapping_update.element_ids) == []
+
+    assert received_events[3].event_id == websocket_pb2.EVENT_UI_ELEMENT_UPDATE
+    assert received_events[3].ui_element_update.element_id == tree.uid
+    assert received_events[3].ui_element_update.removed is True

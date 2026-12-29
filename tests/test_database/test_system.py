@@ -1,6 +1,8 @@
 """Tests for the system database models."""
 
 import pytest
+from pulsarity._core.database.permission import Permission, SystemDefaultPerms
+from pulsarity._core.database.role import Role
 from pulsarity._core.database.user import User
 from tortoise.exceptions import IntegrityError
 
@@ -46,3 +48,19 @@ async def test_user_display_name(
     )
 
     assert user.display_name == expected
+
+
+async def test_timer_and_raceformat_permissions_persisted_for_system_admin() -> None:
+    """Timer and race-format permissions are persisted and granted to SYSTEM_ADMIN."""
+    expected = {
+        SystemDefaultPerms.READ_TIMERS,
+        SystemDefaultPerms.WRITE_TIMERS,
+        SystemDefaultPerms.READ_RACEFORMAT,
+        SystemDefaultPerms.WRITE_RACEFORMAT,
+    }
+    persisted = set(await Permission.all().values_list("value", flat=True))
+    assert expected.issubset(persisted)
+
+    admin_role = await Role.get(name="SYSTEM_ADMIN")
+    admin_perms = await admin_role.get_permissions()
+    assert expected.issubset(admin_perms)

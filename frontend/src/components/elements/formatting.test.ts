@@ -5,6 +5,9 @@ import {
 	formatLocalDatetime,
 	formatUtcDate,
 	formatUtcTime,
+	parseLocalDatetime,
+	parseUtcDate,
+	parseUtcTime,
 	timestampToMs,
 	type TimestampInput,
 } from "./formatting";
@@ -148,5 +151,51 @@ describe("elements formatting helpers", () => {
 		it("returns empty string for out-of-range Date timestamps", () => {
 			expect(formatLocalDatetime({ seconds: 10n ** 15n })).toBe("");
 		});
+	});
+
+	describe("parseUtcDate", () => {
+		it("parses valid YYYY-MM-DD dates into UTC midnight timestamps", () => {
+			const ts = parseUtcDate("2026-07-04");
+			expect(ts?.seconds).toBe(BigInt(Math.trunc(Date.UTC(2026, 6, 4) / 1000)));
+			expect(ts?.nanos).toBe(0);
+		});
+
+		it.each(["", "2026-02-31", "2026-13-01", "not-a-date"])(
+			"returns undefined for invalid date %j",
+			(raw) => {
+				expect(parseUtcDate(raw)).toBeUndefined();
+			},
+		);
+	});
+
+	describe("parseUtcTime", () => {
+		it("parses HH:MM and HH:MM:SS into seconds-since-midnight timestamps", () => {
+			expect(parseUtcTime("09:05")?.seconds).toBe(BigInt(9 * 3600 + 5 * 60));
+			expect(parseUtcTime("09:05:07")?.seconds).toBe(
+				BigInt(9 * 3600 + 5 * 60 + 7),
+			);
+		});
+
+		it.each(["", "24:00:00", "12:60:00", "12:00:60", "abc"])(
+			"returns undefined for invalid time %j",
+			(raw) => {
+				expect(parseUtcTime(raw)).toBeUndefined();
+			},
+		);
+	});
+
+	describe("parseLocalDatetime", () => {
+		it("parses YYYY-MM-DDTHH:MM and round-trips through formatLocalDatetime", () => {
+			const ts = parseLocalDatetime("2026-03-09T08:05");
+			expect(ts).toBeDefined();
+			expect(formatLocalDatetime(ts)).toBe("2026-03-09T08:05");
+		});
+
+		it.each(["", "2026-02-30T10:00", "2026-03-09T25:00", "bad"])(
+			"returns undefined for invalid datetime %j",
+			(raw) => {
+				expect(parseLocalDatetime(raw)).toBeUndefined();
+			},
+		);
 	});
 });

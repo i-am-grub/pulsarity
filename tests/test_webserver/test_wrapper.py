@@ -12,6 +12,7 @@ from pulsarity._core.webserver._wrapper import (
     ProtobufResponse,
     QueryDataModelType,
     RequestModelType,
+    UserValidationError,
     endpoint,
     http_route_dataclass,
 )
@@ -88,6 +89,9 @@ async def _wrapper_client() -> AsyncGenerator[AsyncClient]:
         if request.username == "crash":
             msg = "handler error"
             raise ValueError(msg)
+        if request.username == "invalid":
+            msg = "field value is out of range"
+            raise UserValidationError(msg)
         if request.username == "empty":
             return None  # ty: ignore[invalid-explicit-return]
         return Response(f"{request.username}:{query.limit}:{path.item_id}")
@@ -273,6 +277,13 @@ async def test_endpoint_non_response_return_wraps_empty_200(
             HTTPStatusCodes.INTERNAL_SERVER_ERROR,
             id="handler-exception",
         ),
+        pytest.param(
+            "/items/7?limit=5",
+            http_pb2.LoginRequest(username="invalid").SerializeToString(),
+            _PB_HEADERS,
+            HTTPStatusCodes.UNPROCESSABLE_CONTENT,
+            id="handler-user-validation-error",
+        ),
     ],
 )
 async def test_endpoint_error_status_codes(
@@ -286,3 +297,7 @@ async def test_endpoint_error_status_codes(
     resp = await wrapper_client.post(url, content=content, headers=headers)
 
     assert resp.status_code == expected_status
+    if expected_status == HTTPStatusCodes.UNPROCESSABLE_CONTENT and (
+        b"invalid" in content
+    ):
+        assert resp.text == "field value is out of range"

@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import secrets
-from typing import override
 from uuid import UUID
 
 import async_lru
@@ -31,16 +30,25 @@ from pulsarity._core.user_interface.elements import (
 from pulsarity._core.user_interface.pages import (
     UIPage,
 )
-from pulsarity._core.user_interface.value_field import UIValueField
+from pulsarity._core.user_interface.value_field import (
+    UIValueField,
+    apply_value_update_message,
+)
 from pulsarity._core.utils import config
+from pulsarity._core.webserver._models import (
+    LocalizationPack,
+    LoginRequest,
+    LookupParams,
+    PaginationParams,
+    ResetPasswordRequest,
+    UIElementParams,
+    UIValueUpdateRequest,
+)
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver._wrapper import (
-    PathDataModelType,
     ProtobufResponse,
-    QueryDataModelType,
-    RequestModelType,
+    UserValidationError,
     endpoint,
-    http_route_dataclass,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,7 +62,7 @@ async def check_auth() -> Response:
     :return: The user's authentication status
     """
     request = ctx.request_ctx.get()
-    user_perms = ctx.user_permissions_ctx.get(frozenset())
+    user_perms = ctx.user_permissions_ctx.get()
     auth_user = request.user
 
     user_info = http_pb2.UserInfo(
@@ -69,22 +77,8 @@ async def check_auth() -> Response:
     return ProtobufResponse(response)
 
 
-@http_route_dataclass
-class _LoginRequest(RequestModelType):
-    """Request to login to the server."""
-
-    username: str
-    password: str
-
-    @override
-    @classmethod
-    def from_protobuf(cls, data: bytes):
-        message = http_pb2.LoginRequest.FromString(data)
-        return cls(message.username, message.password)
-
-
-@endpoint(requires_auth=False, request_model=_LoginRequest)
-async def login(request: _LoginRequest) -> Response:
+@endpoint(requires_auth=False, request_model=LoginRequest)
+async def login(request: LoginRequest) -> Response:
     """Attempt to authenticate the user with the provided credentials."""
     loop = asyncio.get_running_loop()
     start = loop.time()
@@ -138,22 +132,8 @@ async def logout() -> Response:
     return Response(status_code=HTTPStatusCodes.OK)
 
 
-@http_route_dataclass
-class _ResetPasswordRequest(RequestModelType):
-    """Request to reset a user's password."""
-
-    old_password: str
-    new_password: str
-
-    @override
-    @classmethod
-    def from_protobuf(cls, data: bytes):
-        message = http_pb2.ResetPasswordRequest.FromString(data)
-        return cls(message.old_password, message.new_password)
-
-
-@endpoint(request_model=_ResetPasswordRequest)
-async def reset_password(request: _ResetPasswordRequest) -> Response:
+@endpoint(request_model=ResetPasswordRequest)
+async def reset_password(request: ResetPasswordRequest) -> Response:
     """Resets the password for the client user."""
     if request.new_password == request.old_password:
         return Response(status_code=HTTPStatusCodes.BAD_REQUEST)
@@ -180,23 +160,11 @@ async def reset_password(request: _ResetPasswordRequest) -> Response:
     return Response(status_code=HTTPStatusCodes.UNAUTHORIZED)
 
 
-@http_route_dataclass
-class _LookupParams(PathDataModelType):
-    """Model for parsing object id path params."""
-
-    id: int
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.id, int) or self.id <= 0:
-            msg = "Invalid path value"
-            raise ValueError(msg)
-
-
 @endpoint(
     SystemDefaultPerms.READ_PILOTS,
-    path_model=_LookupParams,
+    path_model=LookupParams,
 )
-async def get_pilot(path: _LookupParams) -> Response:
+async def get_pilot(path: LookupParams) -> Response:
     """Get the pilot by id."""
     pilot = await Pilot.get_by_id_with_attributes(path.id)
 
@@ -206,24 +174,8 @@ async def get_pilot(path: _LookupParams) -> Response:
     return ProtobufResponse(pilot.to_message())
 
 
-@http_route_dataclass
-class _PaginationParams(QueryDataModelType):
-    """Model for parsing pagination query parameters."""
-
-    cursor: int = 0
-    limit: int = 10
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.cursor, int) or self.cursor < 0:
-            msg = "Invalid cursor value"
-            raise ValueError(msg)
-        if not isinstance(self.limit, int) or self.limit <= 0:
-            msg = "Invalid limit value"
-            raise ValueError(msg)
-
-
-@endpoint(SystemDefaultPerms.READ_PILOTS, query_model=_PaginationParams)
-async def get_pilots(query: _PaginationParams) -> Response:
+@endpoint(SystemDefaultPerms.READ_PILOTS, query_model=PaginationParams)
+async def get_pilots(query: PaginationParams) -> Response:
     """A route for getting all pilots currently stored in the database."""
     pilots = (
         await Pilot.filter(id__gt=query.cursor)
@@ -233,8 +185,8 @@ async def get_pilots(query: _PaginationParams) -> Response:
     return ProtobufResponse(Pilot.iterable_to_message(pilots))
 
 
-@endpoint(SystemDefaultPerms.READ_EVENTS, path_model=_LookupParams)
-async def get_event(path: _LookupParams) -> Response:
+@endpoint(SystemDefaultPerms.READ_EVENTS, path_model=LookupParams)
+async def get_event(path: LookupParams) -> Response:
     """Get the event by id."""
     event = await RaceEvent.get_by_id_with_attributes(path.id)
 
@@ -244,8 +196,8 @@ async def get_event(path: _LookupParams) -> Response:
     return ProtobufResponse(event.to_message())
 
 
-@endpoint(SystemDefaultPerms.READ_EVENTS, query_model=_PaginationParams)
-async def get_events(query: _PaginationParams) -> Response:
+@endpoint(SystemDefaultPerms.READ_EVENTS, query_model=PaginationParams)
+async def get_events(query: PaginationParams) -> Response:
     """A route for getting all events currently stored in the database."""
     events = (
         await RaceEvent.filter(id__gt=query.cursor)
@@ -255,8 +207,8 @@ async def get_events(query: _PaginationParams) -> Response:
     return ProtobufResponse(RaceEvent.iterable_to_message(events))
 
 
-@endpoint(SystemDefaultPerms.READ_RACECLASS, path_model=_LookupParams)
-async def get_racelass(path: _LookupParams) -> Response:
+@endpoint(SystemDefaultPerms.READ_RACECLASS, path_model=LookupParams)
+async def get_racelass(path: LookupParams) -> Response:
     """Get the raceclass by id."""
     raceclass = await RaceClass.get_by_id_with_attributes(path.id)
 
@@ -268,12 +220,12 @@ async def get_racelass(path: _LookupParams) -> Response:
 
 @endpoint(
     SystemDefaultPerms.READ_RACECLASS,
-    path_model=_LookupParams,
-    query_model=_PaginationParams,
+    path_model=LookupParams,
+    query_model=PaginationParams,
 )
 async def get_raceclasses_for_event(
-    path: _LookupParams,
-    query: _PaginationParams,
+    path: LookupParams,
+    query: PaginationParams,
 ) -> Response:
     """A route for getting all raceclasses currently stored in the database."""
     raceclasses = (
@@ -284,8 +236,8 @@ async def get_raceclasses_for_event(
     return ProtobufResponse(RaceClass.iterable_to_message(raceclasses))
 
 
-@endpoint(SystemDefaultPerms.READ_ROUND, path_model=_LookupParams)
-async def get_round(path: _LookupParams) -> Response:
+@endpoint(SystemDefaultPerms.READ_ROUND, path_model=LookupParams)
+async def get_round(path: LookupParams) -> Response:
     """Get the round by id."""
     round_ = await Round.get_by_id_with_attributes(path.id)
 
@@ -297,12 +249,12 @@ async def get_round(path: _LookupParams) -> Response:
 
 @endpoint(
     SystemDefaultPerms.READ_ROUND,
-    path_model=_LookupParams,
-    query_model=_PaginationParams,
+    path_model=LookupParams,
+    query_model=PaginationParams,
 )
 async def get_rounds_for_raceclass(
-    path: _LookupParams,
-    query: _PaginationParams,
+    path: LookupParams,
+    query: PaginationParams,
 ) -> Response:
     """Gets all rounds for a specific racelass."""
     rounds = (
@@ -313,8 +265,8 @@ async def get_rounds_for_raceclass(
     return ProtobufResponse(Round.iterable_to_message(rounds))
 
 
-@endpoint(SystemDefaultPerms.READ_HEAT, path_model=_LookupParams)
-async def get_heat(path: _LookupParams) -> Response:
+@endpoint(SystemDefaultPerms.READ_HEAT, path_model=LookupParams)
+async def get_heat(path: LookupParams) -> Response:
     """Get the heat by id."""
     heat = await Heat.get_by_id_with_attributes(path.id)
 
@@ -326,12 +278,12 @@ async def get_heat(path: _LookupParams) -> Response:
 
 @endpoint(
     SystemDefaultPerms.READ_HEAT,
-    path_model=_LookupParams,
-    query_model=_PaginationParams,
+    path_model=LookupParams,
+    query_model=PaginationParams,
 )
 async def get_heats_for_round(
-    path: _LookupParams,
-    query: _PaginationParams,
+    path: LookupParams,
+    query: PaginationParams,
 ) -> Response:
     """Gets all heats for a specific round."""
     heats = (
@@ -359,16 +311,9 @@ async def get_server_info() -> Response:
     return ProtobufResponse(message)
 
 
-@http_route_dataclass
-class _LocalizationPack(PathDataModelType):
-    """Model for parsing object id path params."""
-
-    key: str
-
-
-@endpoint(requires_auth=False, path_model=_LocalizationPack)
+@endpoint(requires_auth=False, path_model=LocalizationPack)
 @async_lru.alru_cache()
-async def get_localization_pack(path: _LocalizationPack) -> Response:
+async def get_localization_pack(path: LocalizationPack) -> Response:
     """Gets a localization pack for the key in the path."""
     pack = await pulsarity_localization.load_language_pack_async(path.key)
 
@@ -458,6 +403,49 @@ async def get_all_elements() -> Response:
     return ProtobufResponse(response)
 
 
+@endpoint(
+    requires_auth=True,
+    path_model=UIElementParams,
+    request_model=UIValueUpdateRequest,
+)
+async def update_value_field(
+    path: UIElementParams,
+    request: UIValueUpdateRequest,
+) -> Response:
+    """Validate and apply a client update to a registered `UIValueField`."""
+    field = UIValueField.get_element_by_uid(path.id)
+    if field is None:
+        return Response(status_code=HTTPStatusCodes.NOT_FOUND)
+
+    if not field.is_authorized():
+        return Response(status_code=HTTPStatusCodes.FORBIDDEN)
+
+    try:
+        await apply_value_update_message(field, request.message)
+    except (TypeError, ValueError) as exc:
+        raise UserValidationError(str(exc)) from exc
+
+    return Response(status_code=HTTPStatusCodes.NO_CONTENT)
+
+
+@endpoint(requires_auth=True, path_model=UIElementParams)
+async def trigger_button_field(path: UIElementParams) -> Response:
+    """Trigger a registered `UIButtonField` callback."""
+    button = UIButtonField.get_element_by_uid(path.id)
+    if button is None:
+        return Response(status_code=HTTPStatusCodes.NOT_FOUND)
+
+    if not button.is_authorized():
+        return Response(status_code=HTTPStatusCodes.FORBIDDEN)
+
+    try:
+        await button.trigger()
+    except ValueError as exc:
+        raise UserValidationError(str(exc)) from exc
+
+    return Response(status_code=HTTPStatusCodes.NO_CONTENT)
+
+
 ROUTES: list[BaseRoute] = [
     Route("/login", endpoint=login, methods=["POST"]),
     Route("/logout", endpoint=logout),
@@ -481,5 +469,11 @@ ROUTES: list[BaseRoute] = [
     Route("/markdown-fields", endpoint=get_markdown_fields),
     Route("/button-fields", endpoint=get_button_fields),
     Route("/value-fields", endpoint=get_value_fields),
+    Route("/value-fields/{id:int}", endpoint=update_value_field, methods=["POST"]),
+    Route(
+        "/button-fields/{id:int}/trigger",
+        endpoint=trigger_button_field,
+        methods=["POST"],
+    ),
     Route("/all-elements", endpoint=get_all_elements),
 ]

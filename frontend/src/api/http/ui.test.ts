@@ -1,4 +1,5 @@
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	FieldType,
@@ -10,7 +11,9 @@ import {
 	UIMarkdownFieldsSchema,
 	UIPagesSchema,
 	UIValueFieldsSchema,
+	UIValueUpdateRequestSchema,
 } from "@/protobuf/ui_pb";
+import type { HttpApiError } from "./client";
 import {
 	getAllUIElements,
 	getButtonFields,
@@ -19,6 +22,9 @@ import {
 	getMarkdownFields,
 	getPages,
 	getValueFields,
+	triggerUIButtonField,
+	updateUIValueField,
+	type UIValueUpdate,
 } from "./ui";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -315,5 +321,85 @@ describe("HTTP UI API", () => {
 		expect(emptySnapshot.markdown.size).toBe(0);
 		expect(emptySnapshot.buttons.size).toBe(0);
 		expect(emptySnapshot.values.size).toBe(0);
+	});
+
+	it.each<{ label: string; elementId: number; update: UIValueUpdate }>([
+		{
+			label: "text (id 0)",
+			elementId: 0,
+			update: { kind: "text", value: "alpha" },
+		},
+		{
+			label: "boolean",
+			elementId: 1,
+			update: { kind: "boolean", value: true },
+		},
+		{
+			label: "number",
+			elementId: 2,
+			update: { kind: "number", value: 42.5 },
+		},
+		{
+			label: "datetime",
+			elementId: 3,
+			update: {
+				kind: "datetime",
+				value: create(TimestampSchema, { seconds: 1000n, nanos: 0 }),
+			},
+		},
+		{
+			label: "optionId",
+			elementId: 4,
+			update: { kind: "optionId", value: 2 },
+		},
+		{
+			label: "customValue",
+			elementId: 5,
+			update: { kind: "customValue", value: "/dev/ttyUSB0" },
+		},
+	])(
+		"updateUIValueField encodes $label and posts protobuf",
+		async ({ elementId, update }) => {
+			fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+			await updateUIValueField(elementId, update);
+
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+			const [url, init] = fetchMock.mock.calls[0] ?? [];
+			expect(url).toBe(`/api/value-fields/${String(elementId)}`);
+			expect(init?.method).toBe("POST");
+			const decoded = fromBinary(
+				UIValueUpdateRequestSchema,
+				init?.body as Uint8Array,
+			);
+			expect(decoded.update.case).toBe(update.kind);
+		},
+	);
+
+	it("updateUIValueField propagates 422 validation errors", async () => {
+		fetchMock.mockResolvedValueOnce(
+			new Response("Gain must be <= 100", { status: 422 }),
+		);
+
+		await expect(
+			updateUIValueField(10, { kind: "number", value: 200 }),
+		).rejects.toMatchObject({
+			status: 422,
+			message: "Gain must be <= 100",
+		} satisfies Partial<HttpApiError>);
+	});
+
+	it("triggerUIButtonField posts to trigger endpoint and propagates errors", async () => {
+		fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+		await triggerUIButtonField(0);
+		expect(fetchMock).toHaveBeenCalledWith(
+			"/api/button-fields/0/trigger",
+			expect.objectContaining({ method: "POST" }),
+		);
+
+		fetchMock.mockResolvedValueOnce(
+			new Response("Button is disabled", { status: 422 }),
+		);
+		await expect(triggerUIButtonField(7)).rejects.toThrow("Button is disabled");
 	});
 });

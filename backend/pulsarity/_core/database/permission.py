@@ -95,3 +95,13 @@ class SystemDefaultPerms(UserPermission):
     """Permission to read race heats"""
     WRITE_HEAT = auto()
     """Permission to write race heats"""
+
+    READ_TIMERS = auto()
+    """Permission to read timer configurations and settings"""
+    WRITE_TIMERS = auto()
+    """Permission to create, modify, and control timers"""
+
+    READ_RACEFORMAT = auto()
+    """Permission to read race formats and ruleset schemas"""
+    WRITE_RACEFORMAT = auto()
+    """Permission to create and modify race formats"""

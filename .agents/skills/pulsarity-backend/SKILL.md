@@ -32,8 +32,13 @@ on Ubuntu and macOS:
     and cleans them up cleanly.
 -   **`ContextVar` discipline:** Request and WebSocket state flows through
     `ctx.request_ctx`, `ctx.websocket_ctx`, and `ctx.user_permissions_ctx`
-    (`backend/pulsarity/_core/ctx.py`). Always reset tokens in a `finally`
-    block when binding `ContextVar`s directly.
+    (`backend/pulsarity/_core/ctx.py`). Keep all three without a `default` and
+    read `ctx.user_permissions_ctx.get()` without fallback arguments (never
+    `.get(frozenset())`) so missing or broken context propagation fails loudly
+    with `LookupError` instead of silently degrading to empty permissions.
+    Always reset tokens in a `finally` block when binding `ContextVar`s
+    directly (including in unit tests that call permission-aware code outside
+    an HTTP/WebSocket handler).
 
 ### 2. Starlette REST & WebSocket Event Conventions
 

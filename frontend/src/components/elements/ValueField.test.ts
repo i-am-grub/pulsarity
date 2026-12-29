@@ -530,4 +530,116 @@ describe("ValueField.vue", () => {
 				.value,
 		).toBe("");
 	});
+
+	it("emits typed update payloads on change across control variants", async () => {
+		const textField = create(UIValueFieldSchema, {
+			elementId: 20,
+			label: "Name",
+			fieldType: FieldType.TEXT,
+			visible: true,
+			value: { case: "text", value: { value: "a" } },
+		});
+		wrapper = mount(ValueField, { props: { field: textField } });
+		const textInput = wrapper.get('input[type="text"]');
+		(textInput.element as HTMLInputElement).value = "bravo";
+		await textInput.trigger("change");
+		expect(wrapper.emitted("update")?.[0]).toStrictEqual([
+			{ kind: "text", value: "bravo" },
+		]);
+		wrapper.unmount();
+
+		const rangeField = create(UIValueFieldSchema, {
+			elementId: 21,
+			label: "Power",
+			fieldType: FieldType.RANGE,
+			visible: true,
+			value: { case: "number", value: { value: 10, min: 0, max: 100 } },
+		});
+		wrapper = mount(ValueField, { props: { field: rangeField } });
+		const rangeInput = wrapper.get('input[type="range"]');
+		(rangeInput.element as HTMLInputElement).value = "40";
+		await rangeInput.trigger("input");
+		expect(wrapper.get("output").text()).toBe("40");
+		expect(wrapper.emitted("update")).toBeUndefined();
+		await rangeInput.trigger("change");
+		expect(wrapper.emitted("update")?.[0]).toStrictEqual([
+			{ kind: "number", value: 40 },
+		]);
+		wrapper.unmount();
+
+		const checkField = create(UIValueFieldSchema, {
+			elementId: 22,
+			label: "Enabled",
+			fieldType: FieldType.CHECKBOX,
+			visible: true,
+			value: { case: "boolean", value: false },
+		});
+		wrapper = mount(ValueField, { props: { field: checkField } });
+		const checkInput = wrapper.get('input[type="checkbox"]');
+		(checkInput.element as HTMLInputElement).checked = true;
+		await checkInput.trigger("change");
+		expect(wrapper.emitted("update")?.[0]).toStrictEqual([
+			{ kind: "boolean", value: true },
+		]);
+		wrapper.unmount();
+
+		const selectField = create(UIValueFieldSchema, {
+			elementId: 23,
+			label: "Band",
+			fieldType: FieldType.SELECT,
+			visible: true,
+			value: {
+				case: "select",
+				value: { mapping: { 0: "R", 1: "F" }, selected: 0 },
+			},
+		});
+		wrapper = mount(ValueField, { props: { field: selectField } });
+		const selectEl = wrapper.get("select");
+		(selectEl.element as HTMLSelectElement).value = "1";
+		await selectEl.trigger("change");
+		expect(wrapper.emitted("update")?.[0]).toStrictEqual([
+			{ kind: "optionId", value: 1 },
+		]);
+		wrapper.unmount();
+
+		const customSelect = create(UIValueFieldSchema, {
+			elementId: 24,
+			label: "Port",
+			fieldType: FieldType.SELECT,
+			visible: true,
+			value: {
+				case: "select",
+				value: { mapping: { 0: "USB0" }, allowCustom: true },
+			},
+		});
+		wrapper = mount(ValueField, { props: { field: customSelect } });
+		const customInput = wrapper.get('input[type="text"]');
+		(customInput.element as HTMLInputElement).value = "/dev/ttyACM0";
+		await customInput.trigger("change");
+		expect(wrapper.emitted("update")?.[0]).toStrictEqual([
+			{ kind: "customValue", value: "/dev/ttyACM0" },
+		]);
+	});
+
+	it("renders inline error message with role=alert and aria-invalid", () => {
+		const field = create(UIValueFieldSchema, {
+			elementId: 25,
+			label: "Gain",
+			description: "0 to 100",
+			fieldType: FieldType.NUMBER,
+			visible: true,
+		});
+
+		wrapper = mount(ValueField, {
+			props: { field, error: "Gain must be <= 100" },
+		});
+
+		const input = wrapper.get('input[type="number"]');
+		const alert = wrapper.get('[role="alert"]');
+		expect(alert.text()).toBe("Gain must be <= 100");
+		expect(input.attributes("aria-invalid")).toBe("true");
+		expect(input.attributes("aria-describedby")).toContain(
+			alert.attributes("id"),
+		);
+	});
 });
