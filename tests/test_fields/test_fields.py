@@ -6,7 +6,7 @@ from enum import Enum, auto
 from typing import Any
 
 import pytest
-from pulsarity._core.utils.fields import (
+from pulsarity._core.fields import (
     BoolFieldSpec,
     ChoiceFieldSpec,
     DateFieldSpec,
@@ -37,6 +37,10 @@ from pulsarity._core.utils.fields import (
     validate_field_value,
     validate_schema_values,
 )
+from pulsarity.api.fields import FieldSchema as ApiFieldSchema
+from pulsarity.api.fields import bool_field as api_bool_field
+from pulsarity.api.fields import field_schema as api_field_schema
+from pulsarity.api.fields import int_field as api_int_field
 
 
 class _Band(Enum):
@@ -354,6 +358,12 @@ def _untyped(value: object) -> Any:
     [
         pytest.param(BoolFieldSpec(display_name="B"), True, True, id="bool-true"),
         pytest.param(BoolFieldSpec(display_name="B"), False, False, id="bool-false"),
+        pytest.param(
+            IntFieldSpec(display_name="I"),
+            5,
+            5,
+            id="int-no-step",
+        ),
         pytest.param(
             IntFieldSpec(display_name="I", min=0, max=10, step=2),
             0,
@@ -772,3 +782,16 @@ def test_temporal_slider_and_text_format_field_schema() -> None:
         @field_schema
         class _BadDateAnn(FieldSchema):
             day: str = date_field(display_name="Day")  # type: ignore[assignment]
+
+
+def test_public_api_fields_dataclass_transform() -> None:
+    """pulsarity.api.fields preserves PEP 681 @dataclass_transform typing."""
+
+    @api_field_schema
+    class _ApiSchema(ApiFieldSchema):
+        enabled: bool = api_bool_field(default=True, display_name="Enabled")
+        count: int = api_int_field(display_name="Count", min=1)
+
+    instance = _ApiSchema(count=3)
+    assert instance.enabled is True
+    assert instance.count == 3

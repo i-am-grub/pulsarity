@@ -14,6 +14,16 @@ from pulsarity._core._protobuf.ui_pb2 import (
     UIValueFields,
 )
 from pulsarity._core.database.pilot import Pilot
+from pulsarity._core.fields import (
+    BoolFieldSpec,
+    ChoiceFieldSpec,
+    DateFieldSpec,
+    DatetimeFieldSpec,
+    IntFieldSpec,
+    StrFieldSpec,
+    TextFormat,
+    TimeFieldSpec,
+)
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
     UIElementTree,
@@ -27,16 +37,6 @@ from pulsarity._core.user_interface.value_field import (
     UITemporalField,
     UITextField,
     UIValueField,
-)
-from pulsarity._core.utils.fields import (
-    BoolFieldSpec,
-    ChoiceFieldSpec,
-    DateFieldSpec,
-    DatetimeFieldSpec,
-    IntFieldSpec,
-    StrFieldSpec,
-    TextFormat,
-    TimeFieldSpec,
 )
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 

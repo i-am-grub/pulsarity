@@ -9,6 +9,24 @@ from pulsarity._core import ctx
 from pulsarity._core._protobuf.ui_pb2 import FieldType
 from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events import server as server_evts
+from pulsarity._core.fields import (
+    ChoiceFieldSpec,
+    EnumFieldSpec,
+    FieldChoice,
+    FieldSchema,
+    TextFormat,
+    bool_field,
+    choice_field,
+    date_field,
+    datetime_field,
+    enum_field,
+    field_schema,
+    float_field,
+    get_field_specs,
+    int_field,
+    str_field,
+    time_field,
+)
 from pulsarity._core.timing_interface.timer_interface import ActionSpec
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
@@ -29,24 +47,6 @@ from pulsarity._core.user_interface.value_field import (
     UITemporalField,
     UITextField,
     UIValueField,
-)
-from pulsarity._core.utils.fields import (
-    ChoiceFieldSpec,
-    EnumFieldSpec,
-    FieldChoice,
-    FieldSchema,
-    TextFormat,
-    bool_field,
-    choice_field,
-    date_field,
-    datetime_field,
-    enum_field,
-    field_schema,
-    float_field,
-    get_field_specs,
-    int_field,
-    str_field,
-    time_field,
 )
 
 

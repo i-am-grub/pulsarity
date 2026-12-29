@@ -9,6 +9,13 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, final
 
 from pulsarity._core import ctx
+from pulsarity._core.fields import (
+    FieldSchema,
+    apply_schema_updates,
+    build_schema_instance,
+    is_field_schema,
+    validate_schema_values,
+)
 from pulsarity._core.timing_interface.timer_interface import (
     _NODE_ACTION_ATTR,
     _TIMER_ACTION_ATTR,
@@ -22,13 +29,6 @@ from pulsarity._core.timing_interface.timer_interface import (
     TimerMeta,
     TimerMode,
     TimerSettings,
-)
-from pulsarity._core.utils.fields import (
-    FieldSchema,
-    apply_schema_updates,
-    build_schema_instance,
-    is_field_schema,
-    validate_schema_values,
 )
 
 if TYPE_CHECKING:

@@ -13,7 +13,7 @@ from typing import (
     override,
 )
 
-from pulsarity._core.utils.fields import (
+from pulsarity._core.fields import (
     FieldSchema,
     build_schema_instance,
     field_schema,

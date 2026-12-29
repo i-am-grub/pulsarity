@@ -13,7 +13,7 @@ flowchart LR
     Race["Race Manager, State & Rulesets (race/)"]
     DB[("Database & ORM (database/)")]
     TimerIF["Timer Interface (timing_interface/)"]
-    Fields["Typed Field Schemas (utils/fields.py)"]
+    Fields["Typed Field Schemas (fields/)"]
     UIElements["UI Elements & Projection (user_interface/)"]
     PluginAPI["Plugin API (pulsarity.api)"]
     Plugins["Built-in & External Plugins"]
@@ -77,7 +77,7 @@ flowchart LR
 -   **Timer Interface (`timing_interface/`):** `asyncio`-native
     `TimerInterface` protocol and `TimerInterfaceManager` lifecycle/indexing
     feeding `RaceManager`.
--   **Typed Field Schemas (`utils/fields.py`):** Required intermediate schema
+-   **Typed Field Schemas (`fields/`):** Required intermediate schema
     and validation layer ([Typed Field Schemas](fields.md)) providing
     `@field_schema`, typed `*_field()` specifiers, static and dynamic choice
     resolution, and shared validation between domain subsystems and

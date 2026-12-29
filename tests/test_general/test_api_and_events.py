@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from pulsarity._core import ctx
+from pulsarity._core import fields as core_fields
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
 from pulsarity._core.events import client as client_events
 from pulsarity._core.events import server as server_events
@@ -23,7 +24,6 @@ from pulsarity._core.timing_interface.timer_interface import (
     TimerMode,
 )
 from pulsarity._core.user_interface.elements import UIButtonField
-from pulsarity._core.utils import fields as core_fields
 from pulsarity.api import events as api_events
 from pulsarity.api import fields as api_fields
 from pulsarity.api import ruleset as api_ruleset

@@ -4,8 +4,8 @@ import sys
 from typing import TYPE_CHECKING
 
 from pulsarity import _native
+from pulsarity._core.fields import is_field_schema
 from pulsarity._core.race.ruleset import RaceRulesetManager
-from pulsarity._core.utils.fields import is_field_schema
 
 if TYPE_CHECKING:
     import pytest

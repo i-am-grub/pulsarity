@@ -18,7 +18,7 @@ than importing `_core` directly.
 flowchart LR
     Plugin["Timer Plugin (@register_timer, asyncio)"]
     Registry["TimerInterfaceManager._registered (TimerMeta + ActionSpecs)"]
-    Fields["Typed Field Schemas (utils/fields.py)"]
+    Fields["Typed Field Schemas (fields/)"]
     UIProj["UI Projection (user_interface/projection.py)"]
     Mgr["TimerInterfaceManager (Active Timers & Indexing)"]
     Sink["_TimerSink (Bound per-instance TimerEmitter)"]

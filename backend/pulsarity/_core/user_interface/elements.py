@@ -16,8 +16,8 @@ from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import UIElementType
 from pulsarity._core.events.server import UIElementUpdate
+from pulsarity._core.fields import validate_bool_value, validate_str_value
 from pulsarity._core.user_interface.pages import UIPage
-from pulsarity._core.utils.fields import validate_bool_value, validate_str_value
 
 if TYPE_CHECKING:
     from pulsarity._core.database.permission import SystemDefaultPerms
