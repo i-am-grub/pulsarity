@@ -21,8 +21,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import FieldType, UIElementType
-from pulsarity._core.user_interface.elements import UIElement, _invoke_callback
-from pulsarity._core.utils.fields import (
+from pulsarity._core.fields import (
     BoolFieldSpec,
     ChoiceFieldSpec,
     DateFieldSpec,
@@ -38,12 +37,13 @@ from pulsarity._core.utils.fields import (
     validate_bool_value,
     validate_field_value,
 )
+from pulsarity._core.user_interface.elements import UIElement, _invoke_callback
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
+    from pulsarity._core.fields import FieldSpec, FieldValue
     from pulsarity._core.user_interface.elements import SyncOrAsyncCallback
-    from pulsarity._core.utils.fields import FieldSpec, FieldValue
 
 _TEXT_FORMAT_FIELD_TYPES: dict[TextFormat, FieldType] = {
     TextFormat.PLAIN: FieldType.FIELD_TYPE_TEXT,
@@ -100,7 +100,7 @@ def _temporal_to_timestamp(
 class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField], ABC):
     """Abstract base for schema-backed UI value controls.
 
-    All value and constraint validation delegates to `pulsarity._core.utils.fields`
+    All value and constraint validation delegates to `pulsarity._core.fields`
     via `spec`, providing a single authoritative rulebook across domain schemas
     and UI transport. All subclasses share `UIValueField._store`.
     """
@@ -169,7 +169,7 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
         """Validate against `spec` and set the field value on the server.
 
         Args:
-            val: Candidate value validated via `utils/fields.py`.
+            val: Candidate value validated via `pulsarity._core.fields`.
             publish: When `True` (default), publish a `UIElementUpdate` if
                 registered and the value changed. Pass `False` for quiet
                 initialization or echo-loop avoidance.

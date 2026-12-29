@@ -1,6 +1,6 @@
 """Public typed field schema building blocks for Pulsarity plugins."""
 
-from pulsarity._core.utils.fields import (
+from pulsarity._core.fields import (
     BoolFieldSpec,
     ChoiceFieldSpec,
     ChoiceProvider,

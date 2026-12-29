@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import Enum, auto, unique
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
-from pulsarity._core.utils.fields import FieldSchema, field_schema
+from pulsarity._core.fields import FieldSchema, field_schema
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence

@@ -1,6 +1,6 @@
 # Typed Field Schemas
 
-`backend/pulsarity/_core/utils/fields.py` provides the single, standard-library
+`backend/pulsarity/_core/fields/` provides the single, standard-library
 typed dataclass schema and validation layer shared across timing interfaces,
 race rulesets, UI transport (`UIValueField`), and other configurable backend
 subsystems. Domain subsystems declare and validate settings through this layer
@@ -13,7 +13,7 @@ flowchart LR
     Timer["timing_interface/ (TimerConfig, TimerSettings, NodeSettings)"]
     Ruleset["race/ruleset.py (RulesetCustomFields)"]
     DBAttrs["database/ (Planned Event Entity Attributes)"]
-    Fields["utils/fields.py (@field_schema, FieldSpec & Validation)"]
+    Fields["fields/ (@field_schema, FieldSpec & Validation)"]
     UI["user_interface/ (LiveSchemaBinding, SchemaFormProjection, UIValueField)"]
 
     Timer -->|"defines & applies"| Fields
@@ -34,6 +34,16 @@ class-definition time.
 Every `@field_schema` class becomes a frozen, slotted, keyword-only dataclass
 (`@dataclass(frozen=True, slots=True, kw_only=True)`), supporting subclass
 inheritance and immutable updates via `dataclasses.replace()`.
+
+## Module Layout
+
+| Module | Primary Types & Functions | Responsibility |
+| :--- | :--- | :--- |
+| `fields/validators.py` | `validate_*_value`, `validate_*_constraints` | Primitive type and bound/step/length constraint validation helpers |
+| `fields/specs.py` | `TextFormat`, `FieldChoice`, `*FieldSpec`, `FieldSpec`, `validate_field_value` | Immutable field metadata specs, choice types, and single-value dispatch |
+| `fields/specifiers.py` | `bool_field`, `int_field`, `float_field`, `str_field`, `date_field`, `time_field`, `datetime_field`, `enum_field`, `choice_field` | Typed `@overload` dataclass field specifiers |
+| `fields/schema.py` | `FieldSchema`, `@field_schema`, `is_field_schema`, `get_field_specs` | PEP 681 `@dataclass_transform` schema decorator and spec binding |
+| `fields/runtime.py` | `resolve_field_choices`, `validate_schema_values`, `build_schema_instance`, `apply_schema_updates` | Async choice resolution, multi-field validation, instantiation, and atomic updates |
 
 ## Field Specifiers & Metadata Specs
 
@@ -82,7 +92,7 @@ inheritance and immutable updates via `dataclasses.replace()`.
 ## Usage Example
 
 ```python
-from pulsarity._core.utils.fields import (
+from pulsarity._core.fields import (
     FieldChoice,
     FieldSchema,
     bool_field,

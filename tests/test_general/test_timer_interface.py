@@ -12,6 +12,13 @@ import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
 from pulsarity._core.database import Lap, RaceFormat, SignalHistory
+from pulsarity._core.fields import (
+    FieldChoice,
+    bool_field,
+    choice_field,
+    field_schema,
+    int_field,
+)
 from pulsarity._core.race.ruleset import RaceRulesetManager
 from pulsarity._core.timing_interface import (
     ConnectionStatus,
@@ -32,13 +39,6 @@ from pulsarity._core.timing_interface import (
     timer_action,
 )
 from pulsarity._core.utils.collections import ValueSortedDict
-from pulsarity._core.utils.fields import (
-    FieldChoice,
-    bool_field,
-    choice_field,
-    field_schema,
-    int_field,
-)
 from pulsarity._native.rulesets.most_progress import MostProgressRuleset
 
 if TYPE_CHECKING:

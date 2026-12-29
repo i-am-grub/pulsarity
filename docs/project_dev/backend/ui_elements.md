@@ -6,12 +6,12 @@ bidirectional synchronization boundary between domain subsystems (such as
 Vue frontend. Domain subsystems own, persist, and apply their `@field_schema`
 settings, while `user_interface/` projects those `FieldSpec` definitions into
 wire-serializable `UIElement` structures backed by the single validation
-rulebook in `utils/fields.py`.
+rulebook in `fields/`.
 
 ```mermaid
 flowchart LR
     Domain["Domain Subsystems (TimerInterface, RaceRuleset, Attributes)"]
-    Fields["Typed Field Schemas (utils/fields.py: @field_schema & Validation)"]
+    Fields["Typed Field Schemas (fields/: @field_schema & Validation)"]
 
     subgraph UI["UI Elements & Projection (user_interface/)"]
         Live["LiveSchemaBinding (Registered Live Controls)"]
@@ -37,7 +37,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | `user_interface/pages.py` | `UIPage` | Route/page registration (`admin` hierarchy), URL-safe naming, case-insensitive lookup, and RBAC filtering |
 | `user_interface/elements.py` | `UIElement`, `UIElementTree`, `UIMarkdownField`, `UIButtonField` | Mutable (`@dataclass(eq=False, slots=True)`), identity-hashable structural UI primitives, global class stores, tree lifecycle/teardown, and server-to-client update publishing |
-| `user_interface/value_field.py` | `UIValueField`, `UIBoolField`, `UINumberField`, `UITextField`, `UITemporalField`, `UISelectField` | Abstract `UIValueField` base + five wire-aligned subclasses matching `ui.proto`'s `oneof value` payloads, delegating validation to `utils/fields.py` |
+| `user_interface/value_field.py` | `UIValueField`, `UIBoolField`, `UINumberField`, `UITextField`, `UITemporalField`, `UISelectField` | Abstract `UIValueField` base + five wire-aligned subclasses matching `ui.proto`'s `oneof value` payloads, delegating validation to `fields/` |
 | `user_interface/projection.py` | `ActionDescriptor`, `BoundAction`, `LiveSchemaBinding`, `SchemaFormProjection`, `project_field_spec`, `project_action` | Internal projection boundary turning `@field_schema` specs and actions into live controls or transient forms |
 
 ## Single Validation Rulebook & Bidirectional Hooks
@@ -206,7 +206,7 @@ Key lifecycle operations once bound:
 1.  **Client → Backend writeback:** Transport handlers look up the target
     `UIValueField` / `UIButtonField` by `element_id` and call:
     -   `await field.apply_update(value)` for scalar values (validates via
-        `utils/fields.py`, awaits `on_field_change`, and commits + publishes
+        `fields/`, awaits `on_field_change`, and commits + publishes
         only on success).
     -   `await select_field.apply_option_id(option_id)` for `UISelectField`
         selections.

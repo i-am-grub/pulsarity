@@ -18,20 +18,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, final
 
 from pulsarity._core._protobuf import ui_pb2
-from pulsarity._core.user_interface.elements import (
-    UIButtonField,
-    UIElementTree,
-)
-from pulsarity._core.user_interface.value_field import (
-    UIBoolField,
-    UINumberField,
-    UISelectField,
-    UITemporalField,
-    UITextField,
-    UIValueField,
-    _values_equal,
-)
-from pulsarity._core.utils.fields import (
+from pulsarity._core.fields import (
     BoolFieldSpec,
     ChoiceFieldSpec,
     DateFieldSpec,
@@ -47,13 +34,26 @@ from pulsarity._core.utils.fields import (
     resolve_field_choices,
     validate_schema_values,
 )
+from pulsarity._core.user_interface.elements import (
+    UIButtonField,
+    UIElementTree,
+)
+from pulsarity._core.user_interface.value_field import (
+    UIBoolField,
+    UINumberField,
+    UISelectField,
+    UITemporalField,
+    UITextField,
+    UIValueField,
+    _values_equal,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from pulsarity._core.database.permission import SystemDefaultPerms
+    from pulsarity._core.fields import FieldSpec, FieldValue
     from pulsarity._core.user_interface.elements import SyncOrAsyncCallback
-    from pulsarity._core.utils.fields import FieldSpec, FieldValue
 
 type FieldChangeCallback = SyncOrAsyncCallback[[str, Any]]
 

@@ -7,6 +7,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 import pytest
 from pulsarity._core.database.raceformat import RaceFormat, RulesetField
+from pulsarity._core.fields import (
+    FieldSchema,
+    bool_field,
+    field_schema,
+    int_field,
+    str_field,
+)
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import (
     RaceRuleset,
@@ -16,13 +23,6 @@ from pulsarity._core.race.ruleset import (
     SafeRaceFormat,
     SlotResult,
     register_ruleset,
-)
-from pulsarity._core.utils.fields import (
-    FieldSchema,
-    bool_field,
-    field_schema,
-    int_field,
-    str_field,
 )
 from pulsarity.api.ruleset import SoloRuleset
 

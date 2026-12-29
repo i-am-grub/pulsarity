@@ -23,7 +23,7 @@ flowchart LR
     RaceMgr["race/manager.py (RaceManager)"]
     State["race/_state.py (RaceStateManager)"]
     Ruleset["race/ruleset.py (RaceRuleset / Manager)"]
-    Fields["utils/fields.py (@field_schema & Validation)"]
+    Fields["fields/ (@field_schema & Validation)"]
     UIProj["user_interface/ (SchemaFormProjection)"]
     Events["events/ (EventBroker)"]
     DB["database/ (RaceFormat, Lap, SignalHistory)"]

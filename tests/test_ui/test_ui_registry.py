@@ -13,6 +13,19 @@ from pulsarity._core._protobuf.ui_pb2 import FieldType, UIElementType
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
 from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events import server as server_evts
+from pulsarity._core.fields import (
+    BoolFieldSpec,
+    ChoiceFieldSpec,
+    DateFieldSpec,
+    DatetimeFieldSpec,
+    EnumFieldSpec,
+    FieldChoice,
+    FloatFieldSpec,
+    IntFieldSpec,
+    StrFieldSpec,
+    TextFormat,
+    TimeFieldSpec,
+)
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
     UIElementTree,
@@ -26,19 +39,6 @@ from pulsarity._core.user_interface.value_field import (
     UITemporalField,
     UITextField,
     UIValueField,
-)
-from pulsarity._core.utils.fields import (
-    BoolFieldSpec,
-    ChoiceFieldSpec,
-    DateFieldSpec,
-    DatetimeFieldSpec,
-    EnumFieldSpec,
-    FieldChoice,
-    FloatFieldSpec,
-    IntFieldSpec,
-    StrFieldSpec,
-    TextFormat,
-    TimeFieldSpec,
 )
 
 if TYPE_CHECKING:
