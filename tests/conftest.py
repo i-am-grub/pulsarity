@@ -25,11 +25,11 @@ from pulsarity._core.race.ruleset import RaceRulesetManager
 from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
-    UIETree,
+    UIElementTree,
     UIMarkdownField,
-    UIValueField,
 )
 from pulsarity._core.user_interface.pages import UIPage
+from pulsarity._core.user_interface.value_field import UIValueField
 from pulsarity._core.utils import background
 from pulsarity._core.utils.config import PulsarityConfig
 from pulsarity._core.webserver import application
@@ -46,7 +46,7 @@ def clear_register() -> None:
     RaceRulesetManager._clear_registered()
     EventBroker._clear_registered()
 
-    UIETree._clear_registered()
+    UIElementTree._clear_registered()
     UIMarkdownField._clear_registered()
     UIButtonField._clear_registered()
     UIValueField._clear_registered()

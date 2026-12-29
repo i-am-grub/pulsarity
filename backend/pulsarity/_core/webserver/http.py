@@ -25,13 +25,13 @@ from pulsarity._core.database.round import Round
 from pulsarity._core.database.user import User
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
-    UIETree,
+    UIElementTree,
     UIMarkdownField,
-    UIValueField,
 )
 from pulsarity._core.user_interface.pages import (
     UIPage,
 )
+from pulsarity._core.user_interface.value_field import UIValueField
 from pulsarity._core.utils import config
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver._wrapper import (
@@ -54,7 +54,7 @@ async def check_auth() -> Response:
     :return: The user's authentication status
     """
     request = ctx.request_ctx.get()
-    user_perms = ctx.user_permissions_ctx.get()
+    user_perms = ctx.user_permissions_ctx.get(frozenset())
     auth_user = request.user
 
     user_info = http_pb2.UserInfo(
@@ -398,7 +398,7 @@ async def get_etree_mappings() -> Response:
 
     Data is filtered based on user permissions.
     """
-    response = UIETree.mappings_to_message()
+    response = UIElementTree.mappings_to_message()
     return ProtobufResponse(response)
 
 
@@ -408,7 +408,7 @@ async def get_etrees() -> Response:
 
     Data is filtered based on user permissions.
     """
-    response = UIETree.store_to_message()
+    response = UIElementTree.store_to_message()
     return ProtobufResponse(response)
 
 
@@ -449,8 +449,8 @@ async def get_all_elements() -> Response:
     Data is filtered based on user permissions.
     """
     response = ui_pb2.UIData(
-        mappings=UIETree.mappings_to_message(),
-        etrees=UIETree.store_to_message(),
+        mappings=UIElementTree.mappings_to_message(),
+        etrees=UIElementTree.store_to_message(),
         markdown=UIMarkdownField.store_to_message(),
         buttons=UIButtonField.store_to_message(),
         values=UIValueField.store_to_message(),

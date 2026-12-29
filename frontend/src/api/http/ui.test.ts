@@ -171,7 +171,7 @@ describe("HTTP UI API", () => {
 		expect(buttons.get(101)?.text).toBe("Save");
 	});
 
-	it("decodes getValueFields including elementId 0 and duplicate-ID override", async () => {
+	it("decodes getValueFields including elementId 0, constraints, and duplicate-ID override", async () => {
 		fetchMock.mockResolvedValueOnce(
 			protobufResponse(
 				toBinary(
@@ -180,21 +180,38 @@ describe("HTTP UI API", () => {
 						fields: [
 							{
 								elementId: 0,
-								description: "Zero",
+								label: "Zero",
+								description: "Zero help",
 								fieldType: FieldType.TEXT,
 								visible: true,
+								value: {
+									case: "text",
+									value: { value: "abc", maxLength: 10 },
+								},
 							},
 							{
 								elementId: 102,
-								description: "Stale",
+								label: "Stale",
 								fieldType: FieldType.NUMBER,
 								visible: false,
 							},
 							{
 								elementId: 102,
-								description: "Laps",
+								label: "Laps",
+								description: "Target lap count",
+								disabled: true,
 								fieldType: FieldType.NUMBER,
 								visible: true,
+								value: {
+									case: "number",
+									value: {
+										value: 3,
+										min: 1,
+										max: 50,
+										step: 1,
+										integerOnly: true,
+									},
+								},
 							},
 						],
 					}),
@@ -204,8 +221,11 @@ describe("HTTP UI API", () => {
 
 		const values = await getValueFields();
 
-		expect(values.get(0)?.description).toBe("Zero");
-		expect(values.get(102)?.description).toBe("Laps");
+		expect(values.get(0)?.label).toBe("Zero");
+		expect(values.get(0)?.description).toBe("Zero help");
+		expect(values.get(102)?.label).toBe("Laps");
+		expect(values.get(102)?.description).toBe("Target lap count");
+		expect(values.get(102)?.disabled).toBe(true);
 		expect(values.get(102)?.visible).toBe(true);
 	});
 
@@ -270,7 +290,7 @@ describe("HTTP UI API", () => {
 				},
 				markdown: { fields: [{ elementId: 7, text: "hi" }] },
 				buttons: { fields: [{ elementId: 6, text: "Go" }] },
-				values: { fields: [{ elementId: 8, description: "Name" }] },
+				values: { fields: [{ elementId: 8, label: "Name" }] },
 			}),
 		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(fullBytes));
@@ -281,7 +301,7 @@ describe("HTTP UI API", () => {
 		expect(snapshot.etrees.get(5)?.elements[0]?.elementId).toBe(6);
 		expect(snapshot.markdown.get(7)?.text).toBe("hi");
 		expect(snapshot.buttons.get(6)?.text).toBe("Go");
-		expect(snapshot.values.get(8)?.description).toBe("Name");
+		expect(snapshot.values.get(8)?.label).toBe("Name");
 	});
 
 	it("returns empty maps when UIData submessages are omitted", async () => {

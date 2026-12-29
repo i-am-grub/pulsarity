@@ -29,11 +29,12 @@ describe("ValueField.vue", () => {
 	});
 
 	it.each(FIELD_TYPE_CONTROLS)(
-		"dispatches fieldType %s to matching control (%s) with label association",
+		"dispatches fieldType %s to matching control (%s) with label and description association",
 		(fieldType, selector) => {
 			const field = create(UIValueFieldSchema, {
 				elementId: 1,
-				description: "Field Label",
+				label: "Field Label",
+				description: "Helpful guidance",
 				fieldType,
 				visible: true,
 			});
@@ -45,24 +46,65 @@ describe("ValueField.vue", () => {
 			const control = wrapper.get(selector);
 			const label = wrapper.get("label");
 			const controlId = control.attributes("id");
+			const helpId = control.attributes("aria-describedby");
+
 			expect(label.text()).toBe("Field Label");
 			expect(controlId).toMatch(/.+/);
+			expect(helpId).toMatch(/.+/);
 			expect(label.attributes("for")).toBe(controlId);
+			expect(wrapper.get(`#${String(helpId)}`).text()).toBe("Helpful guidance");
 		},
 	);
+
+	it("omits description element and aria-describedby when description is unset", () => {
+		const field = create(UIValueFieldSchema, {
+			elementId: 1,
+			label: "Plain Label",
+			fieldType: FieldType.TEXT,
+			visible: true,
+		});
+
+		wrapper = mount(ValueField, { props: { field } });
+
+		expect(wrapper.find("p").exists()).toBe(false);
+		expect(
+			wrapper.get('input[type="text"]').attributes("aria-describedby"),
+		).toBeUndefined();
+	});
 
 	it.each(FIELD_TYPE_CONTROLS)(
 		"forwards disabled prop to fieldType %s control (%s)",
 		(fieldType, selector) => {
 			const field = create(UIValueFieldSchema, {
 				elementId: 1,
-				description: "Disabled Field",
+				label: "Disabled Field",
 				fieldType,
 				visible: true,
 			});
 
 			wrapper = mount(ValueField, {
 				props: { field, disabled: true },
+			});
+
+			const control = wrapper.get(selector).element as
+				HTMLInputElement | HTMLSelectElement;
+			expect(control.disabled).toBe(true);
+		},
+	);
+
+	it.each(FIELD_TYPE_CONTROLS)(
+		"honors server-provided field.disabled on fieldType %s control (%s)",
+		(fieldType, selector) => {
+			const field = create(UIValueFieldSchema, {
+				elementId: 1,
+				label: "Read-only Field",
+				fieldType,
+				visible: true,
+				disabled: true,
+			});
+
+			wrapper = mount(ValueField, {
+				props: { field },
 			});
 
 			const control = wrapper.get(selector).element as
@@ -96,10 +138,48 @@ describe("ValueField.vue", () => {
 		expect(wrapper.findAll("*")).toHaveLength(0);
 	});
 
+	it("binds TextInputField value and maxlength from TextFieldData", () => {
+		const field = create(UIValueFieldSchema, {
+			elementId: 40,
+			label: "Callsign",
+			fieldType: FieldType.TEXT,
+			visible: true,
+			value: {
+				case: "text",
+				value: { value: "Maverick", maxLength: 16 },
+			},
+		});
+
+		wrapper = mount(ValueField, { props: { field } });
+
+		const input = wrapper.get('input[type="text"]');
+		expect((input.element as HTMLInputElement).value).toBe("Maverick");
+		expect(input.attributes("maxlength")).toBe("16");
+	});
+
+	it("omits maxlength and renders empty value when TextFieldData fields are unset", () => {
+		const field = create(UIValueFieldSchema, {
+			elementId: 41,
+			label: "Notes",
+			fieldType: FieldType.TEXT,
+			visible: true,
+			value: {
+				case: "text",
+				value: {},
+			},
+		});
+
+		wrapper = mount(ValueField, { props: { field } });
+
+		const input = wrapper.get('input[type="text"]');
+		expect((input.element as HTMLInputElement).value).toBe("");
+		expect(input.attributes("maxlength")).toBeUndefined();
+	});
+
 	it("binds SelectField option IDs and selected value", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 4,
-			description: "Mode",
+			label: "Mode",
 			fieldType: FieldType.SELECT,
 			visible: true,
 			value: {
@@ -123,31 +203,171 @@ describe("ValueField.vue", () => {
 		expect((select.element as HTMLSelectElement).value).toBe("1");
 	});
 
-	it("omits unset numeric constraints on NumberField", () => {
+	it("does not accidentally select option 0 when SelectField.selected is unset", () => {
+		const field = create(UIValueFieldSchema, {
+			elementId: 42,
+			label: "Mode",
+			fieldType: FieldType.SELECT,
+			visible: true,
+			value: {
+				case: "select",
+				value: {
+					mapping: { 0: "Manual", 1: "Automatic" },
+				},
+			},
+		});
+
+		wrapper = mount(ValueField, { props: { field } });
+
+		const select = wrapper.get("select").element as HTMLSelectElement;
+		expect(select.value).toBe("");
+	});
+
+	it("renders datalist combobox with option values and custom value when allowCustom is true", () => {
+		const field = create(UIValueFieldSchema, {
+			elementId: 43,
+			label: "Serial Port",
+			description: "Select a detected port or enter a custom path",
+			fieldType: FieldType.SELECT,
+			visible: true,
+			value: {
+				case: "select",
+				value: {
+					mapping: { 0: "USB 0", 1: "USB 1" },
+					optionValues: { 0: "/dev/ttyUSB0", 1: "/dev/ttyUSB1" },
+					allowCustom: true,
+					customValue: "/dev/ttyACM9",
+				},
+			},
+		});
+
+		wrapper = mount(ValueField, { props: { field } });
+
+		expect(wrapper.find("select").exists()).toBe(false);
+		const input = wrapper.get('input[type="text"]');
+		const datalist = wrapper.get("datalist");
+		const options = datalist.findAll("option");
+
+		expect(input.attributes("list")).toBe(datalist.attributes("id"));
+		expect((input.element as HTMLInputElement).value).toBe("/dev/ttyACM9");
+		expect(options).toHaveLength(2);
+		expect(options[0]?.attributes("value")).toBe("/dev/ttyUSB0");
+		expect(options[0]?.text()).toBe("USB 0");
+		expect(options[1]?.attributes("value")).toBe("/dev/ttyUSB1");
+		expect(options[1]?.text()).toBe("USB 1");
+	});
+
+	it("displays the selected option value in allowCustom mode when customValue is unset", () => {
+		const field = create(UIValueFieldSchema, {
+			elementId: 44,
+			label: "Serial Port",
+			fieldType: FieldType.SELECT,
+			visible: true,
+			value: {
+				case: "select",
+				value: {
+					mapping: { 0: "USB 0" },
+					optionValues: { 0: "/dev/ttyUSB0" },
+					selected: 0,
+					allowCustom: true,
+				},
+			},
+		});
+
+		wrapper = mount(ValueField, { props: { field } });
+
+		expect(
+			(wrapper.get('input[type="text"]').element as HTMLInputElement).value,
+		).toBe("/dev/ttyUSB0");
+	});
+
+	it("renders float NumberField with step='any', inputmode='decimal', and omits unset bounds", () => {
 		const numberField = create(UIValueFieldSchema, {
 			elementId: 5,
-			description: "Laps",
+			label: "Gain",
 			fieldType: FieldType.NUMBER,
 			visible: true,
 			value: {
 				case: "number",
-				value: { value: 3 },
+				value: { value: 3.25, integerOnly: false },
 			},
 		});
 
 		wrapper = mount(ValueField, { props: { field: numberField } });
 
 		const numInput = wrapper.get('input[type="number"]');
-		expect((numInput.element as HTMLInputElement).value).toBe("3");
+		expect((numInput.element as HTMLInputElement).value).toBe("3.25");
 		expect(numInput.attributes("min")).toBeUndefined();
 		expect(numInput.attributes("max")).toBeUndefined();
-		expect(numInput.attributes("step")).toBeUndefined();
+		expect(numInput.attributes("step")).toBe("any");
+		expect(numInput.attributes("inputmode")).toBe("decimal");
+	});
+
+	it("renders integer-only NumberField with step='1', inputmode='numeric', and preserves large integers", () => {
+		const intField = create(UIValueFieldSchema, {
+			elementId: 51,
+			label: "Frequency",
+			fieldType: FieldType.NUMBER,
+			visible: true,
+			value: {
+				case: "number",
+				value: {
+					value: 9007199254740991,
+					min: 0,
+					integerOnly: true,
+				},
+			},
+		});
+
+		wrapper = mount(ValueField, { props: { field: intField } });
+
+		const numInput = wrapper.get('input[type="number"]');
+		expect((numInput.element as HTMLInputElement).value).toBe(
+			"9007199254740991",
+		);
+		expect(numInput.attributes("min")).toBe("0");
+		expect(numInput.attributes("step")).toBe("1");
+		expect(numInput.attributes("inputmode")).toBe("numeric");
+	});
+
+	it("distinguishes unset NumberField value from explicit zero", () => {
+		const unsetField = create(UIValueFieldSchema, {
+			elementId: 52,
+			label: "Threshold",
+			fieldType: FieldType.NUMBER,
+			visible: true,
+			value: {
+				case: "number",
+				value: { min: 0, max: 100 },
+			},
+		});
+		const zeroField = create(UIValueFieldSchema, {
+			elementId: 53,
+			label: "Threshold",
+			fieldType: FieldType.NUMBER,
+			visible: true,
+			value: {
+				case: "number",
+				value: { value: 0, min: 0, max: 100 },
+			},
+		});
+
+		wrapper = mount(ValueField, { props: { field: unsetField } });
+		expect(
+			(wrapper.get('input[type="number"]').element as HTMLInputElement).value,
+		).toBe("");
+		wrapper.unmount();
+
+		wrapper = mount(ValueField, { props: { field: zeroField } });
+		expect(
+			(wrapper.get('input[type="number"]').element as HTMLInputElement).value,
+		).toBe("0");
 	});
 
 	it("renders numeric constraints and associated output readout on RangeField", () => {
 		const rangeField = create(UIValueFieldSchema, {
 			elementId: 6,
-			description: "Volume",
+			label: "Volume",
 			fieldType: FieldType.RANGE,
 			visible: true,
 			value: {
@@ -167,10 +387,40 @@ describe("ValueField.vue", () => {
 		expect(output.attributes("for")).toBe(rangeInput.attributes("id"));
 	});
 
+	it("defaults integer-only RangeField step to 1 and float RangeField step to 'any' when step is omitted", () => {
+		const intRangeField = create(UIValueFieldSchema, {
+			elementId: 61,
+			label: "Brightness",
+			fieldType: FieldType.RANGE,
+			visible: true,
+			value: {
+				case: "number",
+				value: { value: 5, min: 0, max: 10, integerOnly: true },
+			},
+		});
+		const floatRangeField = create(UIValueFieldSchema, {
+			elementId: 62,
+			label: "Sensitivity",
+			fieldType: FieldType.RANGE,
+			visible: true,
+			value: {
+				case: "number",
+				value: { value: 0.5, min: 0, max: 1, integerOnly: false },
+			},
+		});
+
+		wrapper = mount(ValueField, { props: { field: intRangeField } });
+		expect(wrapper.get('input[type="range"]').attributes("step")).toBe("1");
+		wrapper.unmount();
+
+		wrapper = mount(ValueField, { props: { field: floatRangeField } });
+		expect(wrapper.get('input[type="range"]').attributes("step")).toBe("any");
+	});
+
 	it("binds CheckboxField checked state cleanly", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 7,
-			description: "Enabled",
+			label: "Enabled",
 			fieldType: FieldType.CHECKBOX,
 			visible: true,
 			value: {
@@ -187,7 +437,7 @@ describe("ValueField.vue", () => {
 	it("formats DateField as YYYY-MM-DD in UTC", () => {
 		const dateField = create(UIValueFieldSchema, {
 			elementId: 8,
-			description: "Event Date",
+			label: "Event Date",
 			fieldType: FieldType.DATE,
 			visible: true,
 			value: {
@@ -208,7 +458,7 @@ describe("ValueField.vue", () => {
 	it("formats TimeField with step=1 and no stray text", () => {
 		const timeField = create(UIValueFieldSchema, {
 			elementId: 9,
-			description: "Start Time",
+			label: "Start Time",
 			fieldType: FieldType.TIME,
 			visible: true,
 			value: {
@@ -230,7 +480,7 @@ describe("ValueField.vue", () => {
 	it("renders empty value for TimeField when timestamp is omitted", () => {
 		const unsetTimeField = create(UIValueFieldSchema, {
 			elementId: 10,
-			description: "Unset Time",
+			label: "Unset Time",
 			fieldType: FieldType.TIME,
 			visible: true,
 		});
@@ -246,7 +496,7 @@ describe("ValueField.vue", () => {
 		const localDate = new Date(2026, 2, 9, 8, 5, 0);
 		const datetimeField = create(UIValueFieldSchema, {
 			elementId: 11,
-			description: "Race Start",
+			label: "Race Start",
 			fieldType: FieldType.DATETIME,
 			visible: true,
 			value: {
@@ -268,7 +518,7 @@ describe("ValueField.vue", () => {
 	it("renders empty value for DatetimeField when timestamp is omitted", () => {
 		const unsetDatetimeField = create(UIValueFieldSchema, {
 			elementId: 12,
-			description: "Unset Datetime",
+			label: "Unset Datetime",
 			fieldType: FieldType.DATETIME,
 			visible: true,
 		});

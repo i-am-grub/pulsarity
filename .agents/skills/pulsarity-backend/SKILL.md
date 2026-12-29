@@ -68,9 +68,10 @@ on Ubuntu and macOS:
 
 ### 4. Public Plugin API Boundary (`backend/pulsarity/api/`)
 
--   **Strict stability:** Treat `pulsarity.api` (`events`, `ruleset`, `ui`) as
-    a semver-governed external contract. Do not make breaking changes to
-    exports, signatures, or runtime semantics unless explicitly requested.
+-   **Strict stability:** Treat `pulsarity.api` (`events`, `fields`, `ruleset`,
+    `timing`) as a semver-governed external contract. Do not make breaking
+    changes to exports, signatures, or runtime semantics unless explicitly
+    requested.
 -   **No `_core` leakage:** Never expose internal `pulsarity._core` types or
     implementation details through `pulsarity.api` signatures or re-exports.
 -   **Sphinx-ready Google docstrings:** `docs/conf.py` uses

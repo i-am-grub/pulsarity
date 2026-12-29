@@ -1,9 +1,10 @@
 """Typed dataclass field schemas and validation helpers."""
 
+import datetime as dt
 import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import MISSING, dataclass, field, fields, is_dataclass, replace
-from enum import Enum
+from enum import Enum, auto, unique
 from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
@@ -19,12 +20,23 @@ if TYPE_CHECKING:
     from dataclasses import Field
 
 type ChoiceValue = str | int | float
-type FieldValue = bool | int | float | str | Enum
+type FieldValue = bool | int | float | str | dt.date | dt.time | dt.datetime | Enum
 
 _FIELD_SPEC_KEY = "_pulsarity_field_spec"
 _SCHEMA_SPECS_ATTR = "_pulsarity_field_specs"
 _STEP_REL_TOL = 1e-9
 _STEP_ABS_TOL = 1e-12
+
+
+@unique
+class TextFormat(Enum):
+    """Semantic input format hint for string fields."""
+
+    PLAIN = auto()
+    PASSWORD = auto()
+    EMAIL = auto()
+    URL = auto()
+    TEL = auto()
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +63,15 @@ def _validate_display_name(display_name: str) -> None:
         raise ValueError(msg)
 
 
+def validate_bool_value(value: object, *, name: str = "Value") -> bool:
+    """Validate that `value` is strictly a `bool`."""
+    if not isinstance(value, bool):
+        msg = f"{name} must be a bool"
+        raise TypeError(msg)
+
+    return value
+
+
 def _check_int(value: object, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         msg = f"{name} must be an int"
@@ -67,6 +88,173 @@ def _check_finite_float(value: object, name: str) -> float:
         msg = f"{name} must be finite"
         raise ValueError(msg)
     return result
+
+
+def validate_int_constraints(
+    *,
+    min: object = None,  # noqa: A002
+    max: object = None,  # noqa: A002
+    step: object = None,
+) -> tuple[int | None, int | None, int | None]:
+    """Validate integer min, max, and step constraint parameters."""
+    min_val = _check_int(min, "min") if min is not None else None
+    max_val = _check_int(max, "max") if max is not None else None
+
+    if min_val is not None and max_val is not None and min_val > max_val:
+        msg = "min must be less than or equal to max"
+        raise ValueError(msg)
+
+    step_val: int | None = None
+
+    if step is not None:
+        step_val = _check_int(step, "step")
+
+        if step_val <= 0:
+            msg = "step must be greater than 0"
+            raise ValueError(msg)
+
+    return min_val, max_val, step_val
+
+
+def validate_int_value(
+    value: object,
+    *,
+    name: str = "Value",
+    min: int | None = None,  # noqa: A002
+    max: int | None = None,  # noqa: A002
+    step: int | None = None,
+) -> int:
+    """Validate an integer value against optional bounds and step."""
+    val = _check_int(value, name)
+
+    if min is not None and val < min:
+        msg = f"{name} must be >= {min}"
+        raise ValueError(msg)
+
+    if max is not None and val > max:
+        msg = f"{name} must be <= {max}"
+        raise ValueError(msg)
+
+    if step is not None:
+        base = min if min is not None else 0
+        if (val - base) % step != 0:
+            msg = f"{name} must align with step {step}"
+            raise ValueError(msg)
+
+    return val
+
+
+def validate_float_constraints(
+    *,
+    min: object = None,  # noqa: A002
+    max: object = None,  # noqa: A002
+    step: object = None,
+) -> tuple[float | None, float | None, float | None]:
+    """Validate finite floating-point min, max, and step constraint parameters."""
+    min_val = _check_finite_float(min, "min") if min is not None else None
+    max_val = _check_finite_float(max, "max") if max is not None else None
+
+    if min_val is not None and max_val is not None and min_val > max_val:
+        msg = "min must be less than or equal to max"
+        raise ValueError(msg)
+
+    step_val: float | None = None
+
+    if step is not None:
+        step_val = _check_finite_float(step, "step")
+
+        if step_val <= 0:
+            msg = "step must be greater than 0"
+            raise ValueError(msg)
+
+    return min_val, max_val, step_val
+
+
+def validate_float_value(
+    value: object,
+    *,
+    name: str = "Value",
+    min: float | None = None,  # noqa: A002
+    max: float | None = None,  # noqa: A002
+    step: float | None = None,
+) -> float:
+    """Validate a finite floating-point value against optional bounds and step."""
+    val = _check_finite_float(value, name)
+    if min is not None and val < min:
+        msg = f"{name} must be >= {min}"
+        raise ValueError(msg)
+
+    if max is not None and val > max:
+        msg = f"{name} must be <= {max}"
+        raise ValueError(msg)
+
+    if step is not None:
+        base = min if min is not None else 0.0
+        steps = (val - base) / step
+
+        if not math.isclose(
+            steps, round(steps), rel_tol=_STEP_REL_TOL, abs_tol=_STEP_ABS_TOL
+        ):
+            msg = f"{name} must align with step {step}"
+            raise ValueError(msg)
+
+    return val
+
+
+def validate_str_constraints(*, max_length: object = None) -> int | None:
+    """Validate optional string maximum length constraint."""
+    if max_length is None:
+        return None
+
+    max_len = _check_int(max_length, "max_length")
+
+    if max_len < 0:
+        msg = "max_length must be non-negative"
+        raise ValueError(msg)
+
+    return max_len
+
+
+def validate_str_value(
+    value: object,
+    *,
+    name: str = "Value",
+    max_length: int | None = None,
+) -> str:
+    """Validate a string value against an optional maximum length."""
+    if not isinstance(value, str):
+        msg = f"{name} must be a str"
+        raise TypeError(msg)
+
+    if max_length is not None and len(value) > max_length:
+        msg = f"{name} must be at most {max_length} characters"
+        raise ValueError(msg)
+
+    return value
+
+
+def validate_date_value(value: object, *, name: str = "Value") -> dt.date:
+    """Validate that `value` is a `datetime.date` (excluding `datetime.datetime`)."""
+    if isinstance(value, dt.datetime) or not isinstance(value, dt.date):
+        msg = f"{name} must be a date"
+        raise TypeError(msg)
+    return value
+
+
+def validate_time_value(value: object, *, name: str = "Value") -> dt.time:
+    """Validate that `value` is a `datetime.time`."""
+    if not isinstance(value, dt.time):
+        msg = f"{name} must be a time"
+        raise TypeError(msg)
+    return value
+
+
+def validate_datetime_value(value: object, *, name: str = "Value") -> dt.datetime:
+    """Validate that `value` is a `datetime.datetime`."""
+    if not isinstance(value, dt.datetime):
+        msg = f"{name} must be a datetime"
+        raise TypeError(msg)
+    return value
 
 
 def _is_choice_value_for_type(value: object, value_type: type[Any]) -> bool:
@@ -123,21 +311,15 @@ class IntFieldSpec:
     min: int | None = None
     max: int | None = None
     step: int | None = None
+    use_slider: bool = False
 
     def __post_init__(self) -> None:
         _validate_display_name(self.display_name)
-        if self.min is not None:
-            _check_int(self.min, "min")
-        if self.max is not None:
-            _check_int(self.max, "max")
-        if self.min is not None and self.max is not None and self.min > self.max:
-            msg = "min must be less than or equal to max"
+        validate_int_constraints(min=self.min, max=self.max, step=self.step)
+        validate_bool_value(self.use_slider, name="use_slider")
+        if self.use_slider and (self.min is None or self.max is None):
+            msg = "use_slider requires both min and max"
             raise ValueError(msg)
-        if self.step is not None:
-            step = _check_int(self.step, "step")
-            if step <= 0:
-                msg = "step must be greater than 0"
-                raise ValueError(msg)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -149,19 +331,15 @@ class FloatFieldSpec:
     min: float | None = None
     max: float | None = None
     step: float | None = None
+    use_slider: bool = False
 
     def __post_init__(self) -> None:
         _validate_display_name(self.display_name)
-        min_val = _check_finite_float(self.min, "min") if self.min is not None else None
-        max_val = _check_finite_float(self.max, "max") if self.max is not None else None
-        if min_val is not None and max_val is not None and min_val > max_val:
-            msg = "min must be less than or equal to max"
+        validate_float_constraints(min=self.min, max=self.max, step=self.step)
+        validate_bool_value(self.use_slider, name="use_slider")
+        if self.use_slider and (self.min is None or self.max is None):
+            msg = "use_slider requires both min and max"
             raise ValueError(msg)
-        if self.step is not None:
-            step_val = _check_finite_float(self.step, "step")
-            if step_val <= 0:
-                msg = "step must be greater than 0"
-                raise ValueError(msg)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -171,14 +349,47 @@ class StrFieldSpec:
     display_name: str
     description: str | None = None
     max_length: int | None = None
+    text_format: TextFormat = TextFormat.PLAIN
 
     def __post_init__(self) -> None:
         _validate_display_name(self.display_name)
-        if self.max_length is not None:
-            max_len = _check_int(self.max_length, "max_length")
-            if max_len < 0:
-                msg = "max_length must be non-negative"
-                raise ValueError(msg)
+        validate_str_constraints(max_length=self.max_length)
+        if not isinstance(self.text_format, TextFormat):
+            msg = "text_format must be a TextFormat member"
+            raise TypeError(msg)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DateFieldSpec:
+    """Metadata specification for a calendar `datetime.date` field."""
+
+    display_name: str
+    description: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_display_name(self.display_name)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TimeFieldSpec:
+    """Metadata specification for a `datetime.time` field."""
+
+    display_name: str
+    description: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_display_name(self.display_name)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DatetimeFieldSpec:
+    """Metadata specification for a `datetime.datetime` field."""
+
+    display_name: str
+    description: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_display_name(self.display_name)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -205,6 +416,7 @@ class ChoiceFieldSpec[T: ChoiceValue]:
 
     def __post_init__(self) -> None:
         _validate_display_name(self.display_name)
+        validate_bool_value(self.allow_custom, name="allow_custom")
         if callable(self.choices):
             return
         if isinstance(self.choices, (str, bytes)) or not isinstance(
@@ -224,6 +436,9 @@ type FieldSpec = (
     | IntFieldSpec
     | FloatFieldSpec
     | StrFieldSpec
+    | DateFieldSpec
+    | TimeFieldSpec
+    | DatetimeFieldSpec
     | EnumFieldSpec
     | ChoiceFieldSpec[Any]
 )
@@ -272,6 +487,7 @@ def int_field(
     min: int | None = None,
     max: int | None = None,
     step: int | None = None,
+    use_slider: bool = False,
 ) -> int: ...
 @overload
 def int_field(
@@ -282,6 +498,7 @@ def int_field(
     min: int | None = None,
     max: int | None = None,
     step: int | None = None,
+    use_slider: bool = False,
 ) -> int: ...
 def int_field(  # noqa: PLR0913
     *,
@@ -291,6 +508,7 @@ def int_field(  # noqa: PLR0913
     min: int | None = None,  # noqa: A002
     max: int | None = None,  # noqa: A002
     step: int | None = None,
+    use_slider: bool = False,
 ) -> Any:
     """Declare a typed integer field on a `@field_schema` dataclass.
 
@@ -301,6 +519,8 @@ def int_field(  # noqa: PLR0913
         min: Optional inclusive minimum value.
         max: Optional inclusive maximum value.
         step: Optional positive step increment.
+        use_slider: When `True`, hint UIs to render a range slider (requires
+            both `min` and `max`).
 
     Returns:
         A dataclass field descriptor carrying an `IntFieldSpec`.
@@ -311,6 +531,7 @@ def int_field(  # noqa: PLR0913
         min=min,
         max=max,
         step=step,
+        use_slider=use_slider,
     )
     if default is not MISSING:
         validate_field_value(spec, default)
@@ -325,6 +546,7 @@ def float_field(
     min: float | None = None,
     max: float | None = None,
     step: float | None = None,
+    use_slider: bool = False,
 ) -> float: ...
 @overload
 def float_field(
@@ -335,6 +557,7 @@ def float_field(
     min: float | None = None,
     max: float | None = None,
     step: float | None = None,
+    use_slider: bool = False,
 ) -> float: ...
 def float_field(  # noqa: PLR0913
     *,
@@ -344,6 +567,7 @@ def float_field(  # noqa: PLR0913
     min: float | None = None,  # noqa: A002
     max: float | None = None,  # noqa: A002
     step: float | None = None,
+    use_slider: bool = False,
 ) -> Any:
     """Declare a typed floating-point field on a `@field_schema` dataclass.
 
@@ -354,6 +578,8 @@ def float_field(  # noqa: PLR0913
         min: Optional inclusive minimum value.
         max: Optional inclusive maximum value.
         step: Optional positive step increment.
+        use_slider: When `True`, hint UIs to render a range slider (requires
+            both `min` and `max`).
 
     Returns:
         A dataclass field descriptor carrying a `FloatFieldSpec`.
@@ -364,6 +590,7 @@ def float_field(  # noqa: PLR0913
         min=min,
         max=max,
         step=step,
+        use_slider=use_slider,
     )
     if default is not MISSING:
         default = validate_field_value(spec, default)
@@ -376,6 +603,7 @@ def str_field(
     display_name: str,
     description: str | None = None,
     max_length: int | None = None,
+    text_format: TextFormat = TextFormat.PLAIN,
 ) -> str: ...
 @overload
 def str_field(
@@ -384,6 +612,7 @@ def str_field(
     display_name: str,
     description: str | None = None,
     max_length: int | None = None,
+    text_format: TextFormat = TextFormat.PLAIN,
 ) -> str: ...
 def str_field(
     *,
@@ -391,6 +620,7 @@ def str_field(
     display_name: str,
     description: str | None = None,
     max_length: int | None = None,
+    text_format: TextFormat = TextFormat.PLAIN,
 ) -> Any:
     """Declare a typed string field on a `@field_schema` dataclass.
 
@@ -399,6 +629,8 @@ def str_field(
         display_name: Human-readable label shown in UIs.
         description: Optional help text describing the field.
         max_length: Optional maximum allowed character length.
+        text_format: Semantic text format hint (`PLAIN`, `PASSWORD`, `EMAIL`,
+            `URL`, or `TEL`).
 
     Returns:
         A dataclass field descriptor carrying a `StrFieldSpec`.
@@ -407,7 +639,113 @@ def str_field(
         display_name=display_name,
         description=description,
         max_length=max_length,
+        text_format=text_format,
     )
+    if default is not MISSING:
+        validate_field_value(spec, default)
+    return field(default=default, metadata={_FIELD_SPEC_KEY: spec})
+
+
+@overload
+def date_field(
+    *,
+    display_name: str,
+    description: str | None = None,
+) -> dt.date: ...
+@overload
+def date_field(
+    *,
+    default: dt.date,
+    display_name: str,
+    description: str | None = None,
+) -> dt.date: ...
+def date_field(
+    *,
+    default: Any = MISSING,
+    display_name: str,
+    description: str | None = None,
+) -> Any:
+    """Declare a typed `datetime.date` field on a `@field_schema` dataclass.
+
+    Args:
+        default: Optional default calendar date value (rejects `datetime`).
+        display_name: Human-readable label shown in UIs.
+        description: Optional help text describing the field.
+
+    Returns:
+        A dataclass field descriptor carrying a `DateFieldSpec`.
+    """
+    spec = DateFieldSpec(display_name=display_name, description=description)
+    if default is not MISSING:
+        validate_field_value(spec, default)
+    return field(default=default, metadata={_FIELD_SPEC_KEY: spec})
+
+
+@overload
+def time_field(
+    *,
+    display_name: str,
+    description: str | None = None,
+) -> dt.time: ...
+@overload
+def time_field(
+    *,
+    default: dt.time,
+    display_name: str,
+    description: str | None = None,
+) -> dt.time: ...
+def time_field(
+    *,
+    default: Any = MISSING,
+    display_name: str,
+    description: str | None = None,
+) -> Any:
+    """Declare a typed `datetime.time` field on a `@field_schema` dataclass.
+
+    Args:
+        default: Optional default time-of-day value.
+        display_name: Human-readable label shown in UIs.
+        description: Optional help text describing the field.
+
+    Returns:
+        A dataclass field descriptor carrying a `TimeFieldSpec`.
+    """
+    spec = TimeFieldSpec(display_name=display_name, description=description)
+    if default is not MISSING:
+        validate_field_value(spec, default)
+    return field(default=default, metadata={_FIELD_SPEC_KEY: spec})
+
+
+@overload
+def datetime_field(
+    *,
+    display_name: str,
+    description: str | None = None,
+) -> dt.datetime: ...
+@overload
+def datetime_field(
+    *,
+    default: dt.datetime,
+    display_name: str,
+    description: str | None = None,
+) -> dt.datetime: ...
+def datetime_field(
+    *,
+    default: Any = MISSING,
+    display_name: str,
+    description: str | None = None,
+) -> Any:
+    """Declare a typed `datetime.datetime` field on a `@field_schema` dataclass.
+
+    Args:
+        default: Optional default datetime value.
+        display_name: Human-readable label shown in UIs.
+        description: Optional help text describing the field.
+
+    Returns:
+        A dataclass field descriptor carrying a `DatetimeFieldSpec`.
+    """
+    spec = DatetimeFieldSpec(display_name=display_name, description=description)
     if default is not MISSING:
         validate_field_value(spec, default)
     return field(default=default, metadata={_FIELD_SPEC_KEY: spec})
@@ -509,6 +847,9 @@ _SIMPLE_SPEC_TYPES: dict[type[FieldSpec], type[Any]] = {
     IntFieldSpec: int,
     FloatFieldSpec: float,
     StrFieldSpec: str,
+    DateFieldSpec: dt.date,
+    TimeFieldSpec: dt.time,
+    DatetimeFieldSpec: dt.datetime,
 }
 
 
@@ -550,6 +891,9 @@ def _bind_and_validate_spec(
         int_field,
         float_field,
         str_field,
+        date_field,
+        time_field,
+        datetime_field,
         enum_field,
         choice_field,
     ),
@@ -584,6 +928,9 @@ def field_schema[T](cls: type[T]) -> type[T]:
                 IntFieldSpec,
                 FloatFieldSpec,
                 StrFieldSpec,
+                DateFieldSpec,
+                TimeFieldSpec,
+                DatetimeFieldSpec,
                 EnumFieldSpec,
                 ChoiceFieldSpec,
             ),
@@ -631,41 +978,6 @@ def get_field_specs(
     return specs
 
 
-def _validate_int_value(spec: IntFieldSpec, value: object) -> int:
-    val = _check_int(value, spec.display_name)
-    if spec.min is not None and val < spec.min:
-        msg = f"{spec.display_name} must be >= {spec.min}"
-        raise ValueError(msg)
-    if spec.max is not None and val > spec.max:
-        msg = f"{spec.display_name} must be <= {spec.max}"
-        raise ValueError(msg)
-    if spec.step is not None:
-        base = spec.min if spec.min is not None else 0
-        if (val - base) % spec.step != 0:
-            msg = f"{spec.display_name} must align with step {spec.step}"
-            raise ValueError(msg)
-    return val
-
-
-def _validate_float_value(spec: FloatFieldSpec, value: object) -> float:
-    val = _check_finite_float(value, spec.display_name)
-    if spec.min is not None and val < spec.min:
-        msg = f"{spec.display_name} must be >= {spec.min}"
-        raise ValueError(msg)
-    if spec.max is not None and val > spec.max:
-        msg = f"{spec.display_name} must be <= {spec.max}"
-        raise ValueError(msg)
-    if spec.step is not None:
-        base = spec.min if spec.min is not None else 0.0
-        steps = (val - base) / spec.step
-        if not math.isclose(
-            steps, round(steps), rel_tol=_STEP_REL_TOL, abs_tol=_STEP_ABS_TOL
-        ):
-            msg = f"{spec.display_name} must align with step {spec.step}"
-            raise ValueError(msg)
-    return val
-
-
 def _validate_choice_value(spec: ChoiceFieldSpec[Any], value: object) -> ChoiceValue:
     value_type = spec.value_type
     if value_type is None:
@@ -685,6 +997,59 @@ def _validate_choice_value(spec: ChoiceFieldSpec[Any], value: object) -> ChoiceV
         msg = f"{typed_val!r} is not a valid choice for {spec.display_name}"
         raise ValueError(msg)
     return typed_val
+
+
+def _validate_bool_spec(spec: BoolFieldSpec, value: object) -> bool:
+    return validate_bool_value(value, name=spec.display_name)
+
+
+def _validate_int_spec(spec: IntFieldSpec, value: object) -> int:
+    return validate_int_value(
+        value, name=spec.display_name, min=spec.min, max=spec.max, step=spec.step
+    )
+
+
+def _validate_float_spec(spec: FloatFieldSpec, value: object) -> float:
+    return validate_float_value(
+        value, name=spec.display_name, min=spec.min, max=spec.max, step=spec.step
+    )
+
+
+def _validate_str_spec(spec: StrFieldSpec, value: object) -> str:
+    return validate_str_value(value, name=spec.display_name, max_length=spec.max_length)
+
+
+def _validate_date_spec(spec: DateFieldSpec, value: object) -> dt.date:
+    return validate_date_value(value, name=spec.display_name)
+
+
+def _validate_time_spec(spec: TimeFieldSpec, value: object) -> dt.time:
+    return validate_time_value(value, name=spec.display_name)
+
+
+def _validate_datetime_spec(spec: DatetimeFieldSpec, value: object) -> dt.datetime:
+    return validate_datetime_value(value, name=spec.display_name)
+
+
+def _validate_enum_spec(spec: EnumFieldSpec, value: object) -> Enum:
+    if spec.enum_type is None or not isinstance(value, spec.enum_type):
+        enum_name = spec.enum_type.__name__ if spec.enum_type is not None else "Enum"
+        msg = f"{spec.display_name} must be an instance of {enum_name}"
+        raise TypeError(msg)
+    return value
+
+
+_FIELD_VALIDATORS: dict[type[FieldSpec], Callable[[Any, object], FieldValue]] = {
+    BoolFieldSpec: _validate_bool_spec,
+    IntFieldSpec: _validate_int_spec,
+    FloatFieldSpec: _validate_float_spec,
+    StrFieldSpec: _validate_str_spec,
+    DateFieldSpec: _validate_date_spec,
+    TimeFieldSpec: _validate_time_spec,
+    DatetimeFieldSpec: _validate_datetime_spec,
+    EnumFieldSpec: _validate_enum_spec,
+    ChoiceFieldSpec: _validate_choice_value,
+}
 
 
 def validate_field_value(spec: FieldSpec, value: object) -> FieldValue:
@@ -707,37 +1072,7 @@ def validate_field_value(spec: FieldSpec, value: object) -> FieldValue:
         TypeError: If the value has an incompatible type.
         ValueError: If the value violates bounds, length, or choice constraints.
     """
-    if isinstance(spec, BoolFieldSpec):
-        if not isinstance(value, bool):
-            msg = f"{spec.display_name} must be a bool"
-            raise TypeError(msg)
-        return value
-
-    if isinstance(spec, IntFieldSpec):
-        return _validate_int_value(spec, value)
-
-    if isinstance(spec, FloatFieldSpec):
-        return _validate_float_value(spec, value)
-
-    if isinstance(spec, StrFieldSpec):
-        if not isinstance(value, str):
-            msg = f"{spec.display_name} must be a str"
-            raise TypeError(msg)
-        if spec.max_length is not None and len(value) > spec.max_length:
-            msg = f"{spec.display_name} must be at most {spec.max_length} characters"
-            raise ValueError(msg)
-        return value
-
-    if isinstance(spec, EnumFieldSpec):
-        if spec.enum_type is None or not isinstance(value, spec.enum_type):
-            enum_name = (
-                spec.enum_type.__name__ if spec.enum_type is not None else "Enum"
-            )
-            msg = f"{spec.display_name} must be an instance of {enum_name}"
-            raise TypeError(msg)
-        return value
-
-    return _validate_choice_value(spec, value)
+    return _FIELD_VALIDATORS[type(spec)](spec, value)
 
 
 def _is_choice_provider[T: ChoiceValue](

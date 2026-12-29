@@ -7,12 +7,13 @@ so no base-class inheritance is required.
 
 ## Core Building Blocks
 
-1.  **Schemas (`@field_schema`):** Declare startup config
+1.  **Schemas ({py:mod}`pulsarity.api.fields`):** Declare startup config
     ({py:class}`~pulsarity.api.timing.TimerConfig`), timer-level settings
     ({py:class}`~pulsarity.api.timing.TimerSettings`), and per-node settings
-    ({py:class}`~pulsarity.api.timing.NodeSettings`) using typed field
-    specifiers (`bool_field`, `int_field`, `float_field`, `str_field`,
-    `enum_field`, `choice_field`).
+    ({py:class}`~pulsarity.api.timing.NodeSettings`) using
+    {py:func}`~pulsarity.api.fields.field_schema` and typed field specifiers
+    (`bool_field`, `int_field`, `float_field`, `str_field`, `enum_field`,
+    `choice_field`, etc.) from {py:mod}`pulsarity.api.fields`.
 2.  **Metadata ({py:class}`~pulsarity.api.timing.TimerMeta`):** Attach
     `__meta__: ClassVar[TimerMeta]` on the class with a unique `uid`,
     `display_name`, and the schema classes.
@@ -37,18 +38,20 @@ from collections.abc import Sequence
 from typing import ClassVar
 
 import serialx
+from pulsarity.api.fields import (
+    FieldChoice,
+    bool_field,
+    choice_field,
+    field_schema,
+    int_field,
+)
 from pulsarity.api.timing import (
     ConnectionStatus,
-    FieldChoice,
     NodeSettings,
     TimerConfig,
     TimerEmitter,
     TimerMeta,
     TimerSettings,
-    bool_field,
-    choice_field,
-    field_schema,
-    int_field,
     node_action,
     register_timer,
     timer_action,

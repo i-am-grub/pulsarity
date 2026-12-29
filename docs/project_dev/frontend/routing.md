@@ -66,13 +66,14 @@ sequenceDiagram
     via stored `router.addRoute()` disposers, and registers the latest server
     list. Static routes are untouched.
 -   **Parent and collision checks:** Dynamic pages require non-empty `name` and
-    `parentName` fields, an existing parent route (`router.hasRoute(parentName)`),
-    and no collision with an already-registered route name.
+    `parentName` fields, an existing parent route
+    (`router.hasRoute(parentName)`), and no collision with an
+    already-registered route name.
 -   **BlankView + ElementTreeContainer:** Dynamic routes render
     `BlankView.vue` because `AdminView.vue` appends
     `<ElementTreeContainer :element-key="$route.name as string" />` below
-    `<RouterView />`, allowing backend `UIETree` mappings keyed by `route.name`
-    to populate the page.
+    `<RouterView />`, allowing backend `UIElementTree` mappings keyed by
+    `route.name` to populate the page.
 -   **Reactive sidebar (`AdminView.vue`):** `AdminView.vue` derives parent and
     child navigation links in a `computed()` from `registeredRoutes` (not a
     one-time `router.getRoutes()` call during setup) and groups items by

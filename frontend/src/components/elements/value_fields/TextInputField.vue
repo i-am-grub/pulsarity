@@ -13,18 +13,27 @@
 	}>();
 
 	const inputId = useId();
-	const textValue = computed(() =>
-		field.value.case === "text" ? field.value.value : "",
+	const textData = computed(() =>
+		field.value.case === "text" ? field.value.value : undefined,
 	);
+	const isDisabled = computed(() => disabled || field.disabled);
 </script>
 
 <template>
-	<FieldWrapper :label="field.description" :input-id="inputId">
-		<input
-			:id="inputId"
-			:type="inputType"
-			:value="textValue"
-			:disabled="disabled"
-		/>
+	<FieldWrapper
+		:label="field.label"
+		:description="field.description"
+		:input-id="inputId"
+	>
+		<template #default="{ describedBy }">
+			<input
+				:id="inputId"
+				:type="inputType"
+				:value="textData?.value ?? ''"
+				:maxlength="textData?.maxLength"
+				:disabled="isDisabled"
+				:aria-describedby="describedBy"
+			/>
+		</template>
 	</FieldWrapper>
 </template>

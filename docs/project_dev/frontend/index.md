@@ -63,9 +63,9 @@ flowchart LR
 -   **Routing & Dynamic Pages (`router/`):** Serves static views, enforces auth
     and password-reset guards, and registers server-provided `UIPage` routes at
     runtime.
--   **Dynamic UI Elements (`components/elements/`):** Renders server- and
-    plugin-defined element trees and typed value fields from
-    `useUIElementStore`.
+-   **Dynamic UI Elements (`components/elements/`):** Renders server-projected
+    element trees and typed value fields from `useUIElementStore` (and
+    standalone `UIFormSchema` forms).
 -   **Views & Localization (`views/`, `i18n/`):** Top-level application shell,
     page views, and Vue I18n localization pack loading.
 

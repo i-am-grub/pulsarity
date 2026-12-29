@@ -6,7 +6,7 @@ documentation of the submodules forming the API can be found here:
 > [!NOTE]
 > `pulsarity.api.async` and `pulsarity.api.sync` are currently reserved
 > placeholders. Import plugin APIs from `pulsarity.api.events`,
-> `pulsarity.api.ruleset`, `pulsarity.api.timing`, and `pulsarity.api.ui`.
+> `pulsarity.api.fields`, `pulsarity.api.ruleset`, and `pulsarity.api.timing`.
 
 ```{eval-rst}
 .. autosummary::

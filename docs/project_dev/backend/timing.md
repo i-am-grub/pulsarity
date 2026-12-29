@@ -12,12 +12,14 @@ than importing `_core` directly.
 | :--- | :--- | :--- |
 | `timing_interface/timer_interface.py` (`TimerInterface`, `TimerEmitter`, `TimerMeta`, `FullLapData`, `FullSignalData`) | Internal | `asyncio`-native `Protocol` contract, `@timer_action` / `@node_action` decorators, `ConnectionStatus`, and ordered frozen records |
 | `timing_interface/timer_manager.py` (`TimerInterfaceManager`, `_TimerSink`, `register_timer`) | Internal | Structural registration, contiguous `0..N-1` track indexing, per-instance `_TimerSink` dispatch, and lifecycle error isolation |
-| `pulsarity.api.timing` | Public | Re-exports the timing contract, records, action decorators, and [Typed Field Schemas](fields.md) primitives for plugins |
+| `pulsarity.api.timing` | Public | Re-exports the timing contract, records, and action decorators for plugins (pair with `pulsarity.api.fields` for `@field_schema` declarations) |
 
 ```mermaid
 flowchart LR
     Plugin["Timer Plugin (@register_timer, asyncio)"]
     Registry["TimerInterfaceManager._registered (TimerMeta + ActionSpecs)"]
+    Fields["Typed Field Schemas (utils/fields.py)"]
+    UIProj["UI Projection (user_interface/projection.py)"]
     Mgr["TimerInterfaceManager (Active Timers & Indexing)"]
     Sink["_TimerSink (Bound per-instance TimerEmitter)"]
     OnLap["_on_lap(FullLapData)"]
@@ -26,6 +28,8 @@ flowchart LR
     FutureWS["Future Live Signal Stream (Pre-race & Live UI)"]
 
     Plugin -->|"registers class & async methods"| Registry
+    Registry -->|"config, timer & node @field_schema"| Fields
+    Fields -.->|"planned live & form UI projection"| UIProj
     Mgr -->|"reads schema & instantiates"| Registry
     Mgr -->|"binds & controls lifecycle"| Sink
     Plugin -->|"on ctx.evt_loop (direct)"| Sink
@@ -41,11 +45,11 @@ flowchart LR
 ## `TimerInterface` Contract & Records (`timer_interface.py`)
 
 -   **`FullLapData` & `FullSignalData`:** Frozen, slotted, keyword-only
-    dataclasses (`@dataclass(frozen=True, slots=True, order=True, kw_only=True)`)
-    with `millis: int` declared first so `ValueSortedDict` and rulesets sort
-    chronologically while preventing positional `int` field swaps and tuple
-    unpacking accidents. `timer_mode` derives `PRIMARY` when `timer_index == 0`
-    and `SPLIT` otherwise.
+    dataclasses (`@dataclass(frozen=True, slots=True, order=True,
+    kw_only=True)`) with `millis: int` declared first so `ValueSortedDict` and
+    rulesets sort chronologically while preventing positional `int` field swaps
+    and tuple unpacking accidents. `timer_mode` derives `PRIMARY` when
+    `timer_index == 0` and `SPLIT` otherwise.
 -   **`TimerInterface` (`Protocol`):** Requires `async def` lifecycle and
     settings methods (`start`, `shutdown`, `apply_timer_settings`,
     `apply_node_settings`) plus `connection_status`, `timer_settings`, and

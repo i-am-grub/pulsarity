@@ -87,7 +87,7 @@ dataclasses) and inherit from one of three base classes:
 | `PathDataModelType` | `request.path_params` | `model(**request.path_params)` | `TypeError` → `400`; `ValueError` → `422` |
 
 Handlers can also read the active `PulsarityRequest` and `set[str]` permission
-scopes via `ctx.request_ctx.get()` and `ctx.user_permissions_ctx.get()`
+scopes via `ctx.request_ctx.get()` and `ctx.user_permissions_ctx.get(frozenset())`
 (`backend/pulsarity/_core/ctx.py`).
 
 ### Response Serialization (`ProtobufResponse`)
@@ -159,12 +159,12 @@ returned elements by the caller's permissions via `ctx.user_permissions_ctx`.
 | Method & Path | Handler | Internal Source | Response Message (`ui_pb2`) |
 | :--- | :--- | :--- | :--- |
 | `GET /ui-pages` | `get_pages` | `UIPage.store_to_message()` | `UIPages` |
-| `GET /etree-mappings` | `get_etree_mappings` | `UIETree.mappings_to_message()` | `UIETreeMapping` |
-| `GET /etrees` | `get_etrees` | `UIETree.store_to_message()` | `UIElementTrees` |
+| `GET /etree-mappings` | `get_etree_mappings` | `UIElementTree.mappings_to_message()` | `UIETreeMapping` |
+| `GET /etrees` | `get_etrees` | `UIElementTree.store_to_message()` | `UIElementTrees` |
 | `GET /markdown-fields` | `get_markdown_fields` | `UIMarkdownField.store_to_message()` | `UIMarkdownFields` |
 | `GET /button-fields` | `get_button_fields` | `UIButtonField.store_to_message()` | `UIButtonFields` |
 | `GET /value-fields` | `get_value_fields` | `UIValueField.store_to_message()` | `UIValueFields` |
-| `GET /all-elements` | `get_all_elements` | Aggregates `UIETree`, `UIMarkdownField`, `UIButtonField`, `UIValueField` | `UIData` |
+| `GET /all-elements` | `get_all_elements` | Aggregates `UIElementTree`, `UIMarkdownField`, `UIButtonField`, `UIValueField` | `UIData` |
 
 ---
 

@@ -9,14 +9,15 @@ convenience base for single-pilot scoring rulesets.
 
 ## Core Building Blocks
 
-1.  **Custom Field Schemas (`@field_schema`):** Declare configurable race format
-    options as a `@field_schema` subclass of
+1.  **Custom Field Schemas ({py:mod}`pulsarity.api.fields`):** Declare
+    configurable race format options as a
+    {py:func}`~pulsarity.api.fields.field_schema` subclass of
     {py:class}`~pulsarity.api.ruleset.RulesetCustomFields` (or
     {py:class}`~pulsarity.api.ruleset.SoloRulesetFields` for solo rulesets)
     using typed field specifiers (`bool_field`, `int_field`, `float_field`,
-    `str_field`, `enum_field`, `choice_field`). Every field should define a
-    default so formats fall back safely when persisted values are missing or
-    out of date.
+    `str_field`, `enum_field`, `choice_field`, etc.) from
+    {py:mod}`pulsarity.api.fields`. Every field should define a default so
+    formats fall back safely when persisted values are missing or out of date.
 2.  **Metadata ({py:class}`~pulsarity.api.ruleset.RulesetMeta`):** Attach
     `__meta__: ClassVar[RulesetMeta]` on the ruleset class with a unique `uid`
     and its `fields` schema class (defaults to
@@ -40,14 +41,13 @@ overtime handling, metric caching, and tie-aware ranking:
 from collections import defaultdict
 from typing import ClassVar, override
 
+from pulsarity.api.fields import field_schema, int_field
 from pulsarity.api.ruleset import (
     RulesetMeta,
     SafeRaceFormat,
     SoloLapsManager,
     SoloRuleset,
     SoloRulesetFields,
-    field_schema,
-    int_field,
     register_ruleset,
 )
 
@@ -96,13 +96,12 @@ from collections.abc import Iterable, Sequence
 from itertools import count
 from typing import ClassVar
 
+from pulsarity.api.fields import bool_field, field_schema
 from pulsarity.api.ruleset import (
     RulesetCustomFields,
     RulesetMeta,
     SafeRaceFormat,
     SlotResult,
-    bool_field,
-    field_schema,
     register_ruleset,
 )
 from pulsarity.api.timing import FullLapData

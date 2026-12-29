@@ -1,43 +1,53 @@
-"""User Interface Elements."""
+"""User interface structural elements, registries, and hooks."""
 
-from __future__ import annotations
-
-import datetime as dt
+import inspect
 import logging
 from abc import ABC, abstractmethod
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import InitVar, dataclass, field
 from functools import partial
 from itertools import count
-from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
+from typing import TYPE_CHECKING, Any, ClassVar, Self, override
 
 from google.protobuf.message import Message
-from google.protobuf.timestamp_pb2 import Timestamp
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
-from pulsarity._core._protobuf.ui_pb2 import FieldType, UIElementType
+from pulsarity._core._protobuf.ui_pb2 import UIElementType
 from pulsarity._core.events.server import UIElementUpdate
 from pulsarity._core.user_interface.pages import UIPage
+from pulsarity._core.utils.fields import validate_bool_value, validate_str_value
 
 if TYPE_CHECKING:
     from pulsarity._core.database.permission import SystemDefaultPerms
 
 logger = logging.getLogger(__name__)
 
+type SyncOrAsyncCallback[**P, R = None] = Callable[P, R | Awaitable[R]]
 
-@dataclass(frozen=True, slots=True)
+
+async def _invoke_callback[**P](
+    callback: SyncOrAsyncCallback[P, None],
+    *args: P.args,
+    **kwargs: P.kwargs,
+) -> None:
+    result = callback(*args, **kwargs)
+    if inspect.isawaitable(result):
+        await result
+
+
+@dataclass(eq=False, slots=True)
 class UIElement[T: Message](ABC):
-    """User interface element abstract base class."""
+    """Abstract base class for server-managed user interface elements."""
 
-    element_type_id: ClassVar[ui_pb2.UIElementType]
-    _store: ClassVar[dict[int, UIElement[T]]]  # ty: ignore[invalid-type-form]
+    element_type_id: ClassVar[UIElementType]
+    _store: ClassVar[dict[int, UIElement[Any]]]
 
-    _counter: ClassVar = count()
+    _counter: ClassVar[Iterator[int]] = count()
     uid: int = field(default_factory=partial(next, _counter), init=False)
 
-    visible: bool = field(default=True, init=False)
+    _visible: bool = field(default=True, init=False)
 
     auto_register: InitVar[bool] = field(default=False, kw_only=True)
     permission: SystemDefaultPerms | str | None = field(default=None, kw_only=True)
@@ -46,64 +56,92 @@ class UIElement[T: Message](ABC):
         if auto_register:
             self.register()
 
-    def set_visible(self) -> None:
-        """Set the element to be visible."""
-        if not self.visible:
-            object.__setattr__(self, "visible", True)
+    @property
+    def visible(self) -> bool:
+        """Whether the element is currently visible in the user interface."""
+        return self._visible
+
+    @visible.setter
+    def visible(self, value: bool) -> None:
+        validated = validate_bool_value(value, name="visible")
+        if validated != self._visible:
+            self._visible = validated
             self.publish_update_event()
 
-    def set_invsible(self) -> None:
-        """Set the element to be invsible."""
-        if self.visible:
-            object.__setattr__(self, "visible", False)
-            self.publish_update_event()
+    def set_visible(self, *, publish: bool = True) -> None:
+        """Set the element to be visible.
+
+        Args:
+            publish: When `True` (default), publish a `UIElementUpdate` if
+                registered and visibility changed.
+        """
+        if not self._visible:
+            self._visible = True
+
+            if publish:
+                self.publish_update_event()
+
+    def set_invisible(self, *, publish: bool = True) -> None:
+        """Set the element to be invisible.
+
+        Args:
+            publish: When `True` (default), publish a `UIElementUpdate` if
+                registered and visibility changed.
+        """
+        if self._visible:
+            self._visible = False
+
+            if publish:
+                self.publish_update_event()
 
     @property
     def registered(self) -> bool:
-        """The element's registration status."""
+        """Whether the element is registered in its global element store."""
         return self.uid in self._store
 
     @classmethod
-    def get_element_by_uid(cls, uid: int) -> UIElement[T] | None:
-        """Get an element from the class store by uid."""
-        if uid in cls._store:
-            return cls._store[uid]
+    def get_element_by_uid(cls, uid: int) -> Self | None:
+        """Look up a registered element from the class store by `uid`."""
+        element = cls._store.get(uid)
+        if isinstance(element, cls):
+            return element
+
         return None
 
     def publish_update_event(self) -> None:
-        """Publish an UI element update event.
+        """Publish a `UIElementUpdate` event when the element is registered."""
+        if not self.registered:
+            return
 
-        Passes `None` as a default to prevent issues with fields
-        being updated before the context is valid
-        """
-        evt = UIElementUpdate(ui_element=self)  # ty: ignore[invalid-argument-type]
+        evt = UIElementUpdate(ui_element=self)
         ctx.event_broker.publish(evt)
 
     @abstractmethod
     def element_to_message(self) -> T:
-        """Convert the element data to message."""
+        """Convert the element state to its protobuf message."""
 
     @abstractmethod
     def to_element_update_message(self) -> ui_pb2.UIElementUpdate:
-        """Convert the UI element data to a ui element update message."""
+        """Convert the element state to a `UIElementUpdate` protobuf message."""
 
     @classmethod
     def store_element_message(cls) -> Iterable[T]:
-        """Generate element messages from the store."""
-        scopes = ctx.user_permissions_ctx.get()
+        """Generate permission-filtered element messages from the store."""
+        scopes = ctx.user_permissions_ctx.get(frozenset())
         return (
-            i.element_to_message()
-            for i in cls._store.values()
-            if i.permission is None or i.permission in scopes
+            elem.element_to_message()
+            for elem in cls._store.values()
+            if isinstance(elem, cls)
+            and (elem.permission is None or elem.permission in scopes)
         )
 
     @classmethod
     @abstractmethod
     def store_to_message(cls) -> Message:
-        """Convert the store data to message."""
+        """Convert all visible elements in this store to a protobuf message."""
 
     def register(self) -> None:
-        """Registers an element to be shown in the user interface."""
+        """Register the element in its class store for UI rendering."""
         if self.uid in self._store:
             msg = f"Element {self} is already registered for use."
             raise RuntimeError(msg)
@@ -111,54 +149,85 @@ class UIElement[T: Message](ABC):
         self._store[self.uid] = self
 
     def unregister(self) -> None:
-        """Unregisters an element to be shown in the user interface."""
+        """Unregister the element and detach it from all registered element trees."""
         if self.uid not in self._store:
             msg = f"Element {self} is not registered for use."
             raise RuntimeError(msg)
 
         self._store.pop(self.uid)
+        UIElementTree._detach_element(self)
 
     @classmethod
     def _clear_registered(cls) -> None:
-        """Clears the registered elements from the class store."""
+        """Clear all registered elements from the class store."""
         cls._store.clear()
 
 
-@dataclass(frozen=True, slots=True)
-class UIETree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Message]]):
-    """User interface element tree."""
+@dataclass(eq=False, slots=True)
+class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
+    """Hierarchical container grouping UI elements into sections or fieldsets."""
 
-    element_type_id: ClassVar = UIElementType.ELEMENT_TYPE_ETREE
-    _store: ClassVar = {}
+    element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_ETREE
+    _store: ClassVar[dict[int, UIElement[Any]]] = {}
 
-    _mapping_store: ClassVar[dict[str, list[UIETree]]] = defaultdict(list)
+    _mapping_store: ClassVar[dict[str, list[UIElementTree]]] = defaultdict(list)
 
-    _elements: list[UIElement[Message]] = field(default_factory=list, init=False)
+    label: str | None = None
+    _elements: list[UIElement[Any]] = field(default_factory=list, init=False)
 
-    def add_element(self, element: UIElement[Message]) -> None:
-        """Adds an element to the element tree."""
+    def __post_init__(self, auto_register: bool) -> None:
+        if self.label is not None:
+            validate_str_value(self.label, name="label")
+
+        super().__post_init__(auto_register)
+
+    def set_label(self, label: str | None, *, publish: bool = True) -> None:
+        """Update the optional section/fieldset label for this tree."""
+        if label is not None:
+            validate_str_value(label, name="label")
+
+        if label != self.label:
+            self.label = label
+
+            if publish:
+                self.publish_update_event()
+
+    def _add_elements_quiet(self, elements: Iterable[UIElement[Any]]) -> None:
+        """Append elements without logging unregistered-state warnings."""
+        self._elements.extend(elements)
+
+    def add_element(self, element: UIElement[Any], *, publish: bool = True) -> None:
+        """Add an element to the tree and optionally publish a tree update."""
         if not self.registered:
-            logger.warning("Adding an element to an unregisterd UIETree (%s)", self)
+            logger.warning(
+                "Adding an element to an unregistered UIElementTree (%s)", self
+            )
 
         if not element.registered:
-            logger.warning("Adding an unregisterd element (%s) to an UIETree", element)
+            logger.warning(
+                "Adding an unregistered element (%s) to a UIElementTree", element
+            )
 
         self._elements.append(element)
+        if publish:
+            self.publish_update_event()
 
-    def remove_element(self, element: UIElement[Message]) -> None:
-        """Removes an element from the element tree."""
+    def remove_element(self, element: UIElement[Any], *, publish: bool = True) -> None:
+        """Remove an element from the tree and optionally publish a tree update."""
         self._elements.remove(element)
+        if publish:
+            self.publish_update_event()
 
     @override
     def __iter__(self):
         yield from self._elements
 
-    def __contains__(self, key):
+    def __contains__(self, key: object) -> bool:
         return key in self._elements
 
     def _convert_entries(self) -> Iterable[ui_pb2.UIElementTreeEntry]:
-        """Convert element tree entries to protocol buffer messages."""
-        scopes = ctx.user_permissions_ctx.get()
+        """Convert child element references to protocol buffer entries."""
+        scopes = ctx.user_permissions_ctx.get(frozenset())
         return (
             ui_pb2.UIElementTreeEntry(type=elem.element_type_id, element_id=elem.uid)
             for elem in self._elements
@@ -166,15 +235,18 @@ class UIETree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Message]]):
         )
 
     @override
-    def element_to_message(self):
-        """Convert the element data to message."""
+    def element_to_message(self) -> ui_pb2.UIElementTree:
+        """Convert the element tree state to a protobuf message."""
         return ui_pb2.UIElementTree(
-            element_id=self.uid, visible=self.visible, elements=self._convert_entries()
+            element_id=self.uid,
+            visible=self.visible,
+            elements=self._convert_entries(),
+            label=self.label,
         )
 
     @override
-    def to_element_update_message(self):
-        """Convert the UI element data to a ui element update message."""
+    def to_element_update_message(self) -> ui_pb2.UIElementUpdate:
+        """Convert the element tree to a `UIElementUpdate` protobuf message."""
         etree = self.element_to_message()
         return ui_pb2.UIElementUpdate(
             element_type=self.element_type_id, element_id=self.uid, etree=etree
@@ -182,492 +254,278 @@ class UIETree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Message]]):
 
     @override
     @classmethod
-    def store_to_message(cls):
-        """Convert the store data to message."""
+    def store_to_message(cls) -> ui_pb2.UIElementTrees:
+        """Convert all stored element trees to a protobuf message."""
         return ui_pb2.UIElementTrees(etrees=cls.store_element_message())
 
     def map_to_page(self, page: UIPage | str) -> None:
-        """Maps an element tree to a provided page."""
+        """Map this element tree to a page route name."""
         if not self.registered:
-            logger.warning("Mapping an unregisterd UIETree (%s) to a UIPage", self)
+            logger.warning(
+                "Mapping an unregistered UIElementTree (%s) to a UIPage", self
+            )
 
-        if UIPage.is_name_registered(page):
-            logger.warning("Mapping an UIETree to an unregisterd UIPage (%s)", page)
+        if not UIPage.is_name_registered(page):
+            logger.warning(
+                "Mapping a UIElementTree to an unregistered UIPage (%s)", page
+            )
 
-        if isinstance(page, UIPage):
-            page = page.name
+        page_name = page.name if isinstance(page, UIPage) else page
 
-        if self in self._mapping_store[page]:
+        if self in self._mapping_store[page_name]:
             msg = "Element tree already mapped to page"
             raise ValueError(msg)
-        self._mapping_store[page].append(self)
+
+        self._mapping_store[page_name].append(self)
+
+    def unmap_from_page(self, page: UIPage | str) -> None:
+        """Remove this element tree's mapping from a page route name."""
+        page_name = page.name if isinstance(page, UIPage) else page
+        trees = self._mapping_store.get(page_name)
+
+        if trees is None or self not in trees:
+            msg = f"Element tree is not mapped to page '{page_name}'"
+            raise ValueError(msg)
+
+        trees.remove(self)
+
+        if not trees:
+            del self._mapping_store[page_name]
+
+    @override
+    def unregister(self, *, recursive: bool = False, force: bool = False) -> None:
+        """Unregister this tree, detaching it from page mappings and parent trees.
+
+        Args:
+            recursive: When `True`, also unregister registered child elements
+                (recursively for child `UIElementTree` instances). Unless
+                `force=True`, children still referenced by another registered
+                `UIElementTree` or mapped to a page are preserved.
+            force: When `True` alongside `recursive=True`, unconditionally
+                unregister all descendants even if they are still referenced by
+                other registered trees or page mappings.
+        """
+        if self.uid not in self._store:
+            msg = f"Element {self} is not registered for use."
+            raise RuntimeError(msg)
+
+        children = tuple(self._elements) if recursive else ()
+        if recursive:
+            self._elements.clear()
+
+        self._store.pop(self.uid)
+        self._detach_from_mappings(self)
+        self._detach_element(self)
+
+        for child in children:
+            if not child.registered:
+                continue
+            if not force and self._is_referenced_externally(child):
+                continue
+            if isinstance(child, UIElementTree):
+                child.unregister(recursive=True, force=force)
+            else:
+                child.unregister()
 
     @classmethod
-    def _etree_to_ids(cls, etrees: Iterable[UIETree]) -> ui_pb2.MappedElementTrees:
-        ids = (i.uid for i in etrees)
+    def _has_registered_parent(cls, element: UIElement[Any]) -> bool:
+        """Return whether any registered `UIElementTree` contains `element`."""
+        return any(
+            isinstance(tree, UIElementTree) and element in tree._elements
+            for tree in cls._store.values()
+        )
+
+    @classmethod
+    def _is_mapped_to_any_page(cls, tree: UIElementTree) -> bool:
+        """Return whether `tree` is mapped to any page in `_mapping_store`."""
+        return any(tree in trees for trees in cls._mapping_store.values())
+
+    @classmethod
+    def _is_referenced_externally(cls, element: UIElement[Any]) -> bool:
+        """Return whether `element` is still referenced by a tree or page mapping."""
+        if cls._has_registered_parent(element):
+            return True
+
+        return isinstance(element, UIElementTree) and cls._is_mapped_to_any_page(
+            element
+        )
+
+    @classmethod
+    def _detach_element(cls, element: UIElement[Any]) -> None:
+        """Remove all occurrences of `element` from registered trees."""
+        for tree in tuple(cls._store.values()):
+            if not isinstance(tree, UIElementTree):
+                continue
+            before = len(tree._elements)
+            tree._elements = [elem for elem in tree._elements if elem is not element]
+            if len(tree._elements) != before:
+                tree.publish_update_event()
+
+    @classmethod
+    def _detach_from_mappings(cls, tree: UIElementTree) -> None:
+        """Remove `tree` from all page mappings and prune empty page lists."""
+        empty_keys: list[str] = []
+        for page_name, trees in cls._mapping_store.items():
+            if tree in trees:
+                trees[:] = [t for t in trees if t is not tree]
+
+                if not trees:
+                    empty_keys.append(page_name)
+
+        for key in empty_keys:
+            del cls._mapping_store[key]
+
+    @classmethod
+    def _etree_to_ids(
+        cls, etrees: Iterable[UIElementTree]
+    ) -> ui_pb2.MappedElementTrees:
+        ids = (tree.uid for tree in etrees)
         return ui_pb2.MappedElementTrees(element_ids=ids)
 
     @classmethod
     def mappings_to_message(cls) -> ui_pb2.UIETreeMapping:
-        """Convert the store data to message."""
-        mapping = {k: cls._etree_to_ids(v) for k, v in cls._mapping_store.items()}
+        """Convert permission-filtered page-to-tree mappings to protobuf."""
+        scopes = ctx.user_permissions_ctx.get(frozenset())
+        mapping: dict[str, ui_pb2.MappedElementTrees] = {}
+
+        for page_name, trees in cls._mapping_store.items():
+            allowed = [
+                tree
+                for tree in trees
+                if tree.permission is None or tree.permission in scopes
+            ]
+
+            if allowed:
+                mapping[page_name] = cls._etree_to_ids(allowed)
+
         return ui_pb2.UIETreeMapping(mapping=mapping)
 
     @override
     @classmethod
     def _clear_registered(cls) -> None:
-        """Clears the registered elements from the class store."""
+        """Clear all registered element trees and page mappings."""
         super()._clear_registered()
         cls._mapping_store.clear()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(eq=False, slots=True)
 class UIMarkdownField(UIElement[ui_pb2.UIMarkdownField]):
-    """User interface markdown field."""
+    """User interface sanitized Markdown display field."""
 
-    element_type_id: ClassVar = UIElementType.ELEMENT_TYPE_MARKDOWN
-    _store: ClassVar = {}
+    element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_MARKDOWN
+    _store: ClassVar[dict[int, UIElement[Any]]] = {}
 
     text: str
 
+    def __post_init__(self, auto_register: bool) -> None:
+        validate_str_value(self.text, name="text")
+        super().__post_init__(auto_register)
+
+    def set_text(self, text: str, *, publish: bool = True) -> None:
+        """Update the Markdown text content."""
+        validated = validate_str_value(text, name="text")
+        if validated != self.text:
+            self.text = validated
+
+            if publish:
+                self.publish_update_event()
+
     @override
-    def to_element_update_message(self):
-        """Convert the UI element data to a ui element update message."""
+    def to_element_update_message(self) -> ui_pb2.UIElementUpdate:
+        """Convert the markdown field to a `UIElementUpdate` protobuf message."""
         markdown = self.element_to_message()
         return ui_pb2.UIElementUpdate(
             element_type=self.element_type_id, element_id=self.uid, markdown=markdown
         )
 
     @override
-    def element_to_message(self):
-        """Convert the element data to message."""
+    def element_to_message(self) -> ui_pb2.UIMarkdownField:
+        """Convert the markdown field to a protobuf message."""
         return ui_pb2.UIMarkdownField(
             element_id=self.uid, visible=self.visible, text=self.text
         )
 
     @override
     @classmethod
-    def store_to_message(cls):
-        """Convert the store data to message."""
+    def store_to_message(cls) -> ui_pb2.UIMarkdownFields:
+        """Convert all stored markdown fields to a protobuf message."""
         return ui_pb2.UIMarkdownFields(fields=cls.store_element_message())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(eq=False, slots=True)
 class UIButtonField(UIElement[ui_pb2.UIButtonField]):
-    """User interface button field."""
+    """User interface interactive button field with sync or async callback."""
 
-    element_type_id: ClassVar = UIElementType.ELEMENT_TYPE_BUTTON
-    _store: ClassVar = {}
+    element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_BUTTON
+    _store: ClassVar[dict[int, UIElement[Any]]] = {}
 
     text: str
-    callback: Callable[[], None]
+    callback: SyncOrAsyncCallback[[]]
+    description: str | None = field(default=None, kw_only=True)
+    disabled: bool = field(default=False, kw_only=True)
+
+    def __post_init__(self, auto_register: bool) -> None:
+        validate_str_value(self.text, name="text")
+
+        if self.description is not None:
+            validate_str_value(self.description, name="description")
+
+        validate_bool_value(self.disabled, name="disabled")
+        super().__post_init__(auto_register)
+
+    def set_text(self, text: str, *, publish: bool = True) -> None:
+        """Update the button label text."""
+        validated = validate_str_value(text, name="text")
+
+        if validated != self.text:
+            self.text = validated
+
+            if publish:
+                self.publish_update_event()
+
+    def set_disabled(self, disabled: bool, *, publish: bool = True) -> None:
+        """Update whether the button is disabled."""
+        validated = validate_bool_value(disabled, name="disabled")
+
+        if validated != self.disabled:
+            self.disabled = validated
+
+            if publish:
+                self.publish_update_event()
+
+    async def trigger(self) -> None:
+        """Invoke the button callback (sync or async) unless disabled.
+
+        Raises:
+            ValueError: If the button is currently disabled.
+        """
+        if self.disabled:
+            msg = f"Button '{self.text}' is disabled"
+            raise ValueError(msg)
+
+        await _invoke_callback(self.callback)
 
     @override
-    def to_element_update_message(self):
-        """Convert the UI element data to a ui element update message."""
+    def to_element_update_message(self) -> ui_pb2.UIElementUpdate:
+        """Convert the button field to a `UIElementUpdate` protobuf message."""
         button = self.element_to_message()
         return ui_pb2.UIElementUpdate(
             element_type=self.element_type_id, element_id=self.uid, button=button
         )
 
     @override
-    def element_to_message(self):
-        """Convert the element data to message."""
+    def element_to_message(self) -> ui_pb2.UIButtonField:
+        """Convert the button field to a protobuf message."""
         return ui_pb2.UIButtonField(
-            element_id=self.uid, visible=self.visible, text=self.text
+            element_id=self.uid,
+            visible=self.visible,
+            text=self.text,
+            description=self.description,
+            disabled=self.disabled,
         )
 
     @override
     @classmethod
-    def store_to_message(cls):
-        """Convert the store data to message."""
+    def store_to_message(cls) -> ui_pb2.UIButtonFields:
+        """Convert all stored button fields to a protobuf message."""
         return ui_pb2.UIButtonFields(fields=cls.store_element_message())
-
-
-@dataclass(frozen=True, slots=True)
-class UIValueField[T](UIElement[ui_pb2.UIValueField], ABC):
-    """User interface value field."""
-
-    element_type_id: ClassVar = UIElementType.ELEMENT_TYPE_VALUE
-    _store: ClassVar = {}
-
-    field_type: ClassVar[FieldType]
-
-    _value: T | None = field(init=False, default=None)
-    default: InitVar[T | None] = None
-    description: str | None = None
-
-    def __post_init__(self, auto_register: bool, default: T | None) -> None:
-        if default is not None:
-            self._validate_value(default)
-            object.__setattr__(self, "_value", default)
-
-        super().__post_init__(auto_register)
-
-    @property
-    def value(self) -> T | None:
-        """The value of the field."""
-        return self._value
-
-    @value.setter
-    def value(self, val: T) -> None:
-        if val != self._value:
-            self._validate_value(val)
-            object.__setattr__(self, "_value", val)
-
-    def _validate_value(self, value: T) -> None: ...
-
-    @override
-    def to_element_update_message(self):
-        """Convert the UI element data to a ui element update message."""
-        value = self.element_to_message()
-        return ui_pb2.UIElementUpdate(
-            element_type=self.element_type_id, element_id=self.uid, value=value
-        )
-
-    @override
-    @classmethod
-    def store_to_message(cls):
-        """Convert the store data to message."""
-        return ui_pb2.UIValueFields(fields=cls.store_element_message())
-
-
-@dataclass(frozen=True, slots=True)
-class UITextValueField(UIValueField[str]):
-    """User interface text value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_TEXT
-
-    @override
-    def _validate_value(self, value):
-        if not isinstance(value, str):
-            msg = "Value is not a string"
-            raise TypeError(msg)
-
-    @override
-    def element_to_message(self):
-        """Convert the element data to message."""
-        return ui_pb2.UIValueField(
-            element_id=self.uid,
-            visible=self.visible,
-            description=self.description,
-            field_type=self.field_type,
-            text=self.value,
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class UIPasswordValueField(UITextValueField):
-    """User interface password value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_PASSWORD
-
-
-@dataclass(frozen=True, slots=True)
-class UIEmailValueField(UITextValueField):
-    """User interface email value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_EMAIL
-
-
-@dataclass(frozen=True, slots=True)
-class UIURLValueField(UITextValueField):
-    """User interface URL value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_URL
-
-
-@dataclass(frozen=True, slots=True)
-class UITelValueField(UITextValueField):
-    """User interface telephone value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_TEL
-
-
-@dataclass(frozen=True, slots=True)
-class UINumberValueField(UIValueField[float]):
-    """User interface number value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_NUMBER
-
-    min: float | None = None
-    max: float | None = None
-    step: float | None = None
-
-    @override
-    def _validate_value(self, value):
-        if not isinstance(value, (float, int)):
-            msg = "Value is not a number"
-            raise TypeError(msg)
-
-        msg = "Value outside of set parameters"
-
-        if self.min is not None:
-            if value < self.min:
-                raise ValueError(msg)
-
-            if self.step is not None and (value - self.min) % self.step:
-                raise ValueError(msg)
-
-        if self.max is not None and value > self.max:
-            raise ValueError(msg)
-
-        if self.step is not None and value % self.step:
-            raise ValueError(msg)
-
-    @override
-    def element_to_message(self):
-        """Convert the element data to message."""
-        number = ui_pb2.NumberFieldData(
-            value=self.value, min=self.min, max=self.max, step=self.step
-        )
-        return ui_pb2.UIValueField(
-            element_id=self.uid,
-            visible=self.visible,
-            description=self.description,
-            field_type=self.field_type,
-            number=number,
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class UIRangeValueField(UINumberValueField):
-    """User interface range value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_RANGE
-
-    min: float = 0
-    max: float = 100
-    step: float = 1
-
-
-@dataclass(frozen=True, slots=True)
-class UICheckboxValueField(UIValueField[bool]):
-    """User interface checkbox value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_CHECKBOX
-
-    _value: bool = field(init=False, default=False)
-    default: InitVar[bool] = False
-
-    @property
-    @override
-    def value(self) -> bool:
-        """The value of the field."""
-        return self._value
-
-    @override
-    @value.setter
-    def value(self, val: bool) -> None:
-        if val != self._value:
-            self._validate_value(val)
-            object.__setattr__(self, "_value", val)
-
-    @override
-    def _validate_value(self, value) -> None:
-        if not isinstance(value, bool):
-            msg = "Value is not a boolean"
-            raise TypeError(msg)
-
-    @override
-    def element_to_message(self):
-        """Convert the element data to message."""
-        return ui_pb2.UIValueField(
-            element_id=self.uid,
-            visible=self.visible,
-            description=self.description,
-            field_type=self.field_type,
-            boolean=self.value,
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class UIDatetimeValueField(UIValueField[dt.datetime]):
-    """User interface datetime value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_DATETIME
-
-    @override
-    def _validate_value(self, value) -> None:
-        if not isinstance(value, dt.datetime):
-            msg = "Value is not a datetime"
-            raise TypeError(msg)
-
-    @override
-    def element_to_message(self):
-        """Convert the element data to message."""
-        if self._value is not None:
-            datetime_ = Timestamp()
-            datetime_.FromDatetime(self._value)
-        else:
-            datetime_ = None
-
-        return ui_pb2.UIValueField(
-            element_id=self.uid,
-            visible=self.visible,
-            description=self.description,
-            field_type=self.field_type,
-            datetime=datetime_,
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class UIDateValueField(UIValueField[dt.date]):
-    """User interface date value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_DATE
-
-    @override
-    def _validate_value(self, value) -> None:
-        if not isinstance(value, dt.date):
-            msg = "Value is not a date"
-            raise TypeError(msg)
-
-    @override
-    def element_to_message(self):
-        """Convert the element data to message."""
-        if self._value is not None:
-            dt_ = dt.datetime(
-                year=self._value.year,
-                month=self._value.month,
-                day=self._value.day,
-                tzinfo=dt.UTC,
-            )
-            datetime_ = Timestamp()
-            datetime_.FromDatetime(dt_)
-        else:
-            datetime_ = None
-
-        return ui_pb2.UIValueField(
-            element_id=self.uid,
-            visible=self.visible,
-            description=self.description,
-            field_type=self.field_type,
-            datetime=datetime_,
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class UITimeValueField(UIValueField[dt.time]):
-    """User interface time value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_TIME
-
-    @override
-    def _validate_value(self, value) -> None:
-        if not isinstance(value, dt.time):
-            msg = "Value is not a time"
-            raise TypeError(msg)
-
-    @override
-    def element_to_message(self):
-        """Convert the element data to message."""
-        if self._value is not None:
-            seconds = (
-                (self._value.hour * 3600)
-                + (self._value.minute * 60)
-                + self._value.second
-            )
-            nanos = self._value.microsecond * 1000
-            datetime_ = Timestamp(seconds=seconds, nanos=nanos)
-        else:
-            datetime_ = None
-
-        return ui_pb2.UIValueField(
-            element_id=self.uid,
-            visible=self.visible,
-            description=self.description,
-            field_type=self.field_type,
-            datetime=datetime_,
-        )
-
-
-class _SelectOption[T](NamedTuple):
-    """Named tuple for storing select option data."""
-
-    label: str
-    value: T
-
-
-@dataclass(frozen=True, slots=True)
-class UISelectValueField[T](UIValueField[int]):
-    """User interface time value field."""
-
-    field_type: ClassVar = FieldType.FIELD_TYPE_SELECT
-
-    _opt_counter: count[int] = field(default_factory=count, init=False)
-    _options: dict[int, _SelectOption[T]] = field(default_factory=dict, init=False)
-
-    @property
-    def selected_value(self) -> T:
-        """The value of the current selection."""
-        if self._value is None:
-            msg = "Unable to get value when selection is None"
-            raise ValueError(msg)
-
-        return self._options[self._value].value
-
-    @selected_value.setter
-    def selected_value(self, val: T) -> None:
-        if self._value is None:
-            msg = "Unable to set value when selection is None"
-            raise ValueError(msg)
-
-        current = self._options[self._value]
-        if val != current.value:
-            self._options[self._value] = _SelectOption(current.label, val)
-
-    @override
-    def _validate_value(self, value) -> None:
-        if not isinstance(value, int):
-            msg = "Value is not a integer"
-            raise TypeError(msg)
-        if value not in self._options:
-            msg = "Value not a valid option"
-            raise ValueError(msg)
-
-    def register_option(self, label: str, value: T) -> int:
-        """Add an option to the select field.
-
-        Args:
-            label: The option label
-            value: The option's internal value
-
-        Returns:
-            The registered option id
-        """
-        id_ = next(self._opt_counter)
-        self._options[id_] = _SelectOption(label, value)
-        self.publish_update_event()
-        return id_
-
-    def remove_option(self, id_: int) -> None:
-        """Removes an option from the selection field.
-
-        Args:
-            id_: The option's id
-        """
-        self._options.pop(id_)
-        if id_ == self._value:
-            try:
-                first_key = next(iter(self._options))
-            except StopIteration:
-                first_key = None
-
-            object.__setattr__(self, "_value", first_key)
-        self.publish_update_event()
-
-    @override
-    def element_to_message(self):
-        """Convert the element data to message."""
-        select = ui_pb2.SelectFieldData(
-            mapping={id_: val.label for id_, val in self._options.items()},
-            selected=self._value,
-        )
-        return ui_pb2.UIValueField(
-            element_id=self.uid,
-            visible=self.visible,
-            description=self.description,
-            field_type=self.field_type,
-            select=select,
-        )
