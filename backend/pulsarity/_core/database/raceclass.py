@@ -10,7 +10,7 @@ from tortoise.functions import Max
 from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import JsonParsable
+from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from pulsarity._core.database.round import Round
 
 
-class RaceClassAttribute[T: JsonParsable](_PulsarityMessageBase):
+class RaceClassAttribute[T: ProtobufValue](_PulsarityMessageBase):
     """Unique and stored individually stored values for each race class."""
 
     class Meta(Model.Meta):
@@ -37,7 +37,7 @@ class RaceClassAttribute[T: JsonParsable](_PulsarityMessageBase):
         "event.RaceClass",
         related_name="attributes",
     )
-    value = fields.JSONField[T]()
+    value = ProtobufValueField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:
@@ -71,7 +71,7 @@ class RaceClass(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     raceformat: fields.ForeignKeyRelation[RaceFormat] = fields.ForeignKeyField(
         "event.RaceFormat",
     )
-    attributes: fields.ReverseRelation[RaceClassAttribute[JsonParsable]]
+    attributes: fields.ReverseRelation[RaceClassAttribute[ProtobufValue]]
     """The attributes assigned to the race class"""
 
     @property

@@ -8,12 +8,12 @@ from tortoise import fields
 from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import JsonParsable, ScalarJSONField
+from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 
 
-class RulesetField[T: JsonParsable](_PulsarityMessageBase):
+class RulesetField[T: ProtobufValue](_PulsarityMessageBase):
     """Unique fields for a race ruleset."""
 
     class Meta(Model.Meta):
@@ -28,7 +28,7 @@ class RulesetField[T: JsonParsable](_PulsarityMessageBase):
         related_name="ruleset_fields",
     )
     name = fields.CharField(max_length=80)
-    value = ScalarJSONField[T]()
+    value = ProtobufValueField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:
@@ -58,5 +58,5 @@ class RaceFormat(_PulsarityBase):
     """Overtime duration in seconds, -1 for unlimited, unused if unlimited_time==True"""
     ruleset_id = fields.CharField(max_length=32)
     """The identifer for the format's ruleset"""
-    ruleset_fields: fields.ReverseRelation[RulesetField[JsonParsable]]
+    ruleset_fields: fields.ReverseRelation[RulesetField[ProtobufValue]]
     """The fields assigned to the format's ruleset"""

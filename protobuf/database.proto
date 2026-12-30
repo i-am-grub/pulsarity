@@ -4,6 +4,19 @@ import "google/protobuf/timestamp.proto";
 
 package pulsarity.db;
 
+message AttributeValue {
+    oneof value {
+        bool bool_value = 1;
+        sint64 int_value = 2;
+        double float_value = 3;
+        string string_value = 4;
+        bytes bytes_value = 5;
+        google.protobuf.Timestamp datetime_value = 6;
+        string date_value = 7;
+        string time_value = 8;
+    }
+}
+
 message Attribute {
     string name = 1;
 }

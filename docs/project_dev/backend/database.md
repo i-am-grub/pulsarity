@@ -22,8 +22,9 @@ initialized at startup via `pulsarity._core.database.setup_default_objects()`.
 | `PulsarityBase` | `_base.py` | Root `Model` with `id` (`IntField`, primary key) and `get_by_id(id_)`. |
 | `PulsarityMessageBase` | `_base.py` | Abstract `PulsarityBase` subclass requiring `to_message() -> Message` for Protobuf serialization. |
 | `PulsarityRaceBase[T, U]` | `_base.py` | Abstract `PulsarityMessageBase` subclass with `attributes` reverse relation, `get_by_id_with_attributes(id_)`, and `iterable_to_message(iterable)`. |
-| `JsonParsable` | `_base.py` | Type alias: `bool \| str \| int \| float \| None`. |
-| `ProtobufField[T]` | `signal.py` | Custom Tortoise `Field` storing serialized Protobuf bytes (`BLOB` / `BYTEA` / `LONGBLOB` / `VARBINARY(MAX)`). Filter and queryset-update operations are not supported. |
+| `ProtobufValue` | `_base.py` | Type alias: `bool \| int \| float \| str \| bytes \| date \| time \| datetime \| None` (also accepts `IntEnum`, `IntFlag`, and `StrEnum`). |
+| `ProtobufField[T]` | `_base.py` | Custom Tortoise `Field` storing serialized Protobuf messages (`BLOB` / `BYTEA` / `LONGBLOB` / `VARBINARY(MAX)`). Filter and queryset-update operations are not supported. |
+| `ProtobufValueField[T]` | `_base.py` | Custom Tortoise `Field` storing typed `ProtobufValue` values as serialized `database_pb2.AttributeValue` bytes, decoding back to native Python types on load. Filter and queryset-update operations are not supported. |
 
 > **Note:** Tortoise's metaclass shadows `__class_getitem__`, so subclasses of
 > `PulsarityRaceBase` cannot specify concrete generic type arguments in the
@@ -115,7 +116,7 @@ erDiagram
         int id PK
         int raceformat_id FK
         string name "max 80"
-        json value "JsonParsable"
+        blob value "ProtobufValueField"
     }
 
     RaceClass {
@@ -176,7 +177,7 @@ erDiagram
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `RaceEvent` | `raceevent` | `PulsarityRaceBase` | `RaceEvent` / `RaceEvents` | — | `name` property falls back to `RaceEvent {id}`; sortable by `date`. | `raceevent.py` |
 | `RaceFormat` | `raceformat` | `PulsarityBase` | — | — | Defines timing parameters (`stage_time_sec`, `race_time_sec`, `overtime_sec`, etc.) and `ruleset_id`. | `raceformat.py` |
-| `RulesetField` | `ruleset_field` | `PulsarityMessageBase` | `Attribute` | `(raceformat, name)` | Stores ruleset-specific JSON settings for a `RaceFormat`. | `raceformat.py` |
+| `RulesetField` | `ruleset_field` | `PulsarityMessageBase` | `Attribute` | `(raceformat, name)` | Stores ruleset-specific settings for a `RaceFormat` via `ProtobufValueField`. | `raceformat.py` |
 | `RaceClass` | `raceclass` | `PulsarityRaceBase` | `RaceClass` / `RaceClasses` | `(event, raceclass_num)` | Class-level `asyncio.Lock()` for claiming `raceclass_num`. | `raceclass.py` |
 | `Round` | `round` | `PulsarityRaceBase` | `Round` / `Rounds` | `(raceclass, round_num)` | Class-level `asyncio.Lock()` for claiming `round_num`. | `round.py` |
 | `Heat` | `heat` | `PulsarityRaceBase` | `Heat` / `Heats` | `(round, heat_num)` | Class-level `asyncio.Lock()` for claiming `heat_num`. | `heat.py` |
@@ -189,11 +190,11 @@ erDiagram
 
 ## Extensible Attribute Tables (EAV Pattern)
 
-Most `event` entities support arbitrary per-record JSON metadata via a paired
+Most `event` entities support arbitrary per-record typed metadata via a paired
 `*_attr` table. Every attribute model has:
 
 -   `name`: `CharField(max_length=80)`
--   `value`: `JSONField[T]()` (`T: JsonParsable`)
+-   `value`: `ProtobufValueField[T]()` (`T: ProtobufValue`)
 -   A `ForeignKeyField` to its parent entity with `related_name="attributes"`
 -   `unique_together = ((parent_fk, "name"),)`
 
