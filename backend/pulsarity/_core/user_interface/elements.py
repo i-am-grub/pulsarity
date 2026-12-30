@@ -5,7 +5,7 @@ import logging
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import InitVar, dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, override
+from typing import TYPE_CHECKING, Any, ClassVar, final, override
 
 from google.protobuf.message import Message
 
@@ -42,13 +42,19 @@ class UIElement[T: Message](ABC):
     """Abstract base class for server-managed user interface elements."""
 
     element_type_id: ClassVar[UIElementType]
+    """Wire `UIElementType` discriminator for this element class."""
 
     uid: int = field(init=False)
+    """Unique element identifier assigned by `ctx.ui_registry`."""
 
     _visible: bool = field(default=True, init=False)
+    """Whether this element is currently visible in the user interface."""
 
     auto_register: InitVar[bool] = field(default=False, kw_only=True)
+    """Whether to register the element automatically after initialization."""
+
     permission: SystemDefaultPerms | str | None = field(default=None, kw_only=True)
+    """Optional permission scope required to view or interact with this element."""
 
     def __post_init__(self, auto_register: bool) -> None:
         self.uid = ctx.ui_registry.next_uid()
@@ -132,6 +138,7 @@ class UIElement[T: Message](ABC):
         ctx.ui_registry.unregister_element(self)
 
 
+@final
 @dataclass(eq=False, slots=True)
 class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
     """Hierarchical container grouping UI elements into sections or fieldsets."""
@@ -139,7 +146,10 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
     element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_ETREE
 
     label: str | None = None
+    """Optional section or fieldset heading label."""
+
     _elements: list[UIElement[Any]] = field(default_factory=list, init=False)
+    """Ordered child elements contained within this tree."""
 
     def __post_init__(self, auto_register: bool) -> None:
         if self.label is not None:
@@ -159,23 +169,40 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
                 self.publish_update_event()
 
     def _add_elements_quiet(self, elements: Iterable[UIElement[Any]]) -> None:
-        """Append elements without logging unregistered-state warnings."""
+        """Append elements without logging unregistered-state warnings.
+
+        Args:
+            elements: Child elements to append directly to `_elements`.
+        """
         self._elements.extend(elements)
 
     def _pop_all_elements(self) -> tuple[UIElement[Any], ...]:
-        """Detach and return all child elements without publishing updates."""
+        """Detach and return all child elements without publishing updates.
+
+        Returns:
+            Tuple of detached child elements in their prior order.
+        """
         children = tuple(self._elements)
         self._elements.clear()
+
         return children
 
     def _detach_child(self, element: UIElement[Any]) -> bool:
-        """Remove all occurrences of `element` and return whether any existed."""
+        """Remove all occurrences of `element` and return whether any existed.
+
+        Args:
+            element: Child element reference to detach by identity.
+
+        Returns:
+            `True` if at least one matching reference was removed.
+        """
         before = len(self._elements)
 
         if not before:
             return False
 
         self._elements = [elem for elem in self._elements if elem is not element]
+
         return len(self._elements) != before
 
     def add_element(self, element: UIElement[Any], *, publish: bool = True) -> None:
@@ -210,8 +237,13 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
         return key in self._elements
 
     def _convert_entries(self) -> Iterable[ui_pb2.UIElementTreeEntry]:
-        """Convert child element references to protocol buffer entries."""
+        """Convert permission-filtered child elements to protobuf tree entries.
+
+        Returns:
+            Generator yielding `UIElementTreeEntry` items visible to the caller.
+        """
         scopes = ctx.user_permissions_ctx.get()
+
         return (
             ui_pb2.UIElementTreeEntry(type=elem.element_type_id, element_id=elem.uid)
             for elem in self._elements
@@ -260,6 +292,7 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
         ctx.ui_registry.unregister_element(self, recursive=recursive, force=force)
 
 
+@final
 @dataclass(eq=False, slots=True)
 class UIMarkdownField(UIElement[ui_pb2.UIMarkdownField]):
     """User interface sanitized Markdown display field."""
@@ -267,6 +300,7 @@ class UIMarkdownField(UIElement[ui_pb2.UIMarkdownField]):
     element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_MARKDOWN
 
     text: str
+    """Sanitized Markdown content rendered by the client."""
 
     def __post_init__(self, auto_register: bool) -> None:
         validate_str_value(self.text, name="text")
@@ -298,6 +332,7 @@ class UIMarkdownField(UIElement[ui_pb2.UIMarkdownField]):
         )
 
 
+@final
 @dataclass(eq=False, slots=True)
 class UIButtonField(UIElement[ui_pb2.UIButtonField]):
     """User interface interactive button field with sync or async callback."""
@@ -305,9 +340,16 @@ class UIButtonField(UIElement[ui_pb2.UIButtonField]):
     element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_BUTTON
 
     text: str
+    """Button label text."""
+
     callback: SyncOrAsyncCallback[[]]
+    """Sync or async handler invoked when the button is triggered."""
+
     description: str | None = field(default=None, kw_only=True)
+    """Optional help text describing the button action."""
+
     disabled: bool = field(default=False, kw_only=True)
+    """Whether client interaction with this button is disabled."""
 
     def __post_init__(self, auto_register: bool) -> None:
         validate_str_value(self.text, name="text")

@@ -64,6 +64,21 @@ _SIMPLE_SPEC_TYPES: dict[type[FieldSpec], type[Any]] = {
 def _bind_and_validate_spec(
     field_name: str, raw_spec: FieldSpec, ann: Any
 ) -> FieldSpec:
+    """Validate a field's type annotation against its specifier and bind metadata.
+
+    Args:
+        field_name: Name of the schema field being validated.
+        raw_spec: Unbound `FieldSpec` attached via `*_field()` metadata.
+        ann: Resolved type annotation for `field_name`.
+
+    Returns:
+        The validated (and bound, for enum/choice specs) `FieldSpec`.
+
+    Raises:
+        TypeError: If the annotation does not match `raw_spec` or static
+            choices have incompatible types.
+        ValueError: If static choices contain duplicates or empty labels.
+    """
     if isinstance(raw_spec, EnumFieldSpec):
         if not (isinstance(ann, type) and issubclass(ann, Enum)):
             msg = (
@@ -88,9 +103,11 @@ def _bind_and_validate_spec(
         return replace(raw_spec, value_type=ann)
 
     expected = _SIMPLE_SPEC_TYPES[type(raw_spec)]
+
     if ann is not expected:
         msg = f"Field '{field_name}' must be annotated as {expected.__name__}"
         raise TypeError(msg)
+
     return raw_spec
 
 
@@ -158,6 +175,7 @@ def field_schema[T](cls: type[T]) -> type[T]:
         specs[f.name] = bound_spec
 
     setattr(dc, _SCHEMA_SPECS_ATTR, MappingProxyType(specs))
+
     return dc
 
 
@@ -186,7 +204,9 @@ def get_field_specs(
     """
     schema_cls = schema if isinstance(schema, type) else type(schema)
     specs = schema_cls.__dict__.get(_SCHEMA_SPECS_ATTR)
+
     if specs is None:
         msg = f"{schema_cls.__name__} is not decorated with @field_schema"
         raise TypeError(msg)
+
     return specs

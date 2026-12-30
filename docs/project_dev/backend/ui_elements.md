@@ -286,7 +286,7 @@ WebSocket updates:
 ```python
 from pulsarity._core.fields import has_dynamic_choices, resolve_schema_choices
 from pulsarity._core.user_interface.projection import SchemaFormProjection
-from pulsarity._core.webserver._wrapper import ProtobufResponse
+from pulsarity._core.webserver.routes._wrapper import ProtobufResponse
 
 
 # 1. GET handler: resolve dynamic ChoiceProviders once, then project synchronously

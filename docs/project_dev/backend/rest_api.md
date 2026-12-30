@@ -2,18 +2,20 @@
 
 Pulsarity's HTTP REST API is built on **Starlette** and uses **Protocol
 Buffers** (`application/x-protobuf`) for structured request and response
-payloads. All REST endpoints live in `backend/pulsarity/_core/webserver/http.py`
-and are wrapped by a declarative `@endpoint` decorator in
-`backend/pulsarity/_core/webserver/_wrapper.py` that handles authentication,
-permission checks, request decoding/validation, and context binding.
+payloads. REST endpoints are organized under
+`backend/pulsarity/_core/webserver/routes/` and aggregated into `ROUTES` in
+`backend/pulsarity/_core/webserver/routes/__init__.py`, wrapped by a declarative
+`@endpoint` decorator in `backend/pulsarity/_core/webserver/routes/_wrapper.py` that
+handles authentication, permission checks, request decoding/validation, and
+context binding.
 
 ## Application Mounting & Middleware
 
 `generate_pulsarity_application()`
 (`backend/pulsarity/_core/webserver/application.py`) mounts
 `generate_api_application()` at `/api` (alongside optional SPA static files at
-`/`). Inside `generate_api_application()`, `http.ROUTES + websockets.ROUTES` are
-served behind three Starlette middleware layers (outermost to innermost):
+`/`). Inside `generate_api_application()`, `routes.ROUTES + websockets.ROUTES`
+are served behind three Starlette middleware layers (outermost to innermost):
 
 1.  **`SessionMiddleware`** (`starsessions`, `CookieStore`): Rolling 30-minute
     cookie sessions (`cookie_same_site="strict"`, `cookie_https_only` from
@@ -28,7 +30,7 @@ served behind three Starlette middleware layers (outermost to innermost):
     falls back to the `UNAUTHENTICATED` role's permissions and
     `PulsarityUnauthenticatedUser`.
 
-> **Note:** Routes in `http.ROUTES` are defined relative to the API
+> **Note:** Routes in `routes.ROUTES` are defined relative to the API
 > sub-application (e.g., `/login`, `/pilots/{id:int}`), so they are exposed at
 > `/api/login`, `/api/pilots/{id:int}`, etc., in the full application.
 
@@ -36,7 +38,7 @@ served behind three Starlette middleware layers (outermost to innermost):
 
 ## Request Lifecycle & Protobuf Mapping
 
-The `@endpoint` decorator (`backend/pulsarity/_core/webserver/_wrapper.py`)
+The `@endpoint` decorator (`backend/pulsarity/_core/webserver/routes/_wrapper.py`)
 bridges Starlette `Request` objects, Protobuf bytes, immutable dataclass models,
 and internal handlers.
 
@@ -46,7 +48,7 @@ sequenceDiagram
     participant MW as Session & Auth Middleware
     participant Ep as "@endpoint wrapper"
     participant Model as "Request / Query / Path Model"
-    participant Handler as "Internal Handler (http.py)"
+    participant Handler as "Internal Handler (routes/*.py)"
 
     Client->>MW: HTTP Request (session cookie + optional Protobuf body)
     MW->>Ep: PulsarityRequest (user + auth.scopes)
@@ -117,9 +119,10 @@ background).
 
 ## Route & Protobuf Mapping Reference
 
-All HTTP routes are registered in `ROUTES`
-(`backend/pulsarity/_core/webserver/http.py`). Routes without an explicit
-`methods` argument default to `GET`.
+All HTTP routes are defined in `backend/pulsarity/_core/webserver/routes/`
+(`auth.py`, `race.py`, `ui.py`, `timers.py`, and `raceformat.py`) and aggregated
+into `ROUTES` in `backend/pulsarity/_core/webserver/routes/__init__.py`. Routes
+without an explicit `methods` argument default to `GET`.
 
 ### Authentication & System (`protobuf/http.proto` → `http_pb2`)
 
@@ -197,7 +200,8 @@ Timer and race format form endpoints project `@field_schema` definitions via
 1.  **Define or reuse Protobuf messages** in `protobuf/` (`http.proto`,
     `database.proto`, or `ui.proto`). If you modify `.proto` files, regenerate
     bindings per `protobuf/README.md`.
-2.  **Define route models** in `backend/pulsarity/_core/webserver/_models.py`
+2.  **Define route models** in
+    `backend/pulsarity/_core/webserver/routes/_models.py`
     decorated with `@http_route_dataclass` (inheriting from `RequestModelType`,
     `QueryDataModelType`, or `PathDataModelType`), raising `ValueError` in
     `__post_init__` for validation failures.
@@ -205,8 +209,9 @@ Timer and race format form endpoints project `@field_schema` definitions via
     `SystemDefaultPerms` / `UserPermission` scopes, `requires_auth`, and
     matching `request` / `query` / `path` arguments. Return
     `ProtobufResponse(message)` or `Response(status_code=...)`.
-4.  **Register the `Route`** in `ROUTES` in `http.py` (specifying
-    `methods=[...]` for non-`GET` routes).
+4.  **Register the `Route`** in `ROUTES` in the matching module under
+    `backend/pulsarity/_core/webserver/routes/` (aggregated by `__init__.py`,
+    specifying `methods=[...]` for non-`GET` routes).
 5.  **Add tests** in `tests/test_webserver/test_routes.py` using
     `Content-Type: application/x-protobuf` headers and serialized Protobuf
     payloads.

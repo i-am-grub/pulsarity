@@ -14,7 +14,7 @@ from abc import ABC
 from dataclasses import InitVar, dataclass, field
 from itertools import count
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Final, override
+from typing import TYPE_CHECKING, Any, ClassVar, Final, final, override
 
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import FieldType, UIElementType
@@ -67,15 +67,28 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
     """
 
     element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_VALUE
+    """Wire `UIElementType` discriminator for value field controls."""
+
     _spec_types: ClassVar[tuple[type[Any], ...]]
+    """Allowed `FieldSpec` classes accepted by each concrete leaf subclass."""
 
     spec: Final[TSpec]
+    """Bound `FieldSpec` governing validation and wire metadata."""
+
     disabled: bool = False
+    """Whether client edits to this field are currently disabled."""
+
     default: InitVar[FieldValue | None] = None
+    """Optional initial value validated during construction."""
+
     on_change: SyncOrAsyncCallback[[Any]] | None = None
+    """Optional callback awaited by `apply_update()` before committing."""
 
     _value: FieldValue | None = field(init=False, default=None)
+    """Current validated domain value stored on the server."""
+
     _value_generation: int = field(init=False, default=0)
+    """Monotonically incremented on value mutations to detect re-entrant updates."""
 
     def _validate_spec(self) -> None:
         """Ensure `self.spec` is an instance of one of `_spec_types`."""
@@ -123,6 +136,7 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
         self.set_value(val)
 
     def _validate_value(self, value: object) -> FieldValue:
+        """Validate and normalize `value` against `self.spec`."""
         return validate_field_value(self.spec, value)
 
     def _codec_options(self) -> Mapping[int, SelectOption] | None:
@@ -132,8 +146,10 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
     def set_disabled(self, disabled: bool, *, publish: bool = True) -> None:
         """Update whether user edits to this field are disabled."""
         validated = validate_bool_value(disabled, name="disabled")
+
         if validated != self.disabled:
             self.disabled = validated
+
             if publish:
                 self.publish_update_event()
 
@@ -154,6 +170,7 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
 
         if not values_equal(validated, self._value):
             self._value = validated
+
             if publish:
                 self.publish_update_event()
 
@@ -184,18 +201,22 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
             raise ValueError(msg)
 
         validated = self._validate_value(value)
+
         if values_equal(validated, self._value):
             return validated
 
         generation = self._value_generation
+
         if self.on_change is not None:
             await _invoke_callback(self.on_change, validated)
 
         if self._value_generation == generation:
             self._value = validated
             self._value_generation += 1
+
             if publish:
                 self.publish_update_event()
+
             return validated
 
         return self._value
@@ -244,6 +265,7 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
         )
 
 
+@final
 @dataclass(eq=False, slots=True, kw_only=True)
 class UIBoolField(UIValueField[BoolFieldSpec]):
     """Schema-backed boolean checkbox control (`BoolFieldSpec`)."""
@@ -270,6 +292,7 @@ class UIBoolField(UIValueField[BoolFieldSpec]):
         self.set_value(val)
 
 
+@final
 @dataclass(eq=False, slots=True, kw_only=True)
 class UINumberField(UIValueField[IntFieldSpec | FloatFieldSpec]):
     """Schema-backed numeric or slider control (`IntFieldSpec` / `FloatFieldSpec`)."""
@@ -277,6 +300,7 @@ class UINumberField(UIValueField[IntFieldSpec | FloatFieldSpec]):
     _spec_types: ClassVar[tuple[type[Any], ...]] = (IntFieldSpec, FloatFieldSpec)
 
 
+@final
 @dataclass(eq=False, slots=True, kw_only=True)
 class UITextField(UIValueField[StrFieldSpec]):
     """Schema-backed string input control covering all `TextFormat` variants."""
@@ -284,6 +308,7 @@ class UITextField(UIValueField[StrFieldSpec]):
     _spec_types: ClassVar[tuple[type[Any], ...]] = (StrFieldSpec,)
 
 
+@final
 @dataclass(eq=False, slots=True, kw_only=True)
 class UITemporalField(UIValueField[DateFieldSpec | TimeFieldSpec | DatetimeFieldSpec]):
     """Schema-backed date, time, or datetime input control."""
@@ -295,6 +320,7 @@ class UITemporalField(UIValueField[DateFieldSpec | TimeFieldSpec | DatetimeField
     )
 
 
+@final
 @dataclass(eq=False, slots=True, kw_only=True)
 class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
     """Schema-backed selectable control for `EnumFieldSpec` and `ChoiceFieldSpec`."""
@@ -302,8 +328,13 @@ class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
     _spec_types: ClassVar[tuple[type[Any], ...]] = (EnumFieldSpec, ChoiceFieldSpec)
 
     choices: InitVar[Sequence[FieldChoice[Any]] | None] = None
+    """Optional pre-resolved choices for dynamic `ChoiceFieldSpec` fields."""
+
     _opt_counter: Iterator[int] = field(default_factory=count, init=False)
+    """Monotonic allocator for wire option IDs across choice refreshes."""
+
     _options: dict[int, SelectOption] = field(default_factory=dict, init=False)
+    """Active wire option IDs mapped to `(label, value)` `SelectOption` records."""
 
     def __post_init__(
         self,
@@ -320,6 +351,7 @@ class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
 
     @override
     def _codec_options(self) -> Mapping[int, SelectOption]:
+        """Return the active wire option ID mapping for protobuf encoding."""
         return self._options
 
     @property
@@ -335,6 +367,7 @@ class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
 
     @override
     def _validate_value(self, value: object) -> FieldValue:
+        """Validate `value` against `self.spec` and active static options."""
         validated = super()._validate_value(value)
 
         if (
@@ -409,6 +442,7 @@ class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
             return
 
         self._options.clear()
+
         for item in staged:
             self._options[next(self._opt_counter)] = item
 
@@ -445,6 +479,7 @@ async def apply_value_update_message(
 ) -> FieldValue | None:
     """Decode a `UIValueUpdateRequest` and dispatch it to `field.apply_update`."""
     which = message.WhichOneof("update")
+
     if which is None:
         msg = "Value update payload is empty"
         raise ValueError(msg)

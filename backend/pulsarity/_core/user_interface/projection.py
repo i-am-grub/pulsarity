@@ -97,8 +97,13 @@ class BoundAction:
     """Pairs an `ActionDescriptor` with its bound sync or async callback."""
 
     spec: ActionDescriptor
+    """Action descriptor supplying button UID, label, and help text."""
+
     callback: SyncOrAsyncCallback[[]]
+    """Zero-arg sync or async callback invoked when the action triggers."""
+
     disabled: bool = False
+    """Whether the projected action button starts disabled."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -123,11 +128,18 @@ class FormFieldState:
     """Immutable, unregistered field state for `SchemaFormProjection`."""
 
     spec: FieldSpec
+    """Bound `FieldSpec` describing this form field."""
+
     value: FieldValue | None = None
+    """Current initial or default domain value for the field."""
+
     disabled: bool = False
+    """Whether this form control starts disabled."""
+
     options: Mapping[int, SelectOption] = field(
         default_factory=lambda: MappingProxyType({})
     )
+    """Allocated wire option IDs mapped to `SelectOption` metadata."""
 
 
 def project_action(
@@ -223,7 +235,20 @@ def project_field_spec(
 def _resolve_target_choice_fields(
     specs: Mapping[str, FieldSpec], field_name: str | None
 ) -> tuple[str, ...]:
-    """Return the choice field names targeted by a `refresh_choices` call."""
+    """Return the choice field names targeted by a `refresh_choices` call.
+
+    Args:
+        specs: Schema mapping of field names to bound `FieldSpec`s.
+        field_name: Explicit choice field name, or `None` to select all dynamic
+            `ChoiceProvider` fields.
+
+    Returns:
+        Tuple of targeted field names.
+
+    Raises:
+        KeyError: If `field_name` is not defined in `specs`.
+        TypeError: If `field_name` does not refer to a `ChoiceFieldSpec`.
+    """
     if field_name is not None:
         if field_name not in specs:
             msg = f"Unknown field '{field_name}'"
@@ -251,7 +276,22 @@ def _build_form_field_state(
     choices: Sequence[FieldChoice[Any]] | None,
     disabled: bool,
 ) -> FormFieldState:
-    """Build and validate a lightweight `FormFieldState` for a `FieldSpec`."""
+    """Build and validate a lightweight `FormFieldState` for a `FieldSpec`.
+
+    Args:
+        spec: Bound `FieldSpec` for the form field.
+        default: Initial domain value (or `None` if unset).
+        choices: Optional pre-resolved choices for `ChoiceFieldSpec`.
+        disabled: Whether the control starts disabled.
+
+    Returns:
+        An immutable `FormFieldState` ready for form serialization.
+
+    Raises:
+        TypeError: If `choices` is given for a non-choice spec or `default`
+            has an incompatible type.
+        ValueError: If `default` violates constraints or is not an allowed choice.
+    """
     if isinstance(spec, EnumFieldSpec | ChoiceFieldSpec):
         resolved_opts = resolve_select_options(spec, choices)
         options: Mapping[int, SelectOption] = MappingProxyType(
@@ -358,6 +398,7 @@ class LiveSchemaBinding[T: FieldSchema]:
         schema_type = type(instance)
 
         action_map: dict[str, UIButtonField] = {}
+
         for bound_action in actions:
             uid = bound_action.spec.uid
 
@@ -368,6 +409,7 @@ class LiveSchemaBinding[T: FieldSchema]:
             action_map[uid] = project_action(bound_action, options=child_opts)
 
         field_map: dict[str, UIValueField] = {}
+
         for field_name, spec in specs.items():
             field_cb = (
                 partial(on_field_change, field_name)
@@ -403,8 +445,10 @@ class LiveSchemaBinding[T: FieldSchema]:
         )
 
         should_register = True if opts.auto_register is None else opts.auto_register
+
         if should_register:
             binding.register()
+
         return binding
 
     @property
@@ -502,6 +546,7 @@ class LiveSchemaBinding[T: FieldSchema]:
         """
         for name in _resolve_target_choice_fields(self._specs, field_name):
             ui_field = self._fields[name]
+
             if isinstance(ui_field, UISelectField):
                 await ui_field.refresh_choices(publish=publish)
 
@@ -587,11 +632,13 @@ class SchemaFormProjection[T: FieldSchema]:
 
         if isinstance(schema, FieldSchema):
             schema_cls = type(schema)
+
             for name in specs:
                 defaults[name] = getattr(schema, name)
 
         else:
             schema_cls = schema
+
             for dc_field in dc_fields(schema_cls):
                 if dc_field.default is not MISSING:
                     defaults[dc_field.name] = dc_field.default
@@ -605,6 +652,7 @@ class SchemaFormProjection[T: FieldSchema]:
                 defaults[key] = value
 
         field_map: dict[str, FormFieldState] = {}
+
         for field_name, spec in specs.items():
             choices = (
                 resolved_choices.get(field_name)
@@ -656,6 +704,7 @@ class SchemaFormProjection[T: FieldSchema]:
         """Refresh options from dynamic `ChoiceProvider`s without publishing events."""
         for name in _resolve_target_choice_fields(self._specs, field_name):
             spec = self._specs[name]
+
             if not isinstance(spec, ChoiceFieldSpec):
                 continue
 

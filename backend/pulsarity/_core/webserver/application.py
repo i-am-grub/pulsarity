@@ -21,7 +21,7 @@ from pulsarity import _native
 from pulsarity._core import ctx, database
 from pulsarity._core.events.server import ServerShutdown, ServerStartup, SystemHeartBeat
 from pulsarity._core.utils import background, config
-from pulsarity._core.webserver import http, websockets
+from pulsarity._core.webserver import routes, websockets
 from pulsarity._core.webserver._auth import PulsarityAuthBackend
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,7 @@ def generate_api_application() -> Starlette:
     ]
 
     return Starlette(
-        routes=http.ROUTES + websockets.ROUTES,
+        routes=routes.ROUTES + websockets.ROUTES,
         middleware=middleware,
     )
 

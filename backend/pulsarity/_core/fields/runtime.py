@@ -186,6 +186,7 @@ def build_schema_instance[T: FieldSchema](
         if spec is None:
             if ignore_invalid:
                 continue
+
             msg = f"Unknown field '{key}'"
             raise ValueError(msg)
 
@@ -194,6 +195,7 @@ def build_schema_instance[T: FieldSchema](
         except TypeError, ValueError:
             if ignore_invalid:
                 continue
+
             raise
 
     return schema(**validated)
@@ -232,6 +234,7 @@ def apply_schema_updates[T: FieldSchema](
     changed = frozenset(
         key for key, val in validated.items() if getattr(current, key) != val
     )
+
     if not changed:
         return current, frozenset()
 

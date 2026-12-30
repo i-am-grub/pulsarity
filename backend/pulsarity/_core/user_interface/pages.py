@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import InitVar, dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, final
 
 from pulsarity._core import ctx
 
@@ -10,19 +10,28 @@ if TYPE_CHECKING:
     from pulsarity._core.database.permission import SystemDefaultPerms
 
 
+@final
 @dataclass(eq=False, slots=True)
 class UIPage:
     """Plugin-defined user interface page / route registration."""
 
     uid: int = field(init=False)
+    """Unique page identifier assigned by `ctx.ui_registry`."""
 
     name: str
+    """URL-safe route segment identifying this page."""
 
     parent: InitVar[UIPage | str] = "admin"
+    """Parent page or route name under which this page is mounted."""
+
     parent_name: str = field(default="admin", init=False)
+    """Resolved route name of the parent page."""
 
     permission: SystemDefaultPerms | str | None = field(default=None, kw_only=True)
+    """Optional permission scope required to access this page."""
+
     auto_register: InitVar[bool] = field(default=False, kw_only=True)
+    """Whether to register the page automatically after initialization."""
 
     def __post_init__(
         self,

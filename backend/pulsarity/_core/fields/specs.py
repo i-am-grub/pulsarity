@@ -55,10 +55,22 @@ type ChoiceProvider[T: ChoiceValue] = Callable[
 
 
 def _is_choice_value_for_type(value: object, value_type: type[Any]) -> bool:
+    """Return whether `value` is compatible with choice `value_type`.
+
+    Args:
+        value: Candidate choice value.
+        value_type: Target scalar type (`str`, `int`, or `float`).
+
+    Returns:
+        `True` when `value` matches `value_type` (excluding `bool` for numeric
+        types and non-finite values for `float`).
+    """
     if value_type is str:
         return isinstance(value, str)
+
     if value_type is int:
         return isinstance(value, int) and not isinstance(value, bool)
+
     return (
         value_type is float
         and isinstance(value, (int, float))
@@ -70,22 +82,39 @@ def _is_choice_value_for_type(value: object, value_type: type[Any]) -> bool:
 def validate_static_choices[T: ChoiceValue](
     choices: Sequence[FieldChoice[T]], value_type: type[Any] | None = None
 ) -> tuple[FieldChoice[T], ...]:
-    """Validate and materialize a static sequence of `FieldChoice` items."""
+    """Validate and materialize a static sequence of `FieldChoice` items.
+
+    Args:
+        choices: Sequence of candidate `FieldChoice` options.
+        value_type: Optional expected scalar type for `choice.value`.
+
+    Returns:
+        Immutable tuple of validated `FieldChoice` entries.
+
+    Raises:
+        TypeError: If any entry is not a `FieldChoice` or mismatches `value_type`.
+        ValueError: If duplicate choice values are encountered.
+    """
     materialized = tuple(choices)
     seen_values: set[ChoiceValue] = set()
+
     for choice in materialized:
         if not isinstance(choice, FieldChoice):
             msg = "All choices must be FieldChoice instances"
             raise TypeError(msg)
+
         if value_type is not None and not _is_choice_value_for_type(
             choice.value, value_type
         ):
             msg = f"Choice value {choice.value!r} does not match {value_type.__name__}"
             raise TypeError(msg)
+
         if choice.value in seen_values:
             msg = f"Duplicate choice value: {choice.value!r}"
             raise ValueError(msg)
+
         seen_values.add(choice.value)
+
     return materialized
 
 
@@ -122,6 +151,7 @@ class IntFieldSpec:
         validate_display_name(self.display_name)
         validate_int_constraints(min=self.min, max=self.max, step=self.step)
         validate_bool_value(self.use_slider, name="use_slider")
+
         if self.use_slider and (self.min is None or self.max is None):
             msg = "use_slider requires both min and max"
             raise ValueError(msg)
@@ -142,6 +172,7 @@ class FloatFieldSpec:
         validate_display_name(self.display_name)
         validate_float_constraints(min=self.min, max=self.max, step=self.step)
         validate_bool_value(self.use_slider, name="use_slider")
+
         if self.use_slider and (self.min is None or self.max is None):
             msg = "use_slider requires both min and max"
             raise ValueError(msg)
@@ -159,6 +190,7 @@ class StrFieldSpec:
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
         validate_str_constraints(max_length=self.max_length)
+
         if not isinstance(self.text_format, TextFormat):
             msg = "text_format must be a TextFormat member"
             raise TypeError(msg)
@@ -222,13 +254,16 @@ class ChoiceFieldSpec[T: ChoiceValue]:
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
         validate_bool_value(self.allow_custom, name="allow_custom")
+
         if callable(self.choices):
             return
+
         if isinstance(self.choices, (str, bytes)) or not isinstance(
             self.choices, Sequence
         ):
             msg = "choices must be a Sequence of FieldChoice or a callable provider"
             raise TypeError(msg)
+
         object.__setattr__(
             self,
             "choices",
@@ -250,16 +285,33 @@ type FieldSpec = (
 
 
 def _validate_choice_value(spec: ChoiceFieldSpec[Any], value: object) -> ChoiceValue:
+    """Validate and normalize a candidate value for a `ChoiceFieldSpec`.
+
+    Args:
+        spec: Bound choice field specification.
+        value: Candidate value to validate.
+
+    Returns:
+        Normalized choice value (`float` when `spec.value_type` is `float`).
+
+    Raises:
+        TypeError: If `spec` is unbound or `value` mismatches `spec.value_type`.
+        ValueError: If static choices exclude `value` and `allow_custom=False`.
+    """
     value_type = spec.value_type
+
     if value_type is None:
         msg = f"{spec.display_name} choice field is not bound to a schema"
         raise TypeError(msg)
+
     if not _is_choice_value_for_type(value, value_type) or not isinstance(
         value, (str, int, float)
     ):
         msg = f"{spec.display_name} must be of type {value_type.__name__}"
         raise TypeError(msg)
+
     typed_val: ChoiceValue = float(value) if value_type is float else value
+
     if (
         not callable(spec.choices)
         and not spec.allow_custom
@@ -267,46 +319,68 @@ def _validate_choice_value(spec: ChoiceFieldSpec[Any], value: object) -> ChoiceV
     ):
         msg = f"{typed_val!r} is not a valid choice for {spec.display_name}"
         raise ValueError(msg)
+
     return typed_val
 
 
 def _validate_bool_spec(spec: BoolFieldSpec, value: object) -> bool:
+    """Validate a boolean value against `BoolFieldSpec`."""
     return validate_bool_value(value, name=spec.display_name)
 
 
 def _validate_int_spec(spec: IntFieldSpec, value: object) -> int:
+    """Validate an integer value against `IntFieldSpec` bounds and step."""
     return validate_int_value(
         value, name=spec.display_name, min=spec.min, max=spec.max, step=spec.step
     )
 
 
 def _validate_float_spec(spec: FloatFieldSpec, value: object) -> float:
+    """Validate a float value against `FloatFieldSpec` bounds and step."""
     return validate_float_value(
         value, name=spec.display_name, min=spec.min, max=spec.max, step=spec.step
     )
 
 
 def _validate_str_spec(spec: StrFieldSpec, value: object) -> str:
+    """Validate a string value against `StrFieldSpec` length constraints."""
     return validate_str_value(value, name=spec.display_name, max_length=spec.max_length)
 
 
 def _validate_date_spec(spec: DateFieldSpec, value: object) -> dt.date:
+    """Validate a `datetime.date` value against `DateFieldSpec`."""
     return validate_date_value(value, name=spec.display_name)
 
 
 def _validate_time_spec(spec: TimeFieldSpec, value: object) -> dt.time:
+    """Validate a `datetime.time` value against `TimeFieldSpec`."""
     return validate_time_value(value, name=spec.display_name)
 
 
 def _validate_datetime_spec(spec: DatetimeFieldSpec, value: object) -> dt.datetime:
+    """Validate a `datetime.datetime` value against `DatetimeFieldSpec`."""
     return validate_datetime_value(value, name=spec.display_name)
 
 
 def _validate_enum_spec(spec: EnumFieldSpec, value: object) -> Enum:
+    """Validate that `value` is a member of `spec.enum_type`.
+
+    Args:
+        spec: Bound enum field specification.
+        value: Candidate enum value.
+
+    Returns:
+        The validated enum member.
+
+    Raises:
+        TypeError: If `spec` is unbound or `value` is not an instance of
+            `spec.enum_type`.
+    """
     if spec.enum_type is None or not isinstance(value, spec.enum_type):
         enum_name = spec.enum_type.__name__ if spec.enum_type is not None else "Enum"
         msg = f"{spec.display_name} must be an instance of {enum_name}"
         raise TypeError(msg)
+
     return value
 
 

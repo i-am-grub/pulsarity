@@ -58,9 +58,16 @@ class RegisteredTimerSpec:
     """Registered timer interface class along with its static metadata and actions."""
 
     cls: type[TimerInterface[Any, Any, Any]]
+    """Concrete `TimerInterface` subclass registered for instantiation."""
+
     meta: TimerMeta
+    """Static `TimerMeta` declared on `cls`."""
+
     timer_actions: Mapping[str, ActionSpec]
+    """Read-only mapping of timer-level `@timer_action` specs keyed by UID."""
+
     node_actions: Mapping[str, ActionSpec]
+    """Read-only mapping of per-node `@node_action` specs keyed by UID."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -68,11 +75,22 @@ class ActiveTimerInfo:
     """Snapshot of an active timer instance managed by `TimerInterfaceManager`."""
 
     instance_id: uuid.UUID
+    """Unique UUID identifying the active timer instance."""
+
     uid: str
+    """Registered timer type identifier (`TimerMeta.uid`)."""
+
     index: int
+    """Zero-based track index (`0` is `PRIMARY`, `>= 1` is `SPLIT`)."""
+
     timer_mode: TimerMode
+    """Effective `TimerMode` derived from `index`."""
+
     connection_status: ConnectionStatus
+    """Most recently reported hardware connection status."""
+
     node_count: int
+    """Current number of hardware nodes exposed by the timer."""
 
 
 @dataclass(slots=True)
@@ -80,13 +98,28 @@ class _ActiveTimer:
     """Internal runtime record for an instantiated timer."""
 
     instance_id: uuid.UUID
+    """Unique UUID identifying this active timer instance."""
+
     uid: str
+    """Registered timer type identifier (`TimerMeta.uid`)."""
+
     spec: RegisteredTimerSpec
+    """Registered class, metadata, and action specs for this timer."""
+
     interface: TimerInterface[Any, Any, Any]
+    """Live `TimerInterface` instance."""
+
     sink: _TimerSink
+    """Per-instance emitter sink bound to `interface`."""
+
     index: int
+    """Current zero-based track index kept updated on reorder/removal."""
+
     connection_status: ConnectionStatus
+    """Latest hardware `ConnectionStatus` pushed through `sink`."""
+
     ui_binding: TimerUIBinding | None = None
+    """Attached UI projection coordinator, or `None` during startup/rollback."""
 
 
 @final
@@ -101,9 +134,16 @@ class _TimerSink:
         loop_thread_id: int,
     ) -> None:
         self._manager = manager
+        """Owning `TimerInterfaceManager` receiving emitted events."""
+
         self._loop_thread_id = loop_thread_id
+        """Thread ID of the asyncio event loop that started `manager`."""
+
         self._entry: _ActiveTimer | None = None
+        """Bound `_ActiveTimer` record set immediately after sink construction."""
+
         self._active = True
+        """Cleared by `deactivate()` to ignore late emissions after teardown."""
 
     def bind(self, entry: _ActiveTimer) -> None:
         """Bind this sink to its `_ActiveTimer` record."""
@@ -114,6 +154,11 @@ class _TimerSink:
         self._active = False
 
     def _check_thread(self) -> None:
+        """Verify that emitter calls occur on the manager's event loop thread.
+
+        Raises:
+            RuntimeError: If called from a thread other than `_loop_thread_id`.
+        """
         if threading.get_ident() != self._loop_thread_id:
             msg = "TimerEmitter methods must be called on the asyncio event loop thread"
             raise RuntimeError(msg)
@@ -121,8 +166,10 @@ class _TimerSink:
     def emit_lap(self, *, millis: int, node_index: int) -> None:
         """Emit a race-relative lap crossing timestamp for `node_index`."""
         self._check_thread()
+
         if not self._active or self._entry is None:
             return
+
         record = FullLapData(
             millis=millis,
             node_index=node_index,
@@ -134,8 +181,10 @@ class _TimerSink:
     def emit_signal(self, *, millis: int, node_index: int, value: float) -> None:
         """Emit a signal sample for `node_index`."""
         self._check_thread()
+
         if not self._active or self._entry is None:
             return
+
         record = FullSignalData(
             millis=millis,
             node_index=node_index,
@@ -148,32 +197,51 @@ class _TimerSink:
     def set_connection_status(self, status: ConnectionStatus) -> None:
         """Report a hardware connection status change."""
         self._check_thread()
+
         if not isinstance(status, ConnectionStatus):
             msg = "status must be a ConnectionStatus member"
             raise TypeError(msg)
+
         if not self._active or self._entry is None:
             return
+
         self._entry.connection_status = status
         self._manager._on_connection_status_changed(self._entry)
 
     def notify_nodes_changed(self) -> None:
         """Notify the manager that `timer.nodes` was updated by hardware."""
         self._check_thread()
+
         if not self._active or self._entry is None:
             return
+
         self._manager._on_nodes_changed(self._entry)
 
     def notify_settings_changed(self) -> None:
         """Notify the manager that `timer.timer_settings` changed on hardware."""
         self._check_thread()
+
         if not self._active or self._entry is None:
             return
+
         self._manager._on_settings_changed(self._entry)
 
 
 def _validate_schema_type(
     schema: object, expected_base: type[FieldSchema], label: str
 ) -> None:
+    """Ensure `schema` is a `@field_schema` subclass of `expected_base`.
+
+    Args:
+        schema: Candidate schema class from `TimerMeta`.
+        expected_base: Required base marker (`TimerConfig`, `TimerSettings`, or
+            `NodeSettings`).
+        label: Attribute name used in error messages.
+
+    Raises:
+        TypeError: If `schema` is not a `@field_schema` subclass of
+            `expected_base`.
+    """
     if (
         not isinstance(schema, type)
         or not issubclass(schema, expected_base)
@@ -186,28 +254,46 @@ def _validate_schema_type(
 def _collect_actions(
     interface: type[Any],
 ) -> tuple[Mapping[str, ActionSpec], Mapping[str, ActionSpec]]:
+    """Discover and validate `@timer_action` and `@node_action` methods on `interface`.
+
+    Args:
+        interface: Concrete `TimerInterface` class being registered.
+
+    Returns:
+        Tuple of `(timer_actions, node_actions)` immutable mappings keyed by UID.
+
+    Raises:
+        TypeError: If any decorated action is not an `async def` coroutine.
+        ValueError: If duplicate action UIDs exist within timer or node scope.
+    """
     timer_actions: dict[str, ActionSpec] = {}
     node_actions: dict[str, ActionSpec] = {}
 
     for attr_name, member in inspect.getmembers_static(interface):
         t_spec = getattr(member, _TIMER_ACTION_ATTR, None)
+
         if isinstance(t_spec, ActionSpec):
             if not inspect.iscoroutinefunction(member):
                 msg = f"Timer action '{attr_name}' must be an async method"
                 raise TypeError(msg)
+
             if t_spec.uid in timer_actions:
                 msg = f"Duplicate timer action uid '{t_spec.uid}'"
                 raise ValueError(msg)
+
             timer_actions[t_spec.uid] = replace(t_spec, attr_name=attr_name)
 
         n_spec = getattr(member, _NODE_ACTION_ATTR, None)
+
         if isinstance(n_spec, ActionSpec):
             if not inspect.iscoroutinefunction(member):
                 msg = f"Node action '{attr_name}' must be an async method"
                 raise TypeError(msg)
+
             if n_spec.uid in node_actions:
                 msg = f"Duplicate node action uid '{n_spec.uid}'"
                 raise ValueError(msg)
+
             node_actions[n_spec.uid] = replace(n_spec, attr_name=attr_name)
 
     return MappingProxyType(timer_actions), MappingProxyType(node_actions)
@@ -225,12 +311,20 @@ class TimerInterfaceManager:
     )
 
     _registered: ClassVar[dict[str, RegisteredTimerSpec]] = {}
+    """Class-level registry of `RegisteredTimerSpec` keyed by `TimerMeta.uid`."""
 
     def __init__(self) -> None:
         self._active_by_id: dict[uuid.UUID, _ActiveTimer] = {}
+        """Active timer records indexed by instance UUID."""
+
         self._ordered_timers: list[_ActiveTimer] = []
+        """Active timer records ordered by zero-based track index."""
+
         self._started: bool = False
+        """Whether `start()` has bound this manager to an active event loop."""
+
         self._loop_thread_id: int | None = None
+        """Thread ID of the asyncio event loop captured in `start()`."""
 
     @classmethod
     def register[T: TimerInterface[Any, Any, Any]](cls, interface: type[T]) -> type[T]:
@@ -281,6 +375,7 @@ class TimerInterfaceManager:
 
         for method_name in _REQUIRED_ASYNC_METHODS:
             member = getattr(interface, method_name, None)
+
             if not inspect.iscoroutinefunction(member):
                 msg = f"Timer interface method '{method_name}' must be async"
                 raise TypeError(msg)
@@ -292,6 +387,7 @@ class TimerInterfaceManager:
             timer_actions=timer_actions,
             node_actions=node_actions,
         )
+
         return interface
 
     @classmethod
@@ -324,18 +420,33 @@ class TimerInterfaceManager:
         if self._started:
             msg = "Timer instance manager already started"
             raise RuntimeError(msg)
+
         self._started = True
         self._loop_thread_id = threading.get_ident()
 
     def _reindex(self) -> None:
+        """Recompute zero-based `index` values across `_ordered_timers`."""
         for idx, entry in enumerate(self._ordered_timers):
             entry.index = idx
 
     def _get_active(self, uuid_: uuid.UUID) -> _ActiveTimer:
+        """Look up an active timer record by `uuid_`.
+
+        Args:
+            uuid_: Instance UUID of the active timer.
+
+        Returns:
+            The matching `_ActiveTimer` entry.
+
+        Raises:
+            KeyError: If no active timer exists for `uuid_`.
+        """
         entry = self._active_by_id.get(uuid_)
+
         if entry is None:
             msg = f"Timer instance '{uuid_}' is not active"
             raise KeyError(msg)
+
         return entry
 
     async def create_timer(
@@ -376,6 +487,7 @@ class TimerInterfaceManager:
             raise KeyError(msg)
 
         instance_id = uuid.uuid7() if uuid_ is None else uuid_
+
         if instance_id in self._active_by_id:
             msg = "Attempted to register with an already allocated uuid"
             raise RuntimeError(msg)
@@ -696,9 +808,11 @@ class TimerInterfaceManager:
             sync_timers_page_order(bindings, publish=True)
 
     def _on_lap(self, record: FullLapData) -> None:
+        """Forward an emitted lap crossing `record` to `ctx.race_manager`."""
         ctx.race_manager.status_aware_lap_record(record.node_index, record)
 
     def _on_signal(self, record: FullSignalData) -> None:
+        """Forward an emitted signal `record` to `ctx.race_manager`."""
         ctx.race_manager.status_aware_signal_record(record)
 
     def _on_connection_status_changed(self, entry: _ActiveTimer) -> None:

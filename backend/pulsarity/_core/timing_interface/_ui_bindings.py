@@ -43,8 +43,13 @@ class TimerBindingContext:
     """Static metadata and manager reference shared across a timer's UI bindings."""
 
     manager: TimerInterfaceManager
+    """Owning `TimerInterfaceManager` routing UI writebacks and actions."""
+
     timer_id: uuid.UUID
+    """Unique instance UUID of the bound timer."""
+
     spec: RegisteredTimerSpec
+    """Registered timer metadata and action specifications."""
 
 
 @dataclass(slots=True)
@@ -52,8 +57,13 @@ class _NodeUIState:
     """Mutable per-node UI binding and coalesced rebuild state for one timer."""
 
     bindings: list[LiveSchemaBinding[Any]]
+    """Ordered depth-1 `LiveSchemaBinding` instances for the timer's nodes."""
+
     rebuild_task: asyncio.Task[None] | None = None
+    """In-flight coalesced task rebuilding node bindings, if active."""
+
     rebuild_pending: bool = False
+    """Set by `sync_nodes()` and cleared by `_rebuild_nodes_loop()`."""
 
 
 def timer_tree_label(display_name: str, index: int) -> str:
@@ -221,11 +231,16 @@ class TimerUIBinding:
         node_bindings: list[LiveSchemaBinding[Any]],
     ) -> None:
         self._context = context
-        self._timer_binding = timer_binding
-        self._nodes = _NodeUIState(bindings=node_bindings)
+        """Static timer metadata and manager reference."""
 
-        # Set on detach() to guard late sync callbacks and abort in-flight rebuilds.
+        self._timer_binding = timer_binding
+        """Depth-0 `LiveSchemaBinding` for timer-level settings and actions."""
+
+        self._nodes = _NodeUIState(bindings=node_bindings)
+        """Per-node child bindings and coalesced rebuild coordination state."""
+
         self._detached: bool = False
+        """Set by `detach()` to guard late callbacks and abort rebuilds."""
 
     @classmethod
     async def attach(
@@ -389,6 +404,7 @@ class TimerUIBinding:
                 new_bindings,
             )
             self._nodes.bindings = new_bindings
+
             return
 
         self._nodes.rebuild_pending = True

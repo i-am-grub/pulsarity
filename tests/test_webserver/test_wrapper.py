@@ -7,7 +7,7 @@ import pytest_asyncio
 from httpx2 import ASGITransport, AsyncClient
 from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
-from pulsarity._core.webserver._wrapper import (
+from pulsarity._core.webserver.routes._wrapper import (
     PathDataModelType,
     ProtobufResponse,
     QueryDataModelType,

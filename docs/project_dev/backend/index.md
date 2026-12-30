@@ -7,7 +7,7 @@ reference section.
 
 ```mermaid
 flowchart LR
-    REST["REST API (webserver/http.py)"]
+    REST["REST API (webserver/routes/)"]
     WS["Event WebSockets (webserver/websockets.py)"]
     Events["Event Broker & Registry (events/)"]
     Race["Race Manager, State & Rulesets (race/)"]
@@ -60,7 +60,7 @@ flowchart LR
 
 ## Subsystems
 
--   **REST API (`webserver/http.py`):** Starlette HTTP routes mounted at `/api`
+-   **REST API (`webserver/routes/`):** Starlette HTTP routes mounted at `/api`
     with session/RBAC middleware and `@endpoint` Protobuf request/response
     mapping.
 -   **Event WebSockets & Broker (`webserver/websockets.py`, `events/`):**
