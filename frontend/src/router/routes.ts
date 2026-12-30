@@ -15,6 +15,8 @@ declare module "vue-router" {
 		readonly requiresAuth?: boolean;
 		/** Marks routes registered dynamically from `/api/ui-pages`. */
 		readonly isDynamic?: boolean;
+		/** When true, the route view renders its own ElementTreeContainer. */
+		readonly ownsElementTrees?: boolean;
 	}
 }
 
@@ -92,6 +94,18 @@ export const routes: readonly RouteRecordRaw[] = [
 				name: "race",
 				meta: { title: "Race" },
 				component: () => import("@/views/admin/AdminRunRaceView.vue"),
+			},
+			{
+				path: "timers",
+				name: "timers",
+				meta: { title: "Timers", ownsElementTrees: true },
+				component: () => import("@/views/admin/AdminTimerSettingsView.vue"),
+			},
+			{
+				path: "event-setup",
+				name: "event_setup",
+				meta: { title: "Event Setup" },
+				component: () => import("@/views/admin/AdminEventSetupView.vue"),
 			},
 		],
 	},

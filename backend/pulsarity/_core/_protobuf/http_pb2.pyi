@@ -1,3 +1,4 @@
+import pulsarity._core._protobuf.ui_pb2 as _ui_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
@@ -85,3 +86,119 @@ class LocalizationData(_message.Message):
     messages: _containers.ScalarMap[str, str]
     pluralization: _containers.ScalarMap[str, str]
     def __init__(self, messages: _Optional[_Mapping[str, str]] = ..., pluralization: _Optional[_Mapping[str, str]] = ...) -> None: ...
+
+class RegisteredTimer(_message.Message):
+    __slots__ = ("uid", "display_name", "description")
+    UID_FIELD_NUMBER: _ClassVar[int]
+    DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    uid: str
+    display_name: str
+    description: str
+    def __init__(self, uid: _Optional[str] = ..., display_name: _Optional[str] = ..., description: _Optional[str] = ...) -> None: ...
+
+class RegisteredTimers(_message.Message):
+    __slots__ = ("timers",)
+    TIMERS_FIELD_NUMBER: _ClassVar[int]
+    timers: _containers.RepeatedCompositeFieldContainer[RegisteredTimer]
+    def __init__(self, timers: _Optional[_Iterable[_Union[RegisteredTimer, _Mapping]]] = ...) -> None: ...
+
+class ActiveTimer(_message.Message):
+    __slots__ = ("id", "uid", "display_name", "index", "connection_status", "node_count")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    UID_FIELD_NUMBER: _ClassVar[int]
+    DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
+    INDEX_FIELD_NUMBER: _ClassVar[int]
+    CONNECTION_STATUS_FIELD_NUMBER: _ClassVar[int]
+    NODE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    uid: str
+    display_name: str
+    index: int
+    connection_status: str
+    node_count: int
+    def __init__(self, id: _Optional[str] = ..., uid: _Optional[str] = ..., display_name: _Optional[str] = ..., index: _Optional[int] = ..., connection_status: _Optional[str] = ..., node_count: _Optional[int] = ...) -> None: ...
+
+class ActiveTimers(_message.Message):
+    __slots__ = ("timers",)
+    TIMERS_FIELD_NUMBER: _ClassVar[int]
+    timers: _containers.RepeatedCompositeFieldContainer[ActiveTimer]
+    def __init__(self, timers: _Optional[_Iterable[_Union[ActiveTimer, _Mapping]]] = ...) -> None: ...
+
+class CreateTimerRequest(_message.Message):
+    __slots__ = ("uid", "config")
+    UID_FIELD_NUMBER: _ClassVar[int]
+    CONFIG_FIELD_NUMBER: _ClassVar[int]
+    uid: str
+    config: _ui_pb2.UIFormSubmission
+    def __init__(self, uid: _Optional[str] = ..., config: _Optional[_Union[_ui_pb2.UIFormSubmission, _Mapping]] = ...) -> None: ...
+
+class CreateTimerResponse(_message.Message):
+    __slots__ = ("id",)
+    ID_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    def __init__(self, id: _Optional[str] = ...) -> None: ...
+
+class ReorderTimersRequest(_message.Message):
+    __slots__ = ("timer_ids",)
+    TIMER_IDS_FIELD_NUMBER: _ClassVar[int]
+    timer_ids: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, timer_ids: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class RegisteredRuleset(_message.Message):
+    __slots__ = ("uid",)
+    UID_FIELD_NUMBER: _ClassVar[int]
+    uid: str
+    def __init__(self, uid: _Optional[str] = ...) -> None: ...
+
+class RegisteredRulesets(_message.Message):
+    __slots__ = ("rulesets",)
+    RULESETS_FIELD_NUMBER: _ClassVar[int]
+    rulesets: _containers.RepeatedCompositeFieldContainer[RegisteredRuleset]
+    def __init__(self, rulesets: _Optional[_Iterable[_Union[RegisteredRuleset, _Mapping]]] = ...) -> None: ...
+
+class RaceFormatData(_message.Message):
+    __slots__ = ("id", "name", "stage_time_sec", "random_stage_delay", "unlimited_time", "race_time_sec", "overtime_sec", "ruleset_id")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    STAGE_TIME_SEC_FIELD_NUMBER: _ClassVar[int]
+    RANDOM_STAGE_DELAY_FIELD_NUMBER: _ClassVar[int]
+    UNLIMITED_TIME_FIELD_NUMBER: _ClassVar[int]
+    RACE_TIME_SEC_FIELD_NUMBER: _ClassVar[int]
+    OVERTIME_SEC_FIELD_NUMBER: _ClassVar[int]
+    RULESET_ID_FIELD_NUMBER: _ClassVar[int]
+    id: int
+    name: str
+    stage_time_sec: int
+    random_stage_delay: int
+    unlimited_time: bool
+    race_time_sec: int
+    overtime_sec: int
+    ruleset_id: str
+    def __init__(self, id: _Optional[int] = ..., name: _Optional[str] = ..., stage_time_sec: _Optional[int] = ..., random_stage_delay: _Optional[int] = ..., unlimited_time: _Optional[bool] = ..., race_time_sec: _Optional[int] = ..., overtime_sec: _Optional[int] = ..., ruleset_id: _Optional[str] = ...) -> None: ...
+
+class RaceFormats(_message.Message):
+    __slots__ = ("formats",)
+    FORMATS_FIELD_NUMBER: _ClassVar[int]
+    formats: _containers.RepeatedCompositeFieldContainer[RaceFormatData]
+    def __init__(self, formats: _Optional[_Iterable[_Union[RaceFormatData, _Mapping]]] = ...) -> None: ...
+
+class RaceFormatRequest(_message.Message):
+    __slots__ = ("name", "stage_time_sec", "random_stage_delay", "unlimited_time", "race_time_sec", "overtime_sec", "ruleset_id", "custom_fields")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    STAGE_TIME_SEC_FIELD_NUMBER: _ClassVar[int]
+    RANDOM_STAGE_DELAY_FIELD_NUMBER: _ClassVar[int]
+    UNLIMITED_TIME_FIELD_NUMBER: _ClassVar[int]
+    RACE_TIME_SEC_FIELD_NUMBER: _ClassVar[int]
+    OVERTIME_SEC_FIELD_NUMBER: _ClassVar[int]
+    RULESET_ID_FIELD_NUMBER: _ClassVar[int]
+    CUSTOM_FIELDS_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    stage_time_sec: int
+    random_stage_delay: int
+    unlimited_time: bool
+    race_time_sec: int
+    overtime_sec: int
+    ruleset_id: str
+    custom_fields: _ui_pb2.UIFormSubmission
+    def __init__(self, name: _Optional[str] = ..., stage_time_sec: _Optional[int] = ..., random_stage_delay: _Optional[int] = ..., unlimited_time: _Optional[bool] = ..., race_time_sec: _Optional[int] = ..., overtime_sec: _Optional[int] = ..., ruleset_id: _Optional[str] = ..., custom_fields: _Optional[_Union[_ui_pb2.UIFormSubmission, _Mapping]] = ...) -> None: ...

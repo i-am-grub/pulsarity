@@ -302,6 +302,11 @@ class RaceRulesetManager:
         return ruleset_class
 
     @classmethod
+    def list_registered(cls) -> tuple[type[RaceRuleset[Any, Any]], ...]:
+        """Return all registered race ruleset classes."""
+        return tuple(cls._registered_ruleset.values())
+
+    @classmethod
     def get_ruleset(cls, ruleset_uid: str) -> type[RaceRuleset[Any, Any]]:
         """Gets the ruleset for the provided uid.
 

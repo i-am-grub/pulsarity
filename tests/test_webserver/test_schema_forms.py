@@ -1,0 +1,562 @@
+"""Vertical-slice HTTP tests for SchemaFormProjection timer and raceformat routes."""
+
+import uuid
+from typing import TYPE_CHECKING, ClassVar, final
+
+from pulsarity._core import ctx
+from pulsarity._core._protobuf import http_pb2, ui_pb2
+from pulsarity._core.database import Permission, RaceFormat, Role, RulesetField, User
+from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.fields import (
+    FieldChoice,
+    bool_field,
+    choice_field,
+    field_schema,
+    int_field,
+    str_field,
+)
+from pulsarity._core.race.ruleset import (
+    RaceRulesetManager,
+    RulesetCustomFields,
+    RulesetMeta,
+    SafeRaceFormat,
+    SlotResult,
+)
+from pulsarity._core.timing_interface.timer_interface import (
+    ConnectionStatus,
+    EmptyNodeSettings,
+    EmptyTimerSettings,
+    TimerConfig,
+    TimerEmitter,
+    TimerMeta,
+)
+from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
+from pulsarity._core.user_interface.elements import UIButtonField, UIElementTree
+from pulsarity._core.user_interface.value_field import UIValueField
+from pulsarity._core.webserver._status_codes import HTTPStatusCodes
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from httpx2 import AsyncClient
+    from pulsarity._core.timing_interface.timer_interface import FullLapData
+
+_PB_HEADER = {"Content-Type": "application/x-protobuf"}
+
+
+@field_schema
+class _DemoTimerConfig(TimerConfig):
+    """Test timer startup config schema."""
+
+    port: str = choice_field(
+        display_name="Serial Port",
+        choices=(
+            FieldChoice("USB 0", "/dev/ttyUSB0"),
+            FieldChoice("USB 1", "/dev/ttyUSB1"),
+        ),
+        allow_custom=True,
+    )
+    baud_rate: int = int_field(
+        default=115200,
+        display_name="Baud Rate",
+        min=9600,
+        max=921600,
+    )
+
+
+@final
+class _DemoTimerInterface:
+    """Minimal concrete TimerInterface for HTTP integration tests."""
+
+    __meta__: ClassVar[TimerMeta] = TimerMeta(
+        uid="demo_timer",
+        display_name="Demo Timer",
+        config_fields=_DemoTimerConfig,
+        timer_settings=EmptyTimerSettings,
+        node_settings=EmptyNodeSettings,
+    )
+
+    def __init__(self, config: _DemoTimerConfig, emitter: TimerEmitter) -> None:
+        self.config = config
+        self._emitter = emitter
+        self._status = ConnectionStatus.DISCONNECTED
+        self._timer_settings = EmptyTimerSettings()
+        self._nodes: tuple[EmptyNodeSettings, ...] = ()
+
+    @property
+    def connection_status(self) -> ConnectionStatus:
+        """Current connection state."""
+        return self._status
+
+    @property
+    def timer_settings(self) -> EmptyTimerSettings:
+        """Current timer settings."""
+        return self._timer_settings
+
+    @property
+    def nodes(self) -> tuple[EmptyNodeSettings, ...]:
+        """Current node settings."""
+        return self._nodes
+
+    async def start(self) -> None:
+        """Mark the timer connected."""
+        self._status = ConnectionStatus.CONNECTED
+
+    async def shutdown(self) -> None:
+        """Mark the timer disconnected."""
+        self._status = ConnectionStatus.DISCONNECTED
+
+    async def apply_timer_settings(
+        self, settings: EmptyTimerSettings, changed: frozenset[str]
+    ) -> None:
+        """Accept timer settings updates."""
+        _ = changed
+        self._timer_settings = settings
+
+    async def apply_node_settings(
+        self, node_index: int, settings: EmptyNodeSettings, changed: frozenset[str]
+    ) -> None:
+        """Accept node settings updates."""
+        _ = (node_index, settings, changed)
+
+
+@field_schema
+class _DemoRulesetFields(RulesetCustomFields):
+    """Test ruleset custom fields schema."""
+
+    holeshot: bool = bool_field(default=True, display_name="Holeshot")
+    goal_laps: int = int_field(default=3, display_name="Goal Laps", min=1, max=50)
+    tag: str = str_field(default="std", display_name="Tag", max_length=12)
+
+
+@final
+class _DemoRuleset:
+    """Minimal concrete RaceRuleset for HTTP integration tests."""
+
+    __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+        uid="demo_ruleset", fields=_DemoRulesetFields
+    )
+
+    def __init__(self, race_format: SafeRaceFormat[_DemoRulesetFields]) -> None:
+        self._format = race_format
+
+    def add_lap_record(self, slot: int, record: FullLapData) -> int | None:
+        """No-op lap record add."""
+        _ = (slot, record)
+        return None
+
+    def remove_lap_record(self, slot: int, key: int) -> None:
+        """No-op lap record remove."""
+
+    def is_slot_done(self, slot_num: int) -> bool:
+        """Always incomplete."""
+        _ = slot_num
+        return False
+
+    def all_slots_finished(self) -> bool:
+        """Always incomplete."""
+        return False
+
+    def get_race_results(self) -> Sequence[SlotResult[object]]:
+        """No results."""
+        return ()
+
+    def get_slot_result(self, slot_num: int) -> SlotResult[object] | None:
+        """No slot result."""
+        _ = slot_num
+        return None
+
+    def get_laps_iterable(self) -> Iterable[FullLapData]:
+        """No laps."""
+        return ()
+
+
+async def _login_restricted_user(
+    client: AsyncClient, permissions: Sequence[SystemDefaultPerms]
+) -> None:
+    """Create and authenticate a user with only `AUTHENTICATED` plus `permissions`."""
+    role = await Role.create(name=f"role-{uuid.uuid4().hex[:8]}")
+
+    for perm_val in (SystemDefaultPerms.AUTHENTICATED, *permissions):
+        perm = await Permission.get(value=perm_val)
+        await role.permissions.add(perm)
+
+    username = f"user_{uuid.uuid4().hex[:8]}"
+    password = "secret-password"
+    user = await User.create(username=username, reset_required=False)
+    await User.update_user_password_and_status(user.auth_id, password)
+    await user.roles.add(role)
+
+    login_msg = http_pb2.LoginRequest(username=username, password=password)
+    resp = await client.post(
+        "/login", content=login_msg.SerializeToString(), headers=_PB_HEADER
+    )
+    assert resp.status_code == HTTPStatusCodes.OK
+
+
+async def test_timer_schema_form_and_lifecycle_routes(
+    authed_client: AsyncClient,
+) -> None:
+    """Timer routes list types, project config forms, create, reorder, and delete."""
+    TimerInterfaceManager.register(_DemoTimerInterface)
+    ctx.timer_manager.start()
+
+    try:
+        reg_resp = await authed_client.get("/timers/registered")
+        assert reg_resp.status_code == HTTPStatusCodes.OK
+        reg_msg = http_pb2.RegisteredTimers.FromString(reg_resp.content)
+        assert [(t.uid, t.display_name) for t in reg_msg.timers] == [
+            ("demo_timer", "Demo Timer")
+        ]
+
+        form_resp = await authed_client.get("/timers/registered/demo_timer/config-form")
+        assert form_resp.status_code == HTTPStatusCodes.OK
+        form_msg = ui_pb2.UIFormSchema.FromString(form_resp.content)
+        assert [entry.name for entry in form_msg.fields] == ["port", "baud_rate"]
+        assert len(UIValueField._store) == 0
+        assert len(UIElementTree._store) == 0
+        assert len(UIButtonField._store) == 0
+
+        missing_form = await authed_client.get("/timers/registered/unknown/config-form")
+        assert missing_form.status_code == HTTPStatusCodes.NOT_FOUND
+
+        create_req_1 = http_pb2.CreateTimerRequest(
+            uid="demo_timer",
+            config=ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="port", value=ui_pb2.UIFormValue(option_id=0)
+                    ),
+                    ui_pb2.UIFormEntry(
+                        name="baud_rate", value=ui_pb2.UIFormValue(number=115200.0)
+                    ),
+                ]
+            ),
+        )
+        create_resp_1 = await authed_client.post(
+            "/timers", content=create_req_1.SerializeToString(), headers=_PB_HEADER
+        )
+        assert create_resp_1.status_code == HTTPStatusCodes.CREATED
+        timer_id_1 = http_pb2.CreateTimerResponse.FromString(create_resp_1.content).id
+
+        create_req_2 = http_pb2.CreateTimerRequest(
+            uid="demo_timer",
+            config=ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="port",
+                        value=ui_pb2.UIFormValue(custom_value="/dev/ttyACM0"),
+                    ),
+                ]
+            ),
+        )
+        create_resp_2 = await authed_client.post(
+            "/timers", content=create_req_2.SerializeToString(), headers=_PB_HEADER
+        )
+        assert create_resp_2.status_code == HTTPStatusCodes.CREATED
+        timer_id_2 = http_pb2.CreateTimerResponse.FromString(create_resp_2.content).id
+
+        active_resp = await authed_client.get("/timers")
+        assert active_resp.status_code == HTTPStatusCodes.OK
+        active = http_pb2.ActiveTimers.FromString(active_resp.content).timers
+        assert [t.id for t in active] == [timer_id_1, timer_id_2]
+        assert [t.index for t in active] == [0, 1]
+
+        reorder_resp = await authed_client.put(
+            "/timers/order",
+            content=http_pb2.ReorderTimersRequest(
+                timer_ids=[timer_id_2, timer_id_1]
+            ).SerializeToString(),
+            headers=_PB_HEADER,
+        )
+        assert reorder_resp.status_code == HTTPStatusCodes.NO_CONTENT
+
+        active_after = http_pb2.ActiveTimers.FromString(
+            (await authed_client.get("/timers")).content
+        ).timers
+        assert [t.id for t in active_after] == [timer_id_2, timer_id_1]
+
+        bad_reorder = await authed_client.put(
+            "/timers/order",
+            content=http_pb2.ReorderTimersRequest(
+                timer_ids=[timer_id_1]
+            ).SerializeToString(),
+            headers=_PB_HEADER,
+        )
+        assert bad_reorder.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+
+        del_resp_1 = await authed_client.delete(f"/timers/{timer_id_1}")
+        assert del_resp_1.status_code == HTTPStatusCodes.NO_CONTENT
+
+        del_missing = await authed_client.delete(f"/timers/{uuid.uuid4()}")
+        assert del_missing.status_code == HTTPStatusCodes.NOT_FOUND
+
+        del_bad_uuid = await authed_client.delete("/timers/not-a-uuid")
+        assert del_bad_uuid.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+
+        del_resp_2 = await authed_client.delete(f"/timers/{timer_id_2}")
+        assert del_resp_2.status_code == HTTPStatusCodes.NO_CONTENT
+        assert len(UIElementTree._store) == 0
+        assert len(UIValueField._store) == 0
+    finally:
+        await ctx.timer_manager.shutdown()
+
+
+async def test_create_timer_validation_and_unknown_uid(
+    authed_client: AsyncClient,
+) -> None:
+    """POST /timers returns 404 for unknown uid and 422 without leaking state."""
+    TimerInterfaceManager.register(_DemoTimerInterface)
+    ctx.timer_manager.start()
+
+    try:
+        unknown_req = http_pb2.CreateTimerRequest(uid="does_not_exist")
+        unknown_resp = await authed_client.post(
+            "/timers", content=unknown_req.SerializeToString(), headers=_PB_HEADER
+        )
+        assert unknown_resp.status_code == HTTPStatusCodes.NOT_FOUND
+
+        invalid_req = http_pb2.CreateTimerRequest(
+            uid="demo_timer",
+            config=ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="port", value=ui_pb2.UIFormValue(option_id=0)
+                    ),
+                    ui_pb2.UIFormEntry(
+                        name="baud_rate", value=ui_pb2.UIFormValue(number=100.0)
+                    ),
+                ]
+            ),
+        )
+        invalid_resp = await authed_client.post(
+            "/timers", content=invalid_req.SerializeToString(), headers=_PB_HEADER
+        )
+        assert invalid_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+        assert "Baud Rate" in invalid_resp.text
+        assert ctx.timer_manager.list_active() == ()
+        assert len(UIValueField._store) == 0
+        assert len(UIElementTree._store) == 0
+    finally:
+        await ctx.timer_manager.shutdown()
+
+
+async def test_timer_routes_enforce_rbac(client: AsyncClient) -> None:
+    """Timer endpoints return 403 when user lacks READ_TIMERS / WRITE_TIMERS."""
+    TimerInterfaceManager.register(_DemoTimerInterface)
+    await _login_restricted_user(client, ())
+
+    assert (
+        await client.get("/timers/registered")
+    ).status_code == HTTPStatusCodes.FORBIDDEN
+    assert (
+        await client.get("/timers/registered/demo_timer/config-form")
+    ).status_code == HTTPStatusCodes.FORBIDDEN
+    assert (await client.get("/timers")).status_code == HTTPStatusCodes.FORBIDDEN
+
+    create_payload = http_pb2.CreateTimerRequest(uid="demo_timer").SerializeToString()
+    assert (
+        await client.post("/timers", content=create_payload, headers=_PB_HEADER)
+    ).status_code == HTTPStatusCodes.FORBIDDEN
+    assert (
+        await client.delete(f"/timers/{uuid.uuid4()}")
+    ).status_code == HTTPStatusCodes.FORBIDDEN
+    assert (
+        await client.put(
+            "/timers/order",
+            content=http_pb2.ReorderTimersRequest().SerializeToString(),
+            headers=_PB_HEADER,
+        )
+    ).status_code == HTTPStatusCodes.FORBIDDEN
+
+
+async def test_raceformat_and_ruleset_schema_form_lifecycle(
+    authed_client: AsyncClient,
+) -> None:
+    """Ruleset and raceformat routes project forms, create, edit, and validate."""
+    RaceRulesetManager.register(_DemoRuleset)
+
+    rulesets_resp = await authed_client.get("/rulesets")
+    assert rulesets_resp.status_code == HTTPStatusCodes.OK
+    rulesets = http_pb2.RegisteredRulesets.FromString(rulesets_resp.content).rulesets
+    assert [r.uid for r in rulesets] == ["demo_ruleset"]
+
+    ruleset_form_resp = await authed_client.get("/rulesets/demo_ruleset/form")
+    assert ruleset_form_resp.status_code == HTTPStatusCodes.OK
+    ruleset_form = ui_pb2.UIFormSchema.FromString(ruleset_form_resp.content)
+    assert [e.name for e in ruleset_form.fields] == ["holeshot", "goal_laps", "tag"]
+    assert len(UIValueField._store) == 0
+
+    assert (
+        await authed_client.get("/rulesets/missing_ruleset/form")
+    ).status_code == HTTPStatusCodes.NOT_FOUND
+
+    create_req = http_pb2.RaceFormatRequest(
+        name="3-Lap Sprint",
+        stage_time_sec=5,
+        random_stage_delay=1000,
+        unlimited_time=False,
+        race_time_sec=120,
+        overtime_sec=15,
+        ruleset_id="demo_ruleset",
+        custom_fields=ui_pb2.UIFormSubmission(
+            entries=[
+                ui_pb2.UIFormEntry(
+                    name="holeshot", value=ui_pb2.UIFormValue(boolean=False)
+                ),
+                ui_pb2.UIFormEntry(
+                    name="goal_laps", value=ui_pb2.UIFormValue(number=5.0)
+                ),
+                ui_pb2.UIFormEntry(name="tag", value=ui_pb2.UIFormValue(text="sprint")),
+            ]
+        ),
+    )
+    create_resp = await authed_client.post(
+        "/raceformats", content=create_req.SerializeToString(), headers=_PB_HEADER
+    )
+    assert create_resp.status_code == HTTPStatusCodes.CREATED
+    created = http_pb2.RaceFormatData.FromString(create_resp.content)
+    assert created.name == "3-Lap Sprint"
+    assert created.stage_time_sec == 5
+    assert created.ruleset_id == "demo_ruleset"
+
+    list_resp = await authed_client.get("/raceformats")
+    assert list_resp.status_code == HTTPStatusCodes.OK
+    listed = http_pb2.RaceFormats.FromString(list_resp.content).formats
+    assert [f.id for f in listed] == [created.id]
+
+    edit_form_resp = await authed_client.get(f"/raceformats/{created.id}/form")
+    assert edit_form_resp.status_code == HTTPStatusCodes.OK
+    edit_form = ui_pb2.UIFormSchema.FromString(edit_form_resp.content)
+    by_name = {entry.name: entry.field for entry in edit_form.fields}
+    assert by_name["holeshot"].boolean is False
+    assert by_name["goal_laps"].number.value == 5.0
+    assert by_name["tag"].text.value == "sprint"
+    assert len(UIValueField._store) == 0
+
+    update_req = http_pb2.RaceFormatRequest(
+        name="5-Lap Main",
+        stage_time_sec=3,
+        random_stage_delay=500,
+        unlimited_time=True,
+        race_time_sec=0,
+        overtime_sec=0,
+        ruleset_id="demo_ruleset",
+        custom_fields=ui_pb2.UIFormSubmission(
+            entries=[
+                ui_pb2.UIFormEntry(
+                    name="holeshot", value=ui_pb2.UIFormValue(boolean=True)
+                ),
+                ui_pb2.UIFormEntry(
+                    name="goal_laps", value=ui_pb2.UIFormValue(number=10.0)
+                ),
+                ui_pb2.UIFormEntry(name="tag", value=ui_pb2.UIFormValue(text="main")),
+            ]
+        ),
+    )
+    update_resp = await authed_client.put(
+        f"/raceformats/{created.id}",
+        content=update_req.SerializeToString(),
+        headers=_PB_HEADER,
+    )
+    assert update_resp.status_code == HTTPStatusCodes.OK
+    updated = http_pb2.RaceFormatData.FromString(update_resp.content)
+    assert updated.name == "5-Lap Main"
+    assert updated.unlimited_time is True
+
+    stored_fields = {
+        row.name: row.value
+        for row in await RulesetField.filter(raceformat_id=created.id)
+    }
+    assert stored_fields == {"holeshot": True, "goal_laps": 10, "tag": "main"}
+
+    assert (
+        await authed_client.get("/raceformats/99999/form")
+    ).status_code == HTTPStatusCodes.NOT_FOUND
+    assert (
+        await authed_client.put(
+            "/raceformats/99999",
+            content=update_req.SerializeToString(),
+            headers=_PB_HEADER,
+        )
+    ).status_code == HTTPStatusCodes.NOT_FOUND
+    assert len(UIValueField._store) == 0
+
+
+async def test_raceformat_validation_errors_are_atomic(
+    authed_client: AsyncClient,
+) -> None:
+    """Invalid raceformat payloads return 422 without persisting partial DB rows."""
+    RaceRulesetManager.register(_DemoRuleset)
+
+    bad_custom_req = http_pb2.RaceFormatRequest(
+        name="Invalid Custom",
+        stage_time_sec=3,
+        random_stage_delay=0,
+        unlimited_time=False,
+        race_time_sec=60,
+        overtime_sec=0,
+        ruleset_id="demo_ruleset",
+        custom_fields=ui_pb2.UIFormSubmission(
+            entries=[
+                ui_pb2.UIFormEntry(
+                    name="goal_laps", value=ui_pb2.UIFormValue(number=999.0)
+                ),
+            ]
+        ),
+    )
+    bad_custom_resp = await authed_client.post(
+        "/raceformats", content=bad_custom_req.SerializeToString(), headers=_PB_HEADER
+    )
+    assert bad_custom_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+    assert "Goal Laps" in bad_custom_resp.text
+    assert await RaceFormat.all().count() == 0
+    assert await RulesetField.all().count() == 0
+
+    unknown_ruleset_req = http_pb2.RaceFormatRequest(
+        name="Unknown Ruleset",
+        stage_time_sec=3,
+        random_stage_delay=0,
+        unlimited_time=False,
+        race_time_sec=60,
+        overtime_sec=0,
+        ruleset_id="nonexistent",
+    )
+    unknown_resp = await authed_client.post(
+        "/raceformats",
+        content=unknown_ruleset_req.SerializeToString(),
+        headers=_PB_HEADER,
+    )
+    assert unknown_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+    assert await RaceFormat.all().count() == 0
+
+
+async def test_raceformat_routes_enforce_rbac(client: AsyncClient) -> None:
+    """Ruleset and raceformat routes return 403 without READ/WRITE_RACEFORMAT."""
+    RaceRulesetManager.register(_DemoRuleset)
+    await _login_restricted_user(client, ())
+
+    assert (await client.get("/rulesets")).status_code == HTTPStatusCodes.FORBIDDEN
+    assert (
+        await client.get("/rulesets/demo_ruleset/form")
+    ).status_code == HTTPStatusCodes.FORBIDDEN
+    assert (await client.get("/raceformats")).status_code == HTTPStatusCodes.FORBIDDEN
+    assert (
+        await client.get("/raceformats/1/form")
+    ).status_code == HTTPStatusCodes.FORBIDDEN
+
+    req_bytes = http_pb2.RaceFormatRequest(
+        name="Test",
+        stage_time_sec=3,
+        random_stage_delay=0,
+        unlimited_time=False,
+        race_time_sec=60,
+        overtime_sec=0,
+        ruleset_id="demo_ruleset",
+    ).SerializeToString()
+    assert (
+        await client.post("/raceformats", content=req_bytes, headers=_PB_HEADER)
+    ).status_code == HTTPStatusCodes.FORBIDDEN
+    assert (
+        await client.put("/raceformats/1", content=req_bytes, headers=_PB_HEADER)
+    ).status_code == HTTPStatusCodes.FORBIDDEN

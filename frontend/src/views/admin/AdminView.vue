@@ -101,8 +101,11 @@
 		<main>
 			<!-- Route view -->
 			<RouterView />
-			<!-- Tack on dynamic rendering to every admin path -->
-			<ElementTreeContainer :element-key="currentElementKey" />
+			<!-- Tack on dynamic rendering to admin paths that do not own their own container -->
+			<ElementTreeContainer
+				v-if="!route.meta.ownsElementTrees"
+				:element-key="currentElementKey"
+			/>
 		</main>
 	</div>
 </template>

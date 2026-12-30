@@ -104,7 +104,8 @@ background).
 | Status Code | `HTTPStatusCodes` Member | When Returned |
 | :--- | :--- | :--- |
 | `200` | `OK` | Successful `ProtobufResponse` or empty `Response`. |
-| `204` | `NO_CONTENT` | Entity lookup by ID or localization pack key not found. |
+| `201` | `CREATED` | Newly created timer instance or persisted `RaceFormat`. |
+| `204` | `NO_CONTENT` | Entity lookup by ID or localization pack key not found, or successful mutation without body. |
 | `400` | `BAD_REQUEST` | Protobuf `DecodeError`, `TypeError` in query/path model, or invalid password reset input. |
 | `401` | `UNAUTHORIZED` | Missing authentication (`requires_auth=True`) or invalid login/reset credentials. |
 | `403` | `FORBIDDEN` | Authenticated user lacks one or more required `UserPermission` scopes. |
@@ -167,6 +168,28 @@ returned elements by the caller's permissions via `ctx.user_permissions_ctx`.
 | `POST /value-fields/{id:int}` | `update_value_field` | `apply_value_update_message()` (`UIValueUpdateRequest` → `204` / `403` / `404` / `422`) | — |
 | `POST /button-fields/{id:int}/trigger` | `trigger_button_field` | `UIButtonField.trigger()` (`204` / `403` / `404` / `422`) | — |
 | `GET /all-elements` | `get_all_elements` | Aggregates `UIElementTree`, `UIMarkdownField`, `UIButtonField`, `UIValueField` | `UIData` |
+
+### Timers & Schema Forms (`protobuf/http.proto` + `protobuf/ui.proto`)
+
+Timer and race format form endpoints project `@field_schema` definitions via
+`SchemaFormProjection` without touching global `UIElement` stores. Validation
+failures (`TypeError` / `ValueError`) surface as `422` via
+`UserValidationError`.
+
+| Method & Path | Handler | Permission (`SystemDefaultPerms`) | Request / Path Model | Response Payload |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET /timers/registered` | `get_registered_timers` | `READ_TIMERS` | — | `http_pb2.RegisteredTimers` |
+| `GET /timers/registered/{uid:str}/config-form` | `get_timer_config_form` | `READ_TIMERS` | `UidParams` | `ui_pb2.UIFormSchema` (or `404`) |
+| `GET /timers` | `get_active_timers` | `READ_TIMERS` | — | `http_pb2.ActiveTimers` |
+| `POST /timers` | `create_timer` | `WRITE_TIMERS` | `CreateTimerRequest` | `http_pb2.CreateTimerResponse` (`201`, or `404`/`422`) |
+| `DELETE /timers/{id:str}` | `remove_timer` | `WRITE_TIMERS` | `TimerIdParams` | `204` (or `404`/`422`) |
+| `PUT /timers/order` | `reorder_timers` | `WRITE_TIMERS` | `ReorderTimersRequest` | `204` (or `422`) |
+| `GET /rulesets` | `get_registered_rulesets` | `READ_RACEFORMAT` | — | `http_pb2.RegisteredRulesets` |
+| `GET /rulesets/{uid:str}/form` | `get_ruleset_form` | `READ_RACEFORMAT` | `UidParams` | `ui_pb2.UIFormSchema` (or `404`) |
+| `GET /raceformats` | `get_raceformats` | `READ_RACEFORMAT` | — | `http_pb2.RaceFormats` |
+| `GET /raceformats/{id:int}/form` | `get_raceformat_form` | `READ_RACEFORMAT` | `LookupParams` | `ui_pb2.UIFormSchema` (or `404`) |
+| `POST /raceformats` | `create_raceformat` | `WRITE_RACEFORMAT` | `RaceFormatRequest` | `http_pb2.RaceFormatData` (`201`, or `422`) |
+| `PUT /raceformats/{id:int}` | `update_raceformat` | `WRITE_RACEFORMAT` | `LookupParams`, `RaceFormatRequest` | `http_pb2.RaceFormatData` (`200`, or `404`/`422`) |
 
 ---
 

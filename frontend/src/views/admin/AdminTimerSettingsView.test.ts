@@ -1,15 +1,27 @@
 import { create } from "@bufbuild/protobuf";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as httpModule from "@/api/http";
-import { getAllUIElements, type UIData } from "@/api/http";
+import {
+	createTimer,
+	getActiveTimers,
+	getAllUIElements,
+	getRegisteredTimers,
+	getTimerConfigForm,
+	removeTimer,
+	reorderTimers,
+	type UIData,
+} from "@/api/http";
 import {
 	FieldType,
 	NumberFieldDataSchema,
+	TextFieldDataSchema,
 	UIElementTreeEntrySchema,
 	UIElementTreeSchema,
 	UIElementType,
+	UIFormFieldSchema,
+	UIFormSchemaSchema,
 	UIValueFieldSchema,
 } from "@/protobuf/ui_pb";
 import { useUIElementStore } from "@/stores/ui_elements";
@@ -22,10 +34,22 @@ vi.mock("@/api/http", async (importOriginal) => {
 		getAllUIElements: vi.fn(),
 		updateUIValueField: vi.fn(),
 		triggerUIButtonField: vi.fn(),
+		getActiveTimers: vi.fn(),
+		getRegisteredTimers: vi.fn(),
+		getTimerConfigForm: vi.fn(),
+		createTimer: vi.fn(),
+		removeTimer: vi.fn(),
+		reorderTimers: vi.fn(),
 	};
 });
 
 const mockedGetAllUIElements = vi.mocked(getAllUIElements);
+const mockedGetActiveTimers = vi.mocked(getActiveTimers);
+const mockedGetRegisteredTimers = vi.mocked(getRegisteredTimers);
+const mockedGetTimerConfigForm = vi.mocked(getTimerConfigForm);
+const mockedCreateTimer = vi.mocked(createTimer);
+const mockedRemoveTimer = vi.mocked(removeTimer);
+const mockedReorderTimers = vi.mocked(reorderTimers);
 
 function makeTimerSnapshot(): UIData {
 	return {
@@ -72,6 +96,10 @@ function makeTimerSnapshot(): UIData {
 
 describe("AdminTimerSettingsView.vue", () => {
 	let wrapper: VueWrapper | undefined;
+
+	beforeEach(() => {
+		mockedGetActiveTimers.mockResolvedValue([]);
+	});
 
 	afterEach(() => {
 		wrapper?.unmount();
@@ -124,5 +152,108 @@ describe("AdminTimerSettingsView.vue", () => {
 		await flushPromises();
 
 		expect(wrapper.get('[role="alert"]').text()).toContain("network down");
+	});
+
+	it("opens Add Timer dialog, loads config SchemaForm, and submits createTimer", async () => {
+		const pinia = createPinia();
+		setActivePinia(pinia);
+		mockedGetAllUIElements.mockResolvedValueOnce(makeTimerSnapshot());
+		mockedGetRegisteredTimers.mockResolvedValueOnce([
+			{
+				uid: "serial_timer",
+				displayName: "Serial Timer",
+				description: undefined,
+			},
+		]);
+		mockedGetTimerConfigForm.mockResolvedValueOnce(
+			create(UIFormSchemaSchema, {
+				fields: [
+					create(UIFormFieldSchema, {
+						name: "port",
+						field: create(UIValueFieldSchema, {
+							elementId: 0,
+							visible: true,
+							fieldType: FieldType.TEXT,
+							label: "Serial Port",
+							value: {
+								case: "text",
+								value: create(TextFieldDataSchema, { value: "/dev/ttyUSB0" }),
+							},
+						}),
+					}),
+				],
+			}),
+		);
+		mockedCreateTimer.mockResolvedValueOnce("created-uuid");
+
+		wrapper = mount(AdminTimerSettingsView, {
+			global: { plugins: [pinia] },
+		});
+		await flushPromises();
+
+		await wrapper.get("header button").trigger("click");
+		await flushPromises();
+
+		expect(mockedGetRegisteredTimers).toHaveBeenCalledTimes(1);
+		expect(mockedGetTimerConfigForm).toHaveBeenCalledWith("serial_timer", {
+			signal: expect.any(AbortSignal),
+		});
+
+		await wrapper.get("dialog input[type='text']").setValue("/dev/ttyUSB2");
+		await wrapper.get("dialog form").trigger("submit");
+		await flushPromises();
+
+		expect(mockedCreateTimer).toHaveBeenCalledTimes(1);
+		const [uid, submission] = mockedCreateTimer.mock.calls[0] ?? [];
+		expect(uid).toBe("serial_timer");
+		expect(submission?.entries[0]?.name).toBe("port");
+		expect(submission?.entries[0]?.value?.value).toStrictEqual({
+			case: "text",
+			value: "/dev/ttyUSB2",
+		});
+	});
+
+	it("reorders and removes active timers via action buttons", async () => {
+		const pinia = createPinia();
+		setActivePinia(pinia);
+		mockedGetAllUIElements.mockResolvedValueOnce(makeTimerSnapshot());
+		mockedGetActiveTimers.mockResolvedValue([
+			{
+				id: "t-1",
+				uid: "demo",
+				displayName: "Demo",
+				index: 0,
+				connectionStatus: "CONNECTED",
+				nodeCount: 2,
+			},
+			{
+				id: "t-2",
+				uid: "demo",
+				displayName: "Demo",
+				index: 1,
+				connectionStatus: "CONNECTED",
+				nodeCount: 2,
+			},
+		]);
+		mockedReorderTimers.mockResolvedValueOnce();
+		mockedRemoveTimer.mockResolvedValueOnce();
+
+		wrapper = mount(AdminTimerSettingsView, {
+			global: { plugins: [pinia] },
+		});
+		await flushPromises();
+
+		const items = wrapper.findAll("ol li");
+		expect(items).toHaveLength(2);
+
+		const moveDownFirst = items[0]?.findAll("button")[1];
+		await moveDownFirst?.trigger("click");
+		await flushPromises();
+		expect(mockedReorderTimers).toHaveBeenCalledWith(["t-2", "t-1"]);
+
+		const removeSecond = items[1]?.findAll("button")[2];
+		await removeSecond?.trigger("click");
+		await flushPromises();
+		expect(mockedRemoveTimer).toHaveBeenCalledWith("t-2");
 	});
 });

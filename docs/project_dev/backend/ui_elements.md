@@ -291,14 +291,30 @@ Key behaviors to rely on when wiring forms:
 -   **Silent choice refresh:** Calling `await form.refresh_choices("port")`
     re-runs dynamic `ChoiceProvider`s with `publish=False` before re-serializing
     `form.to_message()`.
--   **Atomic validation:** `await form.validate_submission(values)` validates
-    all keys, types, constraints, and live `ChoiceProvider` membership before
+-   **Atomic protobuf decoding & validation:**
+    `form.decode_submission(ui_pb2.UIFormSubmission)` decodes wire
+    `UIFormEntry` / `UIFormValue` payloads (sharing `UIValueField`'s
+    `decode_protobuf_value` logic with live single-field updates) while
+    rejecting duplicate, unknown, or empty entries.
+    `await form.validate_protobuf_submission(submission)` (or
+    `await form.validate_submission(values)`) validates all keys, types,
+    constraints, and live `ChoiceProvider` membership atomically before
     constructing and returning the frozen `@field_schema` instance (or raising
-    `TypeError` / `ValueError` so the endpoint returns `422` without partial
-    mutations).
+    `TypeError` / `ValueError`, which REST handlers surface as `422` via
+    `UserValidationError` without partial mutations).
+-   **Wired REST endpoints:**
+    -   **Add Timer (`TimerConfig`):** `GET /api/timers/registered`,
+        `GET /api/timers/registered/{uid}/config-form`, `GET /api/timers`,
+        `POST /api/timers`, `DELETE /api/timers/{id}`, and
+        `PUT /api/timers/order`.
+    -   **Race Formats (`RulesetCustomFields`):** `GET /api/rulesets`,
+        `GET /api/rulesets/{uid}/form`, `GET /api/raceformats`,
+        `GET /api/raceformats/{id}/form`, `POST /api/raceformats`, and
+        `PUT /api/raceformats/{id}`.
 -   **Frontend rendering:** Fetch `UIFormSchema` into component-local state and
-    render each `UIFormField` directly with `<ValueField :field="entry.field"
-    />` (keyed by `entry.name`) without touching `useUIElementStore`. See
+    render it with `<SchemaForm :schema="formSchema" @submit="..." />` (which
+    renders each `UIFormField` via `<ValueField>` keyed by `entry.name` without
+    touching `useUIElementStore`). See
     [Dynamic UI Elements](../frontend/ui_elements.md).
 
 ## See also
