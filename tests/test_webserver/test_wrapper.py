@@ -1,11 +1,18 @@
 """Tests for HTTP endpoint wrapper signature validation and request handling."""
 
+from dataclasses import field
 from typing import TYPE_CHECKING, Any, override
 
 import pytest
 import pytest_asyncio
 from httpx2 import ASGITransport, AsyncClient
 from pulsarity._core._protobuf import http_pb2
+from pulsarity._core.fields import (
+    validate_bool_value,
+    validate_float_value,
+    validate_int_value,
+    validate_str_value,
+)
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes._wrapper import (
     PathDataModelType,
@@ -301,3 +308,163 @@ async def test_endpoint_error_status_codes(
         b"invalid" in content
     ):
         assert resp.text == "field value is out of range"
+
+
+@http_route_dataclass
+class _TypedPath(PathDataModelType):
+    """Typed path parameter model with an init=False slot."""
+
+    item_id: int
+    _cached: str = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        validate_int_value(self.item_id, name="item_id", min=1)
+        object.__setattr__(self, "_cached", f"id:{self.item_id}")
+
+
+@http_route_dataclass
+class _TypedQuery(QueryDataModelType):
+    """Typed query parameter model covering int, float, bool, and str fields."""
+
+    count: int = 1
+    ratio: float = 0.5
+    enabled: bool = False
+    label: str = "default"
+
+    def __post_init__(self) -> None:
+        validate_int_value(self.count, name="count", min=0)
+        validate_float_value(self.ratio, name="ratio", min=0.0, max=1.0)
+        validate_bool_value(self.enabled, name="enabled")
+        validate_str_value(self.label, name="label", max_length=10)
+
+
+@pytest_asyncio.fixture(name="typed_wrapper_client")
+async def _typed_wrapper_client() -> AsyncGenerator[AsyncClient]:
+    """Provide an ASGI client mounted to an endpoint with typed scalar coercion."""
+
+    @endpoint(
+        requires_auth=False,
+        query_model=_TypedQuery,
+        path_model=_TypedPath,
+    )
+    async def _typed_handler(query: _TypedQuery, path: _TypedPath) -> Response:
+        return Response(
+            f"{path.item_id}:{query.count}:{query.ratio}:{query.enabled}:{query.label}"
+        )
+
+    inner_app = Starlette(
+        routes=[
+            Route("/typed/{item_id}", _typed_handler),
+            Route("/typed-int/{item_id:int}", _typed_handler),
+        ]
+    )
+
+    async def _attach_empty_auth(scope: Any, receive: Any, send: Any) -> None:
+        scope["auth"] = type("_Auth", (), {"scopes": set()})()
+        await inner_app(scope, receive, send)
+
+    transport = ASGITransport(app=_attach_empty_auth)
+    async with AsyncClient(transport=transport, base_url="https://localhost") as client:
+        yield client
+
+
+@pytest.mark.parametrize(
+    ("url", "expected_text"),
+    [
+        pytest.param("/typed/7", "7:1:0.5:False:default", id="defaults"),
+        pytest.param(
+            "/typed-int/8?count=%2B5&ratio=0.25&enabled=true&label=ok",
+            "8:5:0.25:True:ok",
+            id="int-path-and-true-bool",
+        ),
+        pytest.param(
+            "/typed/3?count=0&ratio=1e-2&enabled=1",
+            "3:0:0.01:True:default",
+            id="scientific-float-and-1-bool",
+        ),
+        pytest.param(
+            "/typed/3?enabled=FALSE",
+            "3:1:0.5:False:default",
+            id="false-uppercase-bool",
+        ),
+        pytest.param(
+            "/typed/3?enabled=0",
+            "3:1:0.5:False:default",
+            id="zero-bool",
+        ),
+    ],
+)
+async def test_endpoint_coerces_typed_query_and_path_scalars(
+    typed_wrapper_client: AsyncClient,
+    url: str,
+    expected_text: str,
+) -> None:
+    """Coerce scalar query/path strings while preserving existing typed params."""
+    resp = await typed_wrapper_client.get(url)
+    assert resp.status_code == HTTPStatusCodes.OK
+    assert resp.text == expected_text
+
+
+@pytest.mark.parametrize(
+    ("url", "expected_status"),
+    [
+        pytest.param("/typed/abc", HTTPStatusCodes.BAD_REQUEST, id="non-int-path"),
+        pytest.param("/typed/0", HTTPStatusCodes.UNPROCESSABLE_CONTENT, id="zero-path"),
+        pytest.param("/typed/1?count=abc", HTTPStatusCodes.BAD_REQUEST, id="int-alpha"),
+        pytest.param("/typed/1?count=1.5", HTTPStatusCodes.BAD_REQUEST, id="int-float"),
+        pytest.param(
+            "/typed/1?count=1_000", HTTPStatusCodes.BAD_REQUEST, id="int-underscore"
+        ),
+        pytest.param(
+            "/typed/1?count=%205%20", HTTPStatusCodes.BAD_REQUEST, id="int-whitespace"
+        ),
+        pytest.param(
+            "/typed/1?count=-1",
+            HTTPStatusCodes.UNPROCESSABLE_CONTENT,
+            id="int-below-min",
+        ),
+        pytest.param(
+            "/typed/1?ratio=abc", HTTPStatusCodes.BAD_REQUEST, id="float-alpha"
+        ),
+        pytest.param(
+            "/typed/1?ratio=1_0.5", HTTPStatusCodes.BAD_REQUEST, id="float-underscore"
+        ),
+        pytest.param(
+            "/typed/1?ratio=%200.5%20",
+            HTTPStatusCodes.BAD_REQUEST,
+            id="float-whitespace",
+        ),
+        pytest.param("/typed/1?ratio=", HTTPStatusCodes.BAD_REQUEST, id="float-empty"),
+        pytest.param(
+            "/typed/1?ratio=nan", HTTPStatusCodes.UNPROCESSABLE_CONTENT, id="float-nan"
+        ),
+        pytest.param(
+            "/typed/1?ratio=inf", HTTPStatusCodes.UNPROCESSABLE_CONTENT, id="float-inf"
+        ),
+        pytest.param(
+            "/typed/1?ratio=1.5",
+            HTTPStatusCodes.UNPROCESSABLE_CONTENT,
+            id="float-above-max",
+        ),
+        pytest.param(
+            "/typed/1?enabled=yes", HTTPStatusCodes.BAD_REQUEST, id="bool-yes"
+        ),
+        pytest.param("/typed/1?enabled=2", HTTPStatusCodes.BAD_REQUEST, id="bool-two"),
+        pytest.param(
+            "/typed/1?label=too-long-label",
+            HTTPStatusCodes.UNPROCESSABLE_CONTENT,
+            id="str-too-long",
+        ),
+        pytest.param(
+            "/typed/1?unknown=1", HTTPStatusCodes.BAD_REQUEST, id="extra-query-param"
+        ),
+    ],
+)
+async def test_endpoint_typed_coercion_error_status_codes(
+    typed_wrapper_client: AsyncClient,
+    url: str,
+    expected_status: HTTPStatusCodes,
+) -> None:
+    """Return 400 on bad scalar literals and 422 on non-finite or invalid values."""
+    resp = await typed_wrapper_client.get(url)
+    assert resp.status_code == expected_status

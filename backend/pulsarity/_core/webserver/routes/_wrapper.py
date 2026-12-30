@@ -5,14 +5,20 @@ from __future__ import annotations
 import functools
 import inspect
 import logging
+import math
+import re
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
+    Any,
+    Final,
     NamedTuple,
     Self,
     dataclass_transform,
     final,
+    get_type_hints,
     override,
 )
 
@@ -34,6 +40,16 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+type _ParamCoercer = Callable[[str, str], Any]
+
+_INT_PARAM_RE: Final = re.compile(r"[+-]?[0-9]+")
+_BOOL_PARAM_VALUES: Final[dict[str, bool]] = {
+    "true": True,
+    "1": True,
+    "false": False,
+    "0": False,
+}
 
 
 class UserValidationError(Exception):
@@ -98,10 +114,80 @@ class RequestModelType(_HttpModel, ABC):
         """Generate a request instance from recieved bytes."""
 
 
+def _coerce_int_param(raw: str, name: str) -> int:
+    """Coerce a strict ASCII base-10 integer string from query or path params."""
+    if _INT_PARAM_RE.fullmatch(raw) is None:
+        msg = f"{name} must be an integer"
+        raise TypeError(msg)
+
+    return int(raw)
+
+
+def _coerce_float_param(raw: str, name: str) -> float:
+    """Coerce a finite floating-point string from query or path params."""
+    if not raw or raw != raw.strip() or "_" in raw:
+        msg = f"{name} must be a number"
+        raise TypeError(msg)
+
+    try:
+        value = float(raw)
+    except ValueError as ex:
+        msg = f"{name} must be a number"
+        raise TypeError(msg) from ex
+
+    if not math.isfinite(value):
+        msg = f"{name} must be finite"
+        raise ValueError(msg)
+
+    return value
+
+
+def _coerce_bool_param(raw: str, name: str) -> bool:
+    """Coerce a boolean string literal (`true`/`false`/`1`/`0`) from params."""
+    parsed = _BOOL_PARAM_VALUES.get(raw.lower())
+
+    if parsed is None:
+        msg = f"{name} must be a boolean"
+        raise TypeError(msg)
+
+    return parsed
+
+
+_PARAM_COERCERS: dict[type[Any], _ParamCoercer] = {
+    int: _coerce_int_param,
+    float: _coerce_float_param,
+    bool: _coerce_bool_param,
+}
+
+
+class _MappingModelSpec[T: _HttpModel](NamedTuple):
+    """Pre-resolved query or path model class and scalar string coercers."""
+
+    model: type[T]
+    coercers: Mapping[str, _ParamCoercer]
+
+
+def _build_mapping_spec[T: _HttpModel](model_cls: type[T]) -> _MappingModelSpec[T]:
+    """Resolve scalar parameter coercers once for a query or path model."""
+    hints = get_type_hints(model_cls)
+    coercers: dict[str, _ParamCoercer] = {}
+
+    for f in fields(model_cls):
+        if not f.init:
+            continue
+
+        ann = hints.get(f.name)
+
+        if ann is not None and (coercer := _PARAM_COERCERS.get(ann)) is not None:
+            coercers[f.name] = coercer
+
+    return _MappingModelSpec(model=model_cls, coercers=MappingProxyType(coercers))
+
+
 class _ValModels(NamedTuple):
     request: type[RequestModelType] | None
-    query: type[QueryDataModelType] | None
-    path: type[PathDataModelType] | None
+    query: _MappingModelSpec[QueryDataModelType] | None
+    path: _MappingModelSpec[PathDataModelType] | None
 
 
 def endpoint(
@@ -141,7 +227,11 @@ def endpoint(
         _validate_compatibility(func, query_model, function_kwargs, "query")
         _validate_compatibility(func, path_model, function_kwargs, "path")
 
-        models = _ValModels(request_model, query_model, path_model)
+        models = _ValModels(
+            request_model,
+            _build_mapping_spec(query_model) if query_model is not None else None,
+            _build_mapping_spec(path_model) if path_model is not None else None,
+        )
 
         if requires_auth:
 
@@ -208,14 +298,33 @@ def _validate_compatibility(
         raise KeyError(msg)
 
 
+def _coerce_mapping_params(
+    coercers: Mapping[str, _ParamCoercer],
+    raw_params: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Coerce raw string query/path values using pre-resolved field coercers."""
+    coerced: dict[str, Any] = {}
+
+    for key, val in raw_params.items():
+        coercer = coercers.get(key)
+
+        if coercer is not None and isinstance(val, str):
+            coerced[key] = coercer(val, key)
+        else:
+            coerced[key] = val
+
+    return coerced
+
+
 def _parse_mapping_model[T: _HttpModel](
-    model_cls: type[T],
-    raw_params: Mapping[str, str],
+    spec: _MappingModelSpec[T],
+    raw_params: Mapping[str, Any],
     label: str,
 ) -> T:
     """Instantiate a query or path model, mapping type/value errors to HTTP 400/422."""
     try:
-        return model_cls(**raw_params)
+        coerced = _coerce_mapping_params(spec.coercers, raw_params)
+        return spec.model(**coerced)
     except TypeError as ex:
         detail = f"{label} data used improper types"
         raise HTTPException(HTTPStatusCodes.BAD_REQUEST, detail) from ex

@@ -60,7 +60,7 @@ sequenceDiagram
         Note right of Model: DecodeError -> 400 / ValueError -> 422
     end
     alt query_model / path_model configured
-        Ep->>Model: model(**request.query_params / **request.path_params)
+        Ep->>Model: coerce scalar strings (int/float/bool) -> model(**params)
         Note right of Model: TypeError -> 400 / ValueError -> 422
     end
     Ep->>Handler: await ensure_async(func, **validated_kwargs)
@@ -84,9 +84,18 @@ dataclasses) and inherit from one of three base classes:
 
 | Base Class | Source | Construction | Validation Errors |
 | :--- | :--- | :--- | :--- |
-| `RequestModelType` | Raw request body (`bytes`) | Abstract `@classmethod from_protobuf(cls, data: bytes) -> Self` parses `*_pb2.<Msg>.FromString(data)` | `DecodeError` → `400`; `ValueError` → `422` |
-| `QueryDataModelType` | `request.query_params` | `model(**request.query_params)` | `TypeError` → `400`; `ValueError` → `422` |
-| `PathDataModelType` | `request.path_params` | `model(**request.path_params)` | `TypeError` → `400`; `ValueError` → `422` |
+| `RequestModelType` | Raw request body (`bytes`) | Abstract `@classmethod from_protobuf(cls, data: bytes) -> Self` parses `*_pb2.<Msg>.FromString(data)` | `DecodeError` or `TypeError` → `400`; `ValueError` → `422` |
+| `QueryDataModelType` | `request.query_params` | Pre-resolved scalar coercion (`int`, `float`, `bool`) on string params, then `model(**coerced)` | `TypeError` (bad literal, missing/extra key) → `400`; `ValueError` (constraints, non-finite float) → `422` |
+| `PathDataModelType` | `request.path_params` | Pre-resolved scalar coercion (`int`, `float`, `bool`) on string params, then `model(**coerced)` | `TypeError` (bad literal, missing/extra key) → `400`; `ValueError` (constraints, non-finite float) → `422` |
+
+At decoration time, `@endpoint(...)` resolves scalar coercers once from each
+query/path model's type annotations via `typing.get_type_hints()` (`int` accepts
+strict ASCII base-10 literals, `float` accepts finite floats without whitespace
+or underscores, and `bool` accepts case-insensitive `true`/`false`/`1`/`0`).
+Route models in `backend/pulsarity/_core/webserver/routes/_models.py` reuse the
+primitive validators (`validate_int_value`, `validate_bool_value`,
+`validate_str_value`) from `pulsarity._core.fields` inside `__post_init__`
+rather than duplicating type and range checks.
 
 Handlers can also read the active `PulsarityRequest` and `set[str]` permission
 scopes via `ctx.request_ctx.get()` and `ctx.user_permissions_ctx.get()`
@@ -203,8 +212,10 @@ Timer and race format form endpoints project `@field_schema` definitions via
 2.  **Define route models** in
     `backend/pulsarity/_core/webserver/routes/_models.py`
     decorated with `@http_route_dataclass` (inheriting from `RequestModelType`,
-    `QueryDataModelType`, or `PathDataModelType`), raising `ValueError` in
-    `__post_init__` for validation failures.
+    `QueryDataModelType`, or `PathDataModelType`), validating fields in
+    `__post_init__` using the shared primitive validators from
+    `pulsarity._core.fields` (raising `ValueError` for constraint failures and
+    `TypeError` for improper types).
 3.  **Implement the handler** with `@endpoint(...)`, specifying required
     `SystemDefaultPerms` / `UserPermission` scopes, `requires_auth`, and
     matching `request` / `query` / `path` arguments. Return

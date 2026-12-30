@@ -189,6 +189,30 @@ async def test_get_pilots(authed_client: AsyncClient) -> None:
     assert [p.display_callsign for p in pilots] == ["foo", "bar"]
 
 
+async def test_get_pilots_pagination_and_validation(authed_client: AsyncClient) -> None:
+    """GET /pilots supports cursor/limit coercion and rejects invalid parameters."""
+    await Pilot.bulk_create(
+        [Pilot(callsign="alpha"), Pilot(callsign="beta"), Pilot(callsign="gamma")]
+    )
+
+    page = await authed_client.get("/pilots?cursor=1&limit=1")
+    assert page.status_code == HTTPStatusCodes.OK
+    pilots = database_pb2.Pilots.FromString(page.content).pilots
+    assert [(p.id, p.display_callsign) for p in pilots] == [(2, "beta")]
+
+    bad_type = await authed_client.get("/pilots?limit=abc")
+    assert bad_type.status_code == HTTPStatusCodes.BAD_REQUEST
+
+    bad_limit = await authed_client.get("/pilots?limit=0")
+    assert bad_limit.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+
+    bad_cursor = await authed_client.get("/pilots?cursor=-1")
+    assert bad_cursor.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+
+    bad_lookup = await authed_client.get("/pilots/0")
+    assert bad_lookup.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+
+
 async def test_get_event(authed_client: AsyncClient, basic_event: RaceEvent) -> None:
     """GET /events/{id} returns the matching race event."""
     response = await authed_client.get("/events/1")

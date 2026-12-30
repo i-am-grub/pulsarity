@@ -591,6 +591,43 @@ async def test_raceformat_validation_errors_are_atomic(
     assert unknown_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
     assert await RaceFormat.all().count() == 0
 
+    blank_name_req = http_pb2.RaceFormatRequest(
+        name="   ",
+        stage_time_sec=3,
+        random_stage_delay=0,
+        unlimited_time=False,
+        race_time_sec=60,
+        overtime_sec=0,
+        ruleset_id="demo_ruleset",
+    )
+    blank_name_resp = await authed_client.post(
+        "/raceformats",
+        content=blank_name_req.SerializeToString(),
+        headers=_PB_HEADER,
+    )
+    assert blank_name_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+    assert await RaceFormat.all().count() == 0
+
+    padded_req = http_pb2.RaceFormatRequest(
+        name="  Padded Sprint  ",
+        stage_time_sec=3,
+        random_stage_delay=0,
+        unlimited_time=False,
+        race_time_sec=60,
+        overtime_sec=-1,
+        ruleset_id="  demo_ruleset  ",
+    )
+    padded_resp = await authed_client.post(
+        "/raceformats",
+        content=padded_req.SerializeToString(),
+        headers=_PB_HEADER,
+    )
+    assert padded_resp.status_code == HTTPStatusCodes.CREATED
+    created_padded = http_pb2.RaceFormatData.FromString(padded_resp.content)
+    assert created_padded.name == "Padded Sprint"
+    assert created_padded.ruleset_id == "demo_ruleset"
+    assert created_padded.overtime_sec == -1
+
 
 async def test_raceformat_routes_enforce_rbac(client: AsyncClient) -> None:
     """Ruleset and raceformat routes return 403 without READ/WRITE_RACEFORMAT."""

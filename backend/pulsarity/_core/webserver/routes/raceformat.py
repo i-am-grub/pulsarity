@@ -167,13 +167,13 @@ async def create_raceformat(request: RaceFormatRequest) -> Response:
 
     async with in_transaction(RaceFormat._meta.default_connection):
         raceformat = await RaceFormat.create(
-            name=request.name.strip(),
+            name=request.name,
             stage_time_sec=request.stage_time_sec,
             random_stage_delay=request.random_stage_delay,
             unlimited_time=request.unlimited_time,
             race_time_sec=request.race_time_sec,
             overtime_sec=request.overtime_sec,
-            ruleset_id=request.ruleset_id.strip(),
+            ruleset_id=request.ruleset_id,
         )
 
         if serialized_fields:
@@ -208,13 +208,13 @@ async def update_raceformat(
     serialized_fields = await _validate_raceformat_custom_fields(request)
 
     async with in_transaction(RaceFormat._meta.default_connection):
-        raceformat.name = request.name.strip()
+        raceformat.name = request.name
         raceformat.stage_time_sec = request.stage_time_sec
         raceformat.random_stage_delay = request.random_stage_delay
         raceformat.unlimited_time = request.unlimited_time
         raceformat.race_time_sec = request.race_time_sec
         raceformat.overtime_sec = request.overtime_sec
-        raceformat.ruleset_id = request.ruleset_id.strip()
+        raceformat.ruleset_id = request.ruleset_id
         await raceformat.save()
 
         await RulesetField.filter(raceformat=raceformat).delete()
