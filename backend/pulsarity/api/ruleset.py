@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 __all__ = (
     "CombinedMetrics",
     "ConsecutiveMetric",
+    "FullLapData",
     "RaceRuleset",
     "RulesetCustomFields",
     "RulesetMeta",
@@ -55,6 +56,7 @@ __all__ = (
     "SoloResultData",
     "SoloRuleset",
     "SoloRulesetFields",
+    "TimerMode",
     "calculate_average_lap_time_ms",
     "calculate_combined_metrics",
     "calculate_fastest_consecutive_metric",

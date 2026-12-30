@@ -98,13 +98,13 @@ from typing import ClassVar
 
 from pulsarity.api.fields import bool_field, field_schema
 from pulsarity.api.ruleset import (
+    FullLapData,
     RulesetCustomFields,
     RulesetMeta,
     SafeRaceFormat,
     SlotResult,
     register_ruleset,
 )
-from pulsarity.api.timing import FullLapData
 
 
 @field_schema

@@ -39,10 +39,10 @@ from pulsarity._core.fields import (
     validate_field_value,
     validate_schema_values,
 )
-from pulsarity.api.fields import FieldSchema as ApiFieldSchema
 from pulsarity.api.fields import bool_field as api_bool_field
 from pulsarity.api.fields import field_schema as api_field_schema
 from pulsarity.api.fields import int_field as api_int_field
+from pulsarity.api.ruleset import RulesetCustomFields
 
 
 class _Band(Enum):
@@ -814,7 +814,7 @@ def test_public_api_fields_dataclass_transform() -> None:
     """pulsarity.api.fields preserves PEP 681 @dataclass_transform typing."""
 
     @api_field_schema
-    class _ApiSchema(ApiFieldSchema):
+    class _ApiSchema(RulesetCustomFields):
         enabled: bool = api_bool_field(default=True, display_name="Enabled")
         count: int = api_int_field(display_name="Count", min=1)
 

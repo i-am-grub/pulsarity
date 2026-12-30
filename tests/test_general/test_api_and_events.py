@@ -20,7 +20,6 @@ from pulsarity._core.race.ruleset import (
 from pulsarity._core.timing_interface.timer_interface import (
     ConnectionStatus,
     FullLapData,
-    FullSignalData,
     TimerMode,
 )
 from pulsarity._core.user_interface.elements import UIButtonField
@@ -72,12 +71,26 @@ async def test_api_events_unregister_stops_callback() -> None:
 
 def test_api_fields_reexports_public_contract_without_core_internals() -> None:
     """pulsarity.api.fields exports every symbol in __all__ and hides internals."""
-    assert len(api_fields.__all__) > 0
-    for name in api_fields.__all__:
+    expected = (
+        "ChoiceProvider",
+        "FieldChoice",
+        "TextFormat",
+        "bool_field",
+        "choice_field",
+        "date_field",
+        "datetime_field",
+        "enum_field",
+        "field_schema",
+        "float_field",
+        "int_field",
+        "str_field",
+        "time_field",
+    )
+    assert api_fields.__all__ == expected
+    for name in expected:
         assert hasattr(api_fields, name), f"Missing exported symbol: {name}"
 
     assert api_fields.field_schema is core_fields.field_schema
-    assert api_fields.FieldSchema is core_fields.FieldSchema
     assert api_fields.bool_field is core_fields.bool_field
     assert api_fields.int_field is core_fields.int_field
     assert api_fields.float_field is core_fields.float_field
@@ -88,31 +101,97 @@ def test_api_fields_reexports_public_contract_without_core_internals() -> None:
     assert api_fields.enum_field is core_fields.enum_field
     assert api_fields.choice_field is core_fields.choice_field
     assert api_fields.TextFormat is core_fields.TextFormat
-    assert not hasattr(api_fields, "validate_field_value")
-    assert not hasattr(api_fields, "build_schema_instance")
-    assert not hasattr(api_fields, "apply_schema_updates")
+
+    removed_and_internal = (
+        "BoolFieldSpec",
+        "IntFieldSpec",
+        "FloatFieldSpec",
+        "StrFieldSpec",
+        "DateFieldSpec",
+        "TimeFieldSpec",
+        "DatetimeFieldSpec",
+        "EnumFieldSpec",
+        "ChoiceFieldSpec",
+        "FieldSpec",
+        "FieldSchema",
+        "ChoiceValue",
+        "FieldValue",
+        "validate_field_value",
+        "build_schema_instance",
+        "apply_schema_updates",
+        "get_field_specs",
+        "is_field_schema",
+        "resolve_field_choices",
+        "resolve_schema_choices",
+        "validate_schema_values",
+        "has_dynamic_choices",
+    )
+    for name in removed_and_internal:
+        assert not hasattr(api_fields, name), f"Unexpected exposed symbol: {name}"
 
 
 def test_api_timing_reexports_public_contract_without_core_internals() -> None:
     """pulsarity.api.timing exports every symbol in __all__ and hides managers."""
-    assert len(api_timing.__all__) > 0
-    for name in api_timing.__all__:
+    expected = (
+        "ConnectionStatus",
+        "EmptyConfig",
+        "EmptyNodeSettings",
+        "EmptyTimerSettings",
+        "NodeSettings",
+        "TimerConfig",
+        "TimerEmitter",
+        "TimerInterface",
+        "TimerMeta",
+        "TimerSettings",
+        "node_action",
+        "register_timer",
+        "timer_action",
+    )
+    assert api_timing.__all__ == expected
+    for name in expected:
         assert hasattr(api_timing, name), f"Missing exported symbol: {name}"
 
-    assert api_timing.FullLapData is FullLapData
-    assert api_timing.FullSignalData is FullSignalData
-    assert api_timing.TimerMode is TimerMode
     assert api_timing.ConnectionStatus is ConnectionStatus
-    assert not hasattr(api_timing, "TimerInterfaceManager")
-    assert not hasattr(api_timing, "_TimerSink")
-    assert "field_schema" not in api_timing.__all__
-    assert not hasattr(api_timing, "field_schema")
+
+    removed_and_internal = (
+        "ActionSpec",
+        "FullSignalData",
+        "FullLapData",
+        "TimerMode",
+        "TimerInterfaceManager",
+        "_TimerSink",
+        "field_schema",
+    )
+    for name in removed_and_internal:
+        assert not hasattr(api_timing, name), f"Unexpected exposed symbol: {name}"
 
 
 def test_api_ruleset_reexports_public_contract_without_core_internals() -> None:
     """pulsarity.api.ruleset exports every symbol in __all__ and hides managers."""
-    assert len(api_ruleset.__all__) > 0
-    for name in api_ruleset.__all__:
+    expected = (
+        "CombinedMetrics",
+        "ConsecutiveMetric",
+        "FullLapData",
+        "RaceRuleset",
+        "RulesetCustomFields",
+        "RulesetMeta",
+        "SafeRaceFormat",
+        "SlotResult",
+        "SoloLapsManager",
+        "SoloResultData",
+        "SoloRuleset",
+        "SoloRulesetFields",
+        "TimerMode",
+        "calculate_average_lap_time_ms",
+        "calculate_combined_metrics",
+        "calculate_fastest_consecutive_metric",
+        "calculate_fastest_time_ms",
+        "calculate_num_laps",
+        "calculate_total_time_ms",
+        "register_ruleset",
+    )
+    assert api_ruleset.__all__ == expected
+    for name in expected:
         assert hasattr(api_ruleset, name), f"Missing exported symbol: {name}"
 
     assert api_ruleset.RaceRuleset is RaceRuleset
@@ -121,13 +200,36 @@ def test_api_ruleset_reexports_public_contract_without_core_internals() -> None:
     assert api_ruleset.SafeRaceFormat is SafeRaceFormat
     assert api_ruleset.SlotResult is SlotResult
     assert api_ruleset.register_ruleset is register_ruleset
-    assert "field_schema" not in api_ruleset.__all__
-    assert not hasattr(api_ruleset, "field_schema")
-    assert not hasattr(api_ruleset, "bool_field")
-    assert not hasattr(api_ruleset, "int_field")
-    assert not hasattr(api_ruleset, "date_field")
-    assert not hasattr(api_ruleset, "TextFormat")
-    assert not hasattr(api_ruleset, "RaceRulesetManager")
+    assert api_ruleset.FullLapData is FullLapData
+    assert api_ruleset.TimerMode is TimerMode
+
+    removed_and_internal = (
+        "field_schema",
+        "bool_field",
+        "int_field",
+        "date_field",
+        "TextFormat",
+        "RaceRulesetManager",
+    )
+    for name in removed_and_internal:
+        assert not hasattr(api_ruleset, name), f"Unexpected exposed symbol: {name}"
+
+
+def test_api_events_reexports_public_contract_without_core_internals() -> None:
+    """pulsarity.api.events exports every symbol in __all__ and hides internals."""
+    expected = (
+        "EventID",
+        "EvtPriority",
+        "register_as_callback",
+        "register_event_callback",
+        "unregister_event_callback",
+    )
+    assert api_events.__all__ == expected
+    for name in expected:
+        assert hasattr(api_events, name), f"Missing exported symbol: {name}"
+
+    assert "EventBroker" not in api_events.__all__
+    assert not hasattr(api_events, "EventCallback")
 
 
 async def test_client_heartbeat_echoes_event_id_and_uuid() -> None:

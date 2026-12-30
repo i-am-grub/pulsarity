@@ -91,6 +91,11 @@ on Ubuntu and macOS:
     requested.
 -   **No `_core` leakage:** Never expose internal `pulsarity._core` types or
     implementation details through `pulsarity.api` signatures or re-exports.
+-   **Minimal-export rule:** Do not mirror all of `pulsarity._core` through
+    `pulsarity.api`—only export specific high-level plugin features (such as
+    rulesets, timers, and events) and the functions, helpers, and types directly
+    required to configure or use them. Hide internal metadata classes, unused
+    telemetry types, and low-level type aliases.
 -   **Sphinx-ready Google docstrings:** `docs/conf.py` uses
     `sphinx.ext.napoleon` with `always_document_param_types = True`. Document
     public classes, functions, parameters, returns, and raised exceptions in

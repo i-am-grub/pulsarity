@@ -215,7 +215,7 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
 All helpers in `metrics.py` are pure functions operating on `FullLapData`
 sequences (frozen, ordered, keyword-only dataclasses defined in
 `timing_interface/timer_interface.py` and re-exported by
-`pulsarity.api.timing`). They are **not** lap-timestamp aware (callers must pass
+`pulsarity.api.ruleset`). They are **not** lap-timestamp aware (callers must pass
 chronologically sorted `sorted_lap_data`). When `holeshot=True`, the first
 crossing is treated as the start trigger rather than a completed lap.
 
@@ -234,8 +234,8 @@ External plugins and built-in rulesets must import from `pulsarity.api.ruleset`
 (and `pulsarity.api.fields` for `@field_schema` / `*_field()` declarations)
 rather than `pulsarity._core.race`. In addition to re-exporting `RaceRuleset`,
 `RulesetCustomFields`, `RulesetMeta`, `SafeRaceFormat`, `SlotResult`,
-`register_ruleset`, and all `metrics.py` helpers, `pulsarity.api.ruleset`
-provides:
+`register_ruleset`, `FullLapData`, `TimerMode`, and all `metrics.py` helpers,
+`pulsarity.api.ruleset` provides:
 
 -   **`SoloLapsManager`:** Categorizes `FullLapData` into `ValueSortedDict`
     buckets by `TimerMode` (`PRIMARY` vs `SPLIT`) and overtime threshold

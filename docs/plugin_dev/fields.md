@@ -12,8 +12,7 @@ Subclass the subsystem's schema base (such as
 {py:class}`~pulsarity.api.ruleset.RulesetCustomFields`,
 {py:class}`~pulsarity.api.timing.TimerConfig`,
 {py:class}`~pulsarity.api.timing.TimerSettings`, or
-{py:class}`~pulsarity.api.timing.NodeSettings`, all of which inherit from
-{py:class}`~pulsarity.api.fields.FieldSchema`) and declare fields with typed
+{py:class}`~pulsarity.api.timing.NodeSettings`) and declare fields with typed
 specifiers:
 
 | Specifier | Python Type | Constraints & UI Hints |
