@@ -2,62 +2,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Self, final, override
+from typing import TYPE_CHECKING, Self
 
-from google.protobuf.message import Message
 from tortoise import Model, fields
 
 from pulsarity._core._protobuf import database_pb2
+from pulsarity._core.database._base import ProtobufField
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
 
 if TYPE_CHECKING:
     from pulsarity._core.database.slot import Slot
-
-
-@final
-class ProtobufField[T: Message](fields.Field[T]):
-    """Protocol buffer field with automatic object encoding and decoding.
-
-    Note that filter or queryset-update operations are not supported.
-    """
-
-    __slots__ = ("message_type",)
-
-    indexable = False
-    SQL_TYPE = "BLOB"
-
-    class _db_postgres:  # noqa: N801
-        SQL_TYPE = "BYTEA"
-
-    class _db_mysql:  # noqa: N801
-        SQL_TYPE = "LONGBLOB"
-
-    class _db_mssql:  # noqa: N801
-        SQL_TYPE = "VARBINARY(MAX)"
-
-    def __init__(
-        self,
-        message_type: type[T],
-        **kwargs: Any,
-    ) -> None:
-        super().__init__(**kwargs)
-        self.message_type = message_type
-
-    @override
-    def to_db_value(
-        self,
-        value: T | bytes,
-        instance: type[Model] | Model,
-    ) -> bytes:
-        if isinstance(value, bytes):
-            return value
-        return value.SerializeToString()
-
-    @override
-    def to_python_value(self, value: T | bytes) -> T:
-        if isinstance(value, Message):
-            return value  # ty: ignore[invalid-explicit-return]
-        return self.message_type.FromString(value)
 
 
 class SignalHistory(_PulsarityBase):

@@ -10,7 +10,7 @@ from tortoise.functions import Max
 from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import JsonParsable
+from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
 
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from pulsarity._core.database.raceclass import RaceClass
 
 
-class RoundAttribute[T: JsonParsable](_PulsarityMessageBase):
+class RoundAttribute[T: ProtobufValue](_PulsarityMessageBase):
     """Unique and stored individually stored values for each round."""
 
     class Meta(Model.Meta):
@@ -36,7 +36,7 @@ class RoundAttribute[T: JsonParsable](_PulsarityMessageBase):
         "event.Round",
         related_name="attributes",
     )
-    value = fields.JSONField[T]()
+    value = ProtobufValueField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:
@@ -65,7 +65,7 @@ class Round(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """The numerical identifier of the round in the raceclass"""
     heats: fields.ReverseRelation[Heat]
     """The heats assigned to the round"""
-    attributes: fields.ReverseRelation[RoundAttribute[JsonParsable]]
+    attributes: fields.ReverseRelation[RoundAttribute[ProtobufValue]]
     """The attributes assigned to the round"""
 
     @property

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from tortoise import Model, fields
 
-from pulsarity._core.database._base import JsonParsable
+from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from pulsarity._core.database.slot import Slot
 
 
-class LapAttribute[T: JsonParsable](_PulsarityMessageBase):
+class LapAttribute[T: ProtobufValue](_PulsarityMessageBase):
     """Unique and stored individually stored values for each event."""
 
     class Meta(Model.Meta):
@@ -29,7 +29,7 @@ class LapAttribute[T: JsonParsable](_PulsarityMessageBase):
         "event.Lap",
         related_name="attributes",
     )
-    value = fields.JSONField[T]()
+    value = ProtobufValueField[T]()
 
 
 class Lap(_PulsarityBase):

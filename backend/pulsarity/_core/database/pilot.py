@@ -8,7 +8,7 @@ from tortoise import fields
 from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import JsonParsable
+from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
 
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 
-class PilotAttribute[T: JsonParsable](_PulsarityMessageBase):
+class PilotAttribute[T: ProtobufValue](_PulsarityMessageBase):
     """Unique and stored individually stored values for each pilot."""
 
     class Meta(Model.Meta):
@@ -31,7 +31,7 @@ class PilotAttribute[T: JsonParsable](_PulsarityMessageBase):
         "event.Pilot",
         related_name="attributes",
     )
-    value = fields.JSONField[T]()
+    value = ProtobufValueField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:
@@ -56,7 +56,7 @@ class Pilot(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     used_frequencies = fields.CharField(max_length=80, null=True)
     """Serialized list of frequencies this pilot has been assigned when
     starting a race ordered by recency"""
-    attributes: fields.ReverseRelation[PilotAttribute[JsonParsable]]
+    attributes: fields.ReverseRelation[PilotAttribute[ProtobufValue]]
     """PilotAttributes for this pilot. Access through awaitable attributes."""
 
     @override

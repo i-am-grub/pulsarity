@@ -25,35 +25,37 @@ _sym_db = _symbol_database.Default()
 from google.protobuf import timestamp_pb2 as google_dot_protobuf_dot_timestamp__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0e\x64\x61tabase.proto\x12\x0cpulsarity.db\x1a\x1fgoogle/protobuf/timestamp.proto\"\x19\n\tAttribute\x12\x0c\n\x04name\x18\x01 \x01(\t\"p\n\x05Pilot\x12\n\n\x02id\x18\x01 \x01(\r\x12\x18\n\x10\x64isplay_callsign\x18\x02 \x01(\t\x12\x14\n\x0c\x64isplay_name\x18\x03 \x01(\t\x12+\n\nattributes\x18\x04 \x03(\x0b\x32\x17.pulsarity.db.Attribute\"-\n\x06Pilots\x12#\n\x06pilots\x18\x01 \x03(\x0b\x32\x13.pulsarity.db.Pilot\"|\n\tRaceEvent\x12\n\n\x02id\x18\x01 \x01(\r\x12\x0c\n\x04name\x18\x02 \x01(\t\x12(\n\x04\x64\x61te\x18\x03 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12+\n\nattributes\x18\x04 \x03(\x0b\x32\x17.pulsarity.db.Attribute\"5\n\nRaceEvents\x12\'\n\x06\x65vents\x18\x01 \x03(\x0b\x32\x17.pulsarity.db.RaceEvent\"R\n\tRaceClass\x12\n\n\x02id\x18\x01 \x01(\r\x12\x0c\n\x04name\x18\x02 \x01(\t\x12+\n\nattributes\x18\x03 \x03(\x0b\x32\x17.pulsarity.db.Attribute\";\n\x0bRaceClasses\x12,\n\x0braceclasses\x18\x01 \x03(\x0b\x32\x17.pulsarity.db.RaceClass\"S\n\x05Round\x12\n\n\x02id\x18\x01 \x01(\r\x12\x11\n\tround_num\x18\x02 \x01(\r\x12+\n\nattributes\x18\x03 \x03(\x0b\x32\x17.pulsarity.db.Attribute\"-\n\x06Rounds\x12#\n\x06rounds\x18\x01 \x03(\x0b\x32\x13.pulsarity.db.Round\"Q\n\x04Heat\x12\n\n\x02id\x18\x01 \x01(\r\x12\x10\n\x08heat_num\x18\x02 \x01(\r\x12+\n\nattributes\x18\x03 \x03(\x0b\x32\x17.pulsarity.db.Attribute\"*\n\x05Heats\x12!\n\x05heats\x18\x01 \x03(\x0b\x32\x12.pulsarity.db.Heat\".\n\rSignalHistory\x12\x0e\n\x06millis\x18\x01 \x03(\r\x12\r\n\x05value\x18\x02 \x03(\x02\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0e\x64\x61tabase.proto\x12\x0cpulsarity.db\x1a\x1fgoogle/protobuf/timestamp.proto\"\xec\x01\n\x0e\x41ttributeValue\x12\x14\n\nbool_value\x18\x01 \x01(\x08H\x00\x12\x13\n\tint_value\x18\x02 \x01(\x12H\x00\x12\x15\n\x0b\x66loat_value\x18\x03 \x01(\x01H\x00\x12\x16\n\x0cstring_value\x18\x04 \x01(\tH\x00\x12\x15\n\x0b\x62ytes_value\x18\x05 \x01(\x0cH\x00\x12\x34\n\x0e\x64\x61tetime_value\x18\x06 \x01(\x0b\x32\x1a.google.protobuf.TimestampH\x00\x12\x14\n\ndate_value\x18\x07 \x01(\tH\x00\x12\x14\n\ntime_value\x18\x08 \x01(\tH\x00\x42\x07\n\x05value\"\x19\n\tAttribute\x12\x0c\n\x04name\x18\x01 \x01(\t\"p\n\x05Pilot\x12\n\n\x02id\x18\x01 \x01(\r\x12\x18\n\x10\x64isplay_callsign\x18\x02 \x01(\t\x12\x14\n\x0c\x64isplay_name\x18\x03 \x01(\t\x12+\n\nattributes\x18\x04 \x03(\x0b\x32\x17.pulsarity.db.Attribute\"-\n\x06Pilots\x12#\n\x06pilots\x18\x01 \x03(\x0b\x32\x13.pulsarity.db.Pilot\"|\n\tRaceEvent\x12\n\n\x02id\x18\x01 \x01(\r\x12\x0c\n\x04name\x18\x02 \x01(\t\x12(\n\x04\x64\x61te\x18\x03 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12+\n\nattributes\x18\x04 \x03(\x0b\x32\x17.pulsarity.db.Attribute\"5\n\nRaceEvents\x12\'\n\x06\x65vents\x18\x01 \x03(\x0b\x32\x17.pulsarity.db.RaceEvent\"R\n\tRaceClass\x12\n\n\x02id\x18\x01 \x01(\r\x12\x0c\n\x04name\x18\x02 \x01(\t\x12+\n\nattributes\x18\x03 \x03(\x0b\x32\x17.pulsarity.db.Attribute\";\n\x0bRaceClasses\x12,\n\x0braceclasses\x18\x01 \x03(\x0b\x32\x17.pulsarity.db.RaceClass\"S\n\x05Round\x12\n\n\x02id\x18\x01 \x01(\r\x12\x11\n\tround_num\x18\x02 \x01(\r\x12+\n\nattributes\x18\x03 \x03(\x0b\x32\x17.pulsarity.db.Attribute\"-\n\x06Rounds\x12#\n\x06rounds\x18\x01 \x03(\x0b\x32\x13.pulsarity.db.Round\"Q\n\x04Heat\x12\n\n\x02id\x18\x01 \x01(\r\x12\x10\n\x08heat_num\x18\x02 \x01(\r\x12+\n\nattributes\x18\x03 \x03(\x0b\x32\x17.pulsarity.db.Attribute\"*\n\x05Heats\x12!\n\x05heats\x18\x01 \x03(\x0b\x32\x12.pulsarity.db.Heat\".\n\rSignalHistory\x12\x0e\n\x06millis\x18\x01 \x03(\r\x12\r\n\x05value\x18\x02 \x03(\x02\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'database_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_ATTRIBUTE']._serialized_start=65
-  _globals['_ATTRIBUTE']._serialized_end=90
-  _globals['_PILOT']._serialized_start=92
-  _globals['_PILOT']._serialized_end=204
-  _globals['_PILOTS']._serialized_start=206
-  _globals['_PILOTS']._serialized_end=251
-  _globals['_RACEEVENT']._serialized_start=253
-  _globals['_RACEEVENT']._serialized_end=377
-  _globals['_RACEEVENTS']._serialized_start=379
-  _globals['_RACEEVENTS']._serialized_end=432
-  _globals['_RACECLASS']._serialized_start=434
-  _globals['_RACECLASS']._serialized_end=516
-  _globals['_RACECLASSES']._serialized_start=518
-  _globals['_RACECLASSES']._serialized_end=577
-  _globals['_ROUND']._serialized_start=579
-  _globals['_ROUND']._serialized_end=662
-  _globals['_ROUNDS']._serialized_start=664
-  _globals['_ROUNDS']._serialized_end=709
-  _globals['_HEAT']._serialized_start=711
-  _globals['_HEAT']._serialized_end=792
-  _globals['_HEATS']._serialized_start=794
-  _globals['_HEATS']._serialized_end=836
-  _globals['_SIGNALHISTORY']._serialized_start=838
-  _globals['_SIGNALHISTORY']._serialized_end=884
+  _globals['_ATTRIBUTEVALUE']._serialized_start=66
+  _globals['_ATTRIBUTEVALUE']._serialized_end=302
+  _globals['_ATTRIBUTE']._serialized_start=304
+  _globals['_ATTRIBUTE']._serialized_end=329
+  _globals['_PILOT']._serialized_start=331
+  _globals['_PILOT']._serialized_end=443
+  _globals['_PILOTS']._serialized_start=445
+  _globals['_PILOTS']._serialized_end=490
+  _globals['_RACEEVENT']._serialized_start=492
+  _globals['_RACEEVENT']._serialized_end=616
+  _globals['_RACEEVENTS']._serialized_start=618
+  _globals['_RACEEVENTS']._serialized_end=671
+  _globals['_RACECLASS']._serialized_start=673
+  _globals['_RACECLASS']._serialized_end=755
+  _globals['_RACECLASSES']._serialized_start=757
+  _globals['_RACECLASSES']._serialized_end=816
+  _globals['_ROUND']._serialized_start=818
+  _globals['_ROUND']._serialized_end=901
+  _globals['_ROUNDS']._serialized_start=903
+  _globals['_ROUNDS']._serialized_end=948
+  _globals['_HEAT']._serialized_start=950
+  _globals['_HEAT']._serialized_end=1031
+  _globals['_HEATS']._serialized_start=1033
+  _globals['_HEATS']._serialized_end=1075
+  _globals['_SIGNALHISTORY']._serialized_start=1077
+  _globals['_SIGNALHISTORY']._serialized_end=1123
 # @@protoc_insertion_point(module_scope)

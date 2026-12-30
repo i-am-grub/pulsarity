@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Self, override
 from tortoise import Model, fields
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import JsonParsable
+from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
 from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
 from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
 
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from pulsarity._core.database.slot import Slot
 
 
-class HeatAttribute[T: JsonParsable](_PulsarityMessageBase):
+class HeatAttribute[T: ProtobufValue](_PulsarityMessageBase):
     """Unique and stored individually stored values for each heat."""
 
     class Meta(Model.Meta):
@@ -34,7 +34,7 @@ class HeatAttribute[T: JsonParsable](_PulsarityMessageBase):
         "event.Heat",
         related_name="attributes",
     )
-    value = fields.JSONField[T]()
+    value = ProtobufValueField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:
@@ -65,7 +65,7 @@ class Heat(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """The slots assigned to the heat"""
     completed = fields.BooleanField(default=False)
     """Whether the heat has been completed or not"""
-    attributes: fields.ReverseRelation[HeatAttribute[JsonParsable]]
+    attributes: fields.ReverseRelation[HeatAttribute[ProtobufValue]]
     """The attributes assigned to the heat"""
 
     @override

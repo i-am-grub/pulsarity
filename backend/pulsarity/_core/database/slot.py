@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from tortoise import fields
 from tortoise.models import Model
 
-from pulsarity._core.database._base import JsonParsable
+from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
 from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
 
 if TYPE_CHECKING:
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from pulsarity._core.database.signal import SignalHistory
 
 
-class SlotAttribute[T: JsonParsable](_PulsarityBase):
+class SlotAttribute[T: ProtobufValue](_PulsarityBase):
     """Unique and stored individually stored values for each round."""
 
     class Meta(Model.Meta):
@@ -32,7 +32,7 @@ class SlotAttribute[T: JsonParsable](_PulsarityBase):
         "event.Slot",
         related_name="attributes",
     )
-    value = fields.JSONField[T]()
+    value = ProtobufValueField[T]()
 
 
 class Slot(_PulsarityBase):
@@ -58,5 +58,5 @@ class Slot(_PulsarityBase):
     """The laps assigned to the slot"""
     history: fields.ReverseRelation[SignalHistory]
     """The slot's time series values for the race"""
-    attributes: fields.ReverseRelation[SlotAttribute[JsonParsable]]
+    attributes: fields.ReverseRelation[SlotAttribute[ProtobufValue]]
     """The custom attributes of the slot"""

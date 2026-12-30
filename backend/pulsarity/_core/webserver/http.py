@@ -28,10 +28,7 @@ from pulsarity._core.database.raceformat import RaceFormat, RulesetField
 from pulsarity._core.database.round import Round
 from pulsarity._core.database.user import User
 from pulsarity._core.fields import (
-    DateFieldSpec,
-    DatetimeFieldSpec,
     EnumFieldSpec,
-    TimeFieldSpec,
     get_field_specs,
     validate_field_value,
 )
@@ -74,7 +71,7 @@ from pulsarity._core.webserver._wrapper import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from pulsarity._core.database._base import JsonParsable
+    from pulsarity._core.database._base import ProtobufValue
     from pulsarity._core.fields import FieldSpec
     from pulsarity._core.race.ruleset import RulesetCustomFields
 
@@ -487,15 +484,12 @@ def _raceformat_to_message(raceformat: RaceFormat) -> http_pb2.RaceFormatData:
     )
 
 
-def _serialize_ruleset_field_value(value: object) -> JsonParsable:
-    """Convert a validated `@field_schema` value into a JSON-serializable primitive."""
+def _serialize_ruleset_field_value(value: object) -> ProtobufValue:
+    """Convert a validated `@field_schema` value into a `ProtobufValue`."""
     if isinstance(value, Enum):
         return _serialize_ruleset_field_value(value.value)
 
-    if isinstance(value, (dt.datetime, dt.date, dt.time)):
-        return value.isoformat()
-
-    if isinstance(value, (bool, int, float, str)):
+    if isinstance(value, (bool, int, float, str, bytes, dt.datetime, dt.date, dt.time)):
         return value
 
     msg = f"Unsupported ruleset field value type: {type(value).__name__}"
@@ -503,18 +497,9 @@ def _serialize_ruleset_field_value(value: object) -> JsonParsable:
 
 
 def _deserialize_ruleset_field_value(spec: FieldSpec, raw: object) -> object:
-    """Coerce a stored JSON `RulesetField.value` back into the spec's Python type."""
+    """Coerce a stored `RulesetField.value` back into the spec's Python type."""
     if isinstance(spec, EnumFieldSpec) and spec.enum_type is not None:
         return spec.enum_type(raw)
-
-    if isinstance(spec, DatetimeFieldSpec) and isinstance(raw, str):
-        return dt.datetime.fromisoformat(raw)
-
-    if isinstance(spec, DateFieldSpec) and isinstance(raw, str):
-        return dt.date.fromisoformat(raw)
-
-    if isinstance(spec, TimeFieldSpec) and isinstance(raw, str):
-        return dt.time.fromisoformat(raw)
 
     return raw
 
@@ -690,7 +675,7 @@ async def get_raceformat_form(path: LookupParams) -> Response:
 
 async def _validate_raceformat_custom_fields(
     request: RaceFormatRequest,
-) -> dict[str, JsonParsable]:
+) -> dict[str, ProtobufValue]:
     """Validate `request.ruleset_id` and `request.custom_fields` atomically."""
     try:
         ruleset = RaceRulesetManager.get_ruleset(request.ruleset_id)
