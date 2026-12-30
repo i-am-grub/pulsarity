@@ -1,13 +1,13 @@
 """Pytest default fixtures."""
 
 import asyncio
+import functools
 from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
 from httpx2 import ASGITransport, AsyncClient
 from pulsarity._core import ctx
-from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.database import (
     Heat,
     Pilot,
@@ -19,22 +19,40 @@ from pulsarity._core.database import (
     User,
     setup_default_objects,
 )
+from pulsarity._core.database import user as user_mod
 from pulsarity._core.events import EventBroker
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RulesetRegistry
 from pulsarity._core.timing_interface.registry import TimerRegistry
 from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
 from pulsarity._core.user_interface.registry import UIRegistry
-from pulsarity._core.utils import background
+from pulsarity._core.utils import background, config
 from pulsarity._core.utils.config import PulsarityConfig
 from pulsarity._core.webserver import application
 from pulsarity._core.webserver._rate_limit import AuthRateLimiter
-from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes import auth as auth_routes
+from starsessions import CookieStore, JsonSerializer
 from tortoise import Tortoise
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
+
+
+_SESSION_SERIALIZER = JsonSerializer()
+
+
+@functools.lru_cache(maxsize=4)
+def _cached_argon2_hash(password: str) -> str:
+    """Compute and cache a real Argon2 hash per session for test DB seeding."""
+    return user_mod._PH.hash(password)
+
+
+async def authenticate_client(client: AsyncClient, auth_id_hex: str) -> None:
+    """Attach a signed StarSessions cookie for ``auth_id_hex`` to ``client``."""
+    store = CookieStore(secret_key=config.config_manager.secrets.secret_key)
+    payload = _SESSION_SERIALIZER.serialize({"auth_id": auth_id_hex})
+    signed_cookie = await store.write("", payload, 60 * 30, 0)
+    client.cookies.set("session", signed_cookie)
 
 
 # Populate registries prior to test collection so top-level plugin/native imports
@@ -66,8 +84,8 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     ctx.ui_registry.clear()
 
 
-@pytest_asyncio.fixture(autouse=True)
-async def database_init() -> AsyncGenerator[None]:
+@pytest_asyncio.fixture(name="database_init")
+async def _database_init() -> AsyncGenerator[None]:
     """Establish the in-memory test database connections."""
     await Tortoise.init(
         {
@@ -97,7 +115,12 @@ async def database_init() -> AsyncGenerator[None]:
     )
     await Tortoise.generate_schemas()
 
-    await setup_default_objects()
+    async def _fast_seed_hash(password: str) -> str:
+        return _cached_argon2_hash(password)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(user_mod, "_generate_hash", _fast_seed_hash)
+        await setup_default_objects()
 
     yield
 
@@ -105,8 +128,9 @@ async def database_init() -> AsyncGenerator[None]:
 
 
 @pytest_asyncio.fixture(name="client")
-async def unauthenticated_client() -> AsyncGenerator[AsyncClient]:
+async def unauthenticated_client(database_init: None) -> AsyncGenerator[AsyncClient]:
     """Generate an unauthenticated HTTP test client."""
+    _ = database_init
     transport = ASGITransport(app=application.generate_api_application())
     async with AsyncClient(
         transport=transport, base_url="https://localhost"
@@ -126,22 +150,16 @@ async def _authenticated_client(
     client: AsyncClient, user_creds: tuple[str, str]
 ) -> AsyncClient:
     """Generate an authenticated HTTP test client."""
-    message = http_pb2.LoginRequest()
-    message.username = user_creds[0]
-    message.password = user_creds[1]
-    response = await client.post(
-        "/login",
-        content=message.SerializeToString(),
-        headers={"Content-Type": "application/x-protobuf"},
-    )
-    assert response.status_code == HTTPStatusCodes.OK
+    user = await User.get(username=user_creds[0])
+    await authenticate_client(client, user.auth_id.hex)
 
     return client
 
 
 @pytest_asyncio.fixture(name="limited_schedule")
-async def _limited_schedule() -> RaceFormat:
+async def _limited_schedule(database_init: None) -> RaceFormat:
     """Create a limited-time race format with overtime."""
+    _ = database_init
     return await RaceFormat.create(
         name="limited_schedule",
         stage_time_sec=1,
@@ -154,8 +172,9 @@ async def _limited_schedule() -> RaceFormat:
 
 
 @pytest_asyncio.fixture(name="limited_no_ot_schedule")
-async def _limited_no_ot_schedule() -> RaceFormat:
+async def _limited_no_ot_schedule(database_init: None) -> RaceFormat:
     """Create a limited-time race format without overtime."""
+    _ = database_init
     return await RaceFormat.create(
         name="limited_no_ot_schedule",
         stage_time_sec=1,
@@ -168,8 +187,9 @@ async def _limited_no_ot_schedule() -> RaceFormat:
 
 
 @pytest_asyncio.fixture(name="unlimited_schedule")
-async def _unlimited_schedule() -> RaceFormat:
+async def _unlimited_schedule(database_init: None) -> RaceFormat:
     """Create an unlimited-time race format."""
+    _ = database_init
     return await RaceFormat.create(
         name="unlimited_schedule",
         stage_time_sec=1,
@@ -182,8 +202,9 @@ async def _unlimited_schedule() -> RaceFormat:
 
 
 @pytest_asyncio.fixture(name="basic_event")
-async def _basic_event() -> RaceEvent:
+async def _basic_event(database_init: None) -> RaceEvent:
     """Create a basic race event."""
+    _ = database_init
     return await RaceEvent.create(name_="Test Event")
 
 

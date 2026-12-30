@@ -120,6 +120,7 @@ def test_race_manager_lap_mutations_without_ruleset_raise() -> None:
         manager.remove_lap_record(0, 0)
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_race_manager_status_aware_recording_ignored_when_ready() -> None:
     """status_aware_lap_record and signal_record ignore inputs while READY."""
     manager = RaceManager()
@@ -143,6 +144,7 @@ async def test_race_manager_status_aware_recording_ignored_when_ready() -> None:
     assert await SignalHistory.all().count() == 0
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_race_manager_schedule_rejects_duplicate_schedule() -> None:
     """Scheduling a race while already scheduled raises RuntimeError."""
     race_format = await _create_unlimited_format()

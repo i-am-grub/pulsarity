@@ -15,6 +15,8 @@ from pulsarity._core.database import (
 )
 from tortoise.exceptions import IntegrityError
 
+pytestmark = pytest.mark.usefixtures("database_init")
+
 
 async def test_race_event_create_and_delete(basic_event: RaceEvent) -> None:
     """Creating and deleting a race event updates persisted rows."""

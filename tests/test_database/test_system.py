@@ -6,6 +6,8 @@ from pulsarity._core.database.role import Role
 from pulsarity._core.database.user import User
 from tortoise.exceptions import IntegrityError
 
+pytestmark = pytest.mark.usefixtures("database_init")
+
 
 async def test_user_create_persists_in_database() -> None:
     """Creating a user persists it in the system database."""

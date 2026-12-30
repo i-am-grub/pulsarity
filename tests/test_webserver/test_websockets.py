@@ -9,16 +9,21 @@ import pytest
 from httpx2 import AsyncClient
 from httpx2.websockets import ASGIWebSocketTransport, WebSocketDisconnect
 from pulsarity._core import ctx
-from pulsarity._core._protobuf import http_pb2, ui_pb2, websocket_pb2
+from pulsarity._core._protobuf import ui_pb2, websocket_pb2
+from pulsarity._core.database import User
 from pulsarity._core.events.server import SystemHeartBeat
 from pulsarity._core.fields import StrFieldSpec
 from pulsarity._core.user_interface.elements import UIElementTree
 from pulsarity._core.user_interface.value_field import UITextField
+from pulsarity._core.utils import config
 from pulsarity._core.webserver import application
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
+from starsessions import CookieStore, JsonSerializer
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
+
+pytestmark = pytest.mark.usefixtures("database_init")
 
 
 @asynccontextmanager
@@ -29,13 +34,10 @@ async def _ws_client(
     transport = ASGIWebSocketTransport(app=application.generate_api_application())
     async with AsyncClient(transport=transport, base_url="https://localhost") as client:
         if creds is not None:
-            message = http_pb2.LoginRequest(username=creds[0], password=creds[1])
-            response = await client.post(
-                "/login",
-                content=message.SerializeToString(),
-                headers={"Content-Type": "application/x-protobuf"},
-            )
-            assert response.status_code == HTTPStatusCodes.OK
+            user = await User.get(username=creds[0])
+            store = CookieStore(secret_key=config.config_manager.secrets.secret_key)
+            payload = JsonSerializer().serialize({"auth_id": user.auth_id.hex})
+            client.cookies.set("session", await store.write("", payload, 60 * 30, 0))
         yield client
 
 
