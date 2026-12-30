@@ -1,16 +1,19 @@
 """Tests for HTTP authentication, rate limiting, and timing-safe verification."""
 
 import asyncio
+import ipaddress
 from typing import TYPE_CHECKING
 
 import pytest
 from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.database import Permission, Role, SystemDefaultPerms, User
 from pulsarity._core.database import user as user_mod
+from pulsarity._core.utils import config as config_mod
 from pulsarity._core.webserver._rate_limit import (
     AuthRateLimiter,
     RateLimitConfig,
     RateLimitDecision,
+    resolve_client_ip,
 )
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes import auth as auth_routes
@@ -280,6 +283,95 @@ def test_hash_executor_is_bounded() -> None:
     assert user_mod._HASH_EXECUTOR._max_workers == user_mod._MAX_HASH_WORKERS
 
 
+@pytest.mark.parametrize(
+    ("peer_host", "forwarded_for", "trusted", "expected"),
+    [
+        pytest.param(None, ["203.0.113.1"], ["127.0.0.1"], "unknown", id="no-peer"),
+        pytest.param("", ["203.0.113.1"], ["127.0.0.1"], "unknown", id="empty-peer"),
+        pytest.param("unix-socket", [], ["127.0.0.1"], "unix-socket", id="non-ip-peer"),
+        pytest.param(
+            "127.0.0.1",
+            ["203.0.113.1"],
+            [],
+            "127.0.0.1",
+            id="no-trusted-proxies-ignores-xff",
+        ),
+        pytest.param(
+            "198.51.100.9",
+            ["203.0.113.1"],
+            ["127.0.0.1"],
+            "198.51.100.9",
+            id="untrusted-peer-ignores-xff",
+        ),
+        pytest.param(
+            "127.0.0.1",
+            [],
+            ["127.0.0.1"],
+            "127.0.0.1",
+            id="trusted-peer-without-xff",
+        ),
+        pytest.param(
+            "127.0.0.1",
+            ["1.2.3.4, 203.0.113.50"],
+            ["127.0.0.1"],
+            "203.0.113.50",
+            id="single-trusted-proxy-ignores-spoofed-leftmost",
+        ),
+        pytest.param(
+            "127.0.0.1",
+            ["1.2.3.4, 203.0.113.50", "10.0.0.5"],
+            ["127.0.0.1", "10.0.0.0/8"],
+            "203.0.113.50",
+            id="multi-hop-trusted-proxies-across-headers",
+        ),
+        pytest.param(
+            "::ffff:127.0.0.1",
+            ["::ffff:203.0.113.7"],
+            ["127.0.0.1"],
+            "203.0.113.7",
+            id="ipv4-mapped-ipv6-normalized",
+        ),
+        pytest.param(
+            "127.0.0.1",
+            ["2001:db8::42"],
+            ["127.0.0.1", "::1"],
+            "2001:db8::42",
+            id="ipv6-client-behind-ipv4-proxy",
+        ),
+        pytest.param(
+            "127.0.0.1",
+            ["garbage"],
+            ["127.0.0.1"],
+            "127.0.0.1",
+            id="malformed-rightmost-xff-falls-back-to-peer",
+        ),
+        pytest.param(
+            "127.0.0.1",
+            [" , 10.0.0.5"],
+            ["127.0.0.1", "10.0.0.0/8"],
+            "10.0.0.5",
+            id="blank-hop-after-trusted-proxy-stops-at-last-valid",
+        ),
+        pytest.param(
+            "127.0.0.1",
+            ["10.0.0.1, 10.0.0.2"],
+            ["127.0.0.1", "10.0.0.0/8"],
+            "10.0.0.1",
+            id="all-hops-trusted-returns-leftmost",
+        ),
+    ],
+)
+def test_resolve_client_ip(
+    peer_host: str | None,
+    forwarded_for: list[str],
+    trusted: list[str],
+    expected: str,
+) -> None:
+    """resolve_client_ip enforces right-to-left trusted-proxy extraction."""
+    networks = tuple(ipaddress.ip_network(entry, strict=False) for entry in trusted)
+    assert resolve_client_ip(peer_host, forwarded_for, networks) == expected
+
+
 async def test_webserver_unauthorized(client: AsyncClient) -> None:
     """Accessing a privileged route without logging in returns 401."""
     response = await client.get("/pilots")
@@ -447,6 +539,63 @@ async def test_login_ip_rate_limit_blocks_credential_stuffing_and_ignores_xff(
     )
     assert blocked.status_code == HTTPStatusCodes.TOO_MANY_REQUESTS
     assert int(blocked.headers["Retry-After"]) >= 1
+
+
+async def test_login_trusted_proxy_uses_rightmost_untrusted_xff_hop(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When peer is a trusted proxy, rate limits apply to the real forwarded client."""
+    monkeypatch.setattr(
+        config_mod.config_manager.webserver,
+        "trusted_proxies",
+        ["127.0.0.1"],
+    )
+    monkeypatch.setattr(
+        auth_routes,
+        "auth_rate_limiter",
+        AuthRateLimiter(
+            RateLimitConfig(
+                ip_max_attempts=2, ip_window_sec=60.0, account_max_failures=5
+            )
+        ),
+    )
+
+    # Attacker spoofs different leftmost IPs, but proxy appends real IP 203.0.113.50
+    for i in range(2):
+        payload = http_pb2.LoginRequest(
+            username=f"victim-{i}", password="wrong"
+        ).SerializeToString()
+        resp = await client.post(
+            "/login",
+            content=payload,
+            headers={
+                **_PB_HEADER,
+                "X-Forwarded-For": f"198.51.100.{i + 1}, 203.0.113.50",
+            },
+        )
+        assert resp.status_code == HTTPStatusCodes.UNAUTHORIZED
+
+    # Third attempt from same real client is rate-limited despite a new spoofed prefix
+    blocked = await client.post(
+        "/login",
+        content=http_pb2.LoginRequest(
+            username="victim-2", password="wrong"
+        ).SerializeToString(),
+        headers={**_PB_HEADER, "X-Forwarded-For": "198.51.100.99, 203.0.113.50"},
+    )
+    assert blocked.status_code == HTTPStatusCodes.TOO_MANY_REQUESTS
+    assert int(blocked.headers["Retry-After"]) >= 1
+
+    # A genuinely different client IP behind the same trusted proxy is allowed
+    other_client = await client.post(
+        "/login",
+        content=http_pb2.LoginRequest(
+            username="victim-3", password="wrong"
+        ).SerializeToString(),
+        headers={**_PB_HEADER, "X-Forwarded-For": "203.0.113.88"},
+    )
+    assert other_client.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
 async def test_login_parallel_burst_is_capped_before_verification(

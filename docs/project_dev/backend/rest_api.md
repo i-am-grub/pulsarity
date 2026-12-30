@@ -163,12 +163,17 @@ against timing-based user enumeration, brute-force, and credential stuffing:
     `backend/pulsarity/_core/webserver/routes/auth.py` (`AuthRateLimiter` from
     `backend/pulsarity/_core/webserver/_rate_limit.py`) reserves slots *before*
     password verification to block parallel bursts, enforces a per-IP sliding
-    window (`20` attempts per `60s`, keyed by the direct ASGI peer address
-    rather than client-supplied `X-Forwarded-For` headers), and applies
-    identical per-account progressive lockouts (`5` failures → `15s` base
-    doubling up to `900s`) for existing and non-existent usernames alike.
-    Rejected requests return `429 TOO_MANY_REQUESTS` with a `Retry-After`
-    header.
+    window (`20` attempts per `60s`), and applies identical per-account
+    progressive lockouts (`5` failures → `15s` base doubling up to `900s`) for
+    existing and non-existent usernames alike. Rejected requests return
+    `429 TOO_MANY_REQUESTS` with a `Retry-After` header.
+-   **Trusted reverse proxy IP resolution:** `webserver.trusted_proxies` in
+    `config.json` (default `[]`) accepts IPv4/IPv6 addresses and CIDR subnets
+    (e.g., `["127.0.0.1", "10.0.0.0/8"]`). `X-Forwarded-For` is ignored unless
+    the direct ASGI peer belongs to a configured trusted proxy network; when
+    trusted, `resolve_client_ip()` walks the `X-Forwarded-For` chain from right
+    to left and selects the first untrusted hop so client-prepended headers
+    cannot bypass per-IP rate limiting.
 
 ### Race Domain Entities (`protobuf/database.proto` → `database_pb2`)
 

@@ -1,6 +1,7 @@
 """Tests for configuration serialization, file I/O, and logging configuration."""
 
 import datetime as dt
+import ipaddress
 import json
 import logging
 import queue
@@ -132,6 +133,72 @@ async def test_pulsarity_config_write_async(tmp_path: Path) -> None:
 
     assert loaded.from_save is True
     assert loaded.general.server_name == "AsyncServer"
+
+
+def test_pulsarity_config_trusted_proxies_parsing_and_roundtrip(
+    tmp_path: Path,
+) -> None:
+    """trusted_proxies validates IP/CIDR entries, normalizes IPv4-mapped, and saves."""
+    cfg_path = tmp_path / "proxy_config.json"
+    cfg = PulsarityConfig(
+        webserver={  # ty: ignore[invalid-argument-type]
+            "trusted_proxies": [
+                "127.0.0.1",
+                "10.0.0.0/8",
+                "::1",
+                "::ffff:192.168.1.0/120",
+            ]
+        }
+    )
+
+    assert cfg.webserver.trusted_proxy_networks == (
+        ipaddress.IPv4Network("127.0.0.1/32"),
+        ipaddress.IPv4Network("10.0.0.0/8"),
+        ipaddress.IPv6Network("::1/128"),
+        ipaddress.IPv4Network("192.168.1.0/24"),
+    )
+
+    cfg.write_config_to_file(cfg_path)
+    reloaded = PulsarityConfig.from_file(cfg_path)
+    assert reloaded.webserver.trusted_proxies == [
+        "127.0.0.1",
+        "10.0.0.0/8",
+        "::1",
+        "::ffff:192.168.1.0/120",
+    ]
+    assert reloaded.webserver.trusted_proxy_networks == (
+        cfg.webserver.trusted_proxy_networks
+    )
+
+
+@pytest.mark.parametrize(
+    ("bad_value", "exc_type"),
+    [
+        pytest.param("127.0.0.1", TypeError, id="not-a-list"),
+        pytest.param([123], TypeError, id="non-string-entry"),
+        pytest.param(["   "], ValueError, id="blank-entry"),
+        pytest.param(["not-an-ip"], ValueError, id="invalid-cidr"),
+    ],
+)
+def test_pulsarity_config_rejects_invalid_trusted_proxies(
+    bad_value: Any,
+    exc_type: type[Exception],
+    tmp_path: Path,
+) -> None:
+    """Invalid trusted_proxies entries fail fast and fall back to defaults on load."""
+    with pytest.raises(exc_type):
+        PulsarityConfig(
+            webserver={"trusted_proxies": bad_value}  # ty: ignore[invalid-argument-type]
+        )
+
+    bad_path = tmp_path / "bad_proxies.json"
+    bad_path.write_text(
+        json.dumps({"webserver": {"trusted_proxies": bad_value}}),
+        encoding="utf-8",
+    )
+    loaded = PulsarityConfig.from_file(bad_path)
+    assert loaded.from_save is False
+    assert loaded.webserver.trusted_proxies == []
 
 
 def test_get_sqlite_config_returns_system_and_event_connections() -> None:

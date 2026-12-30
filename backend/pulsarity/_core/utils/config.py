@@ -2,22 +2,73 @@
 
 import asyncio
 import datetime as dt
+import ipaddress
 import json
 import logging
 import secrets
 from dataclasses import asdict, dataclass, field
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Final, Self
 
 import anyio
 
 import pulsarity._core.utils.logging as plogging
 
+type IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+
 DEFAULT_CONFIG_FILE = Path("config.json")
+_IPV4_MAPPED_PREFIX_LEN: Final[int] = 96
 
 
 logger = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=16)
+def _parse_trusted_proxies(entries: tuple[str, ...]) -> tuple[IPNetwork, ...]:
+    """Parse and validate trusted reverse-proxy IP address or CIDR strings.
+
+    Args:
+        entries: Sequence of IPv4/IPv6 addresses or CIDR networks.
+
+    Returns:
+        Validated network objects with IPv4-mapped IPv6 ranges normalized to IPv4.
+
+    Raises:
+        TypeError: If any entry is not a string.
+        ValueError: If any entry is empty or not a valid IP/CIDR literal.
+    """
+    networks: list[IPNetwork] = []
+
+    for entry in entries:
+        if not isinstance(entry, str):
+            msg = f"Trusted proxy entry must be a string, got {type(entry).__name__}"
+            raise TypeError(msg)
+
+        stripped = entry.strip()
+
+        if not stripped:
+            msg = "Trusted proxy entry must not be empty"
+            raise ValueError(msg)
+
+        net: IPNetwork = ipaddress.ip_network(stripped, strict=False)
+
+        if (
+            isinstance(net, ipaddress.IPv6Network)
+            and net.network_address.ipv4_mapped is not None
+            and net.prefixlen >= _IPV4_MAPPED_PREFIX_LEN
+        ):
+            net = ipaddress.IPv4Network(
+                (
+                    net.network_address.ipv4_mapped,
+                    net.prefixlen - _IPV4_MAPPED_PREFIX_LEN,
+                ),
+                strict=False,
+            )
+
+        networks.append(net)
+
+    return tuple(networks)
 
 
 def _parse_types(params: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -52,6 +103,7 @@ class _WebserverConfig:
     cert_file: Path | None = None
     ca_cert_file: Path | None = None
     origins: list[str] = field(default_factory=list)
+    trusted_proxies: list[str] = field(default_factory=list)
 
     def __post_init__(self):
         self.key_file = Path(self.key_file) if self.key_file is not None else None
@@ -60,10 +112,21 @@ class _WebserverConfig:
             Path(self.ca_cert_file) if self.ca_cert_file is not None else None
         )
 
+        if not isinstance(self.trusted_proxies, list):
+            msg = "trusted_proxies must be a list of IP or CIDR strings"
+            raise TypeError(msg)
+
+        _ = self.trusted_proxy_networks
+
     @property
     def using_ssl(self):
         """Property defining if ssl is expected to be used."""
         return self.key_file is not None and self.cert_file is not None
+
+    @property
+    def trusted_proxy_networks(self) -> tuple[IPNetwork, ...]:
+        """Parsed IPv4/IPv6 networks for configured trusted reverse proxies."""
+        return _parse_trusted_proxies(tuple(self.trusted_proxies))
 
 
 @dataclass
@@ -108,7 +171,7 @@ class PulsarityConfig:
                 config.from_save = True
                 return config
 
-        except TypeError:
+        except TypeError, ValueError:
             logger.exception("Invalid server config file. Using defaults.")
             return cls()
 

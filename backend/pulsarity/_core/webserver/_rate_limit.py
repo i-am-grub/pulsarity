@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import threading
 import time
@@ -10,7 +11,93 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, final
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
+
+    from pulsarity._core.utils.config import IPNetwork
+
+type _IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+
+
+def _parse_ip_address(raw: str) -> _IPAddress | None:
+    """Parse an IPv4/IPv6 address, normalizing IPv4-mapped IPv6 to IPv4."""
+    stripped = raw.strip()
+
+    if not stripped:
+        return None
+
+    try:
+        addr = ipaddress.ip_address(stripped)
+    except ValueError:
+        return None
+
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+
+    return addr
+
+
+def _is_trusted_proxy(addr: _IPAddress, trusted_proxies: Sequence[IPNetwork]) -> bool:
+    """Return whether ``addr`` belongs to any configured trusted proxy network."""
+    return any(
+        addr.version == network.version and addr in network
+        for network in trusted_proxies
+    )
+
+
+def resolve_client_ip(
+    peer_host: str | None,
+    forwarded_for_headers: Sequence[str],
+    trusted_proxies: Sequence[IPNetwork],
+) -> str:
+    """Resolve the effective client IP for rate limiting.
+
+    Ignores ``X-Forwarded-For`` unless the direct peer belongs to
+    ``trusted_proxies``. When the direct peer is trusted, walks the forwarded
+    chain from right to left and returns the first untrusted IP address so
+    client-prepended spoofed entries cannot bypass rate limits.
+
+    Args:
+        peer_host: Direct peer host string from the ASGI connection scope.
+        forwarded_for_headers: Raw ``X-Forwarded-For`` header values in order.
+        trusted_proxies: Parsed IPv4/IPv6 networks of trusted reverse proxies.
+
+    Returns:
+        Canonical client IP string, or ``"unknown"`` when no peer host exists.
+    """
+    if peer_host is None or not peer_host:
+        return "unknown"
+
+    peer_addr = _parse_ip_address(peer_host)
+
+    if (
+        peer_addr is None
+        or not trusted_proxies
+        or not _is_trusted_proxy(peer_addr, trusted_proxies)
+    ):
+        return str(peer_addr) if peer_addr is not None else peer_host
+
+    hops: list[str] = []
+
+    for header in forwarded_for_headers:
+        hops.extend(header.split(","))
+
+    if not hops:
+        return str(peer_addr)
+
+    resolved: _IPAddress = peer_addr
+
+    for raw_hop in reversed(hops):
+        hop_addr = _parse_ip_address(raw_hop)
+
+        if hop_addr is None:
+            return str(resolved)
+
+        resolved = hop_addr
+
+        if not _is_trusted_proxy(hop_addr, trusted_proxies):
+            return str(hop_addr)
+
+    return str(resolved)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

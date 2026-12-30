@@ -16,7 +16,7 @@ from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.database.user import User
 from pulsarity._core.utils import config
-from pulsarity._core.webserver._rate_limit import AuthRateLimiter
+from pulsarity._core.webserver._rate_limit import AuthRateLimiter, resolve_client_ip
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes._models import (
     LocalizationPack,
@@ -33,16 +33,13 @@ auth_rate_limiter = AuthRateLimiter()
 
 
 def _get_client_ip(request: PulsarityRequest) -> str:
-    """Return the direct peer IP address from the ASGI request scope.
-
-    Forwarding headers are ignored because Pulsarity does not configure trusted
-    reverse proxies; trusting client-supplied headers would allow IP rate-limit
-    bypasses.
-    """
-    if request.client is not None and request.client.host:
-        return request.client.host
-
-    return "unknown"
+    """Resolve the effective client IP using configured trusted reverse proxies."""
+    peer_host = request.client.host if request.client is not None else None
+    return resolve_client_ip(
+        peer_host,
+        request.headers.getlist("x-forwarded-for"),
+        config.config_manager.webserver.trusted_proxy_networks,
+    )
 
 
 def _rate_limited_response(retry_after_sec: int) -> Response:
