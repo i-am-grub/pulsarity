@@ -13,7 +13,8 @@ enum EventID {
     EVENT_STARTUP = 0x03;
     EVENT_SHUTDOWN = 0x04;
     EVENT_RESTART = 0x05;
-    EVENT_UI_UPDATE = 0x06;
+    EVENT_UI_ELEMENT_UPDATE = 0x06;
+    EVENT_UI_MAPPING_UPDATE = 0x07;
 
     // Race Sequence
     EVENT_RACE_SCHEDULE = 0x20;
@@ -52,6 +53,7 @@ message WebsocketEvent {
     oneof event_data {
         // Reserve 3 for race value updates?
         pulsarity.ui.UIElementUpdate ui_element_update = 4;
+        pulsarity.ui.UIETreeMappingUpdate ui_mapping_update = 5;
 
         // Reserve up to 15 for the
         // most common events

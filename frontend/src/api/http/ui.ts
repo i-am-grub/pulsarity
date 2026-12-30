@@ -1,4 +1,5 @@
-import { fromBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import type { UIValueUpdate } from "@/components/elements/types";
 import {
 	type UIButtonField,
 	type UIButtonFields,
@@ -16,8 +17,16 @@ import {
 	type UIValueField,
 	type UIValueFields,
 	UIValueFieldsSchema,
+	UIValueUpdateRequestSchema,
 } from "@/protobuf/ui_pb";
-import { fetchProtobuf, type HttpRequestOptions } from "./client";
+import {
+	fetchProtobuf,
+	postProtobuf,
+	postVoid,
+	type HttpRequestOptions,
+} from "./client";
+
+export type { UIValueUpdate };
 
 /**
  * Route registration metadata for a dynamic UI page.
@@ -212,4 +221,67 @@ export async function getAllUIElements(
 		buttons: toButtonFields(wire.buttons),
 		values: toValueFields(wire.values),
 	};
+}
+
+function toValueUpdateOneof(update: UIValueUpdate):
+	| { readonly case: "text"; readonly value: string }
+	| { readonly case: "boolean"; readonly value: boolean }
+	| { readonly case: "number"; readonly value: number }
+	| {
+			readonly case: "datetime";
+			readonly value: Extract<UIValueUpdate, { kind: "datetime" }>["value"];
+	  }
+	| { readonly case: "optionId"; readonly value: number }
+	| { readonly case: "customValue"; readonly value: string } {
+	switch (update.kind) {
+		case "text":
+			return { case: "text", value: update.value };
+		case "boolean":
+			return { case: "boolean", value: update.value };
+		case "number":
+			return { case: "number", value: update.value };
+		case "datetime":
+			return { case: "datetime", value: update.value };
+		case "optionId":
+			return { case: "optionId", value: update.value };
+		case "customValue":
+			return { case: "customValue", value: update.value };
+	}
+}
+
+/**
+ * Validates and applies an updated value to a registered `UIValueField`.
+ *
+ * @throws {HttpApiError} When the request fails or validation is rejected (422).
+ */
+export async function updateUIValueField(
+	elementId: number,
+	update: UIValueUpdate,
+	options?: HttpRequestOptions,
+): Promise<void> {
+	const payload = create(UIValueUpdateRequestSchema, {
+		update: toValueUpdateOneof(update),
+	});
+	await postProtobuf(
+		`/api/value-fields/${String(elementId)}`,
+		toBinary(UIValueUpdateRequestSchema, payload),
+		undefined,
+		options,
+	);
+}
+
+/**
+ * Triggers a registered `UIButtonField` callback on the server.
+ *
+ * @throws {HttpApiError} When the request fails or the button is disabled (422).
+ */
+export async function triggerUIButtonField(
+	elementId: number,
+	options?: HttpRequestOptions,
+): Promise<void> {
+	await postVoid(
+		`/api/button-fields/${String(elementId)}/trigger`,
+		undefined,
+		options,
+	);
 }

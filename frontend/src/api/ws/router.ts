@@ -1,4 +1,5 @@
 import { EventID, type WebsocketEvent } from "@/protobuf/websocket_pb";
+import { useUIElementStore } from "@/stores/ui_elements";
 import { setEventDispatcher } from "./client";
 
 export type WsEventHandler = (message: WebsocketEvent) => void;
@@ -18,6 +19,18 @@ export function logWebsocketEvent(message: WebsocketEvent): void {
 	);
 }
 
+function handleUIElementUpdate(message: WebsocketEvent): void {
+	if (message.eventData.case === "uiElementUpdate") {
+		useUIElementStore().applyElementUpdate(message.eventData.value);
+	}
+}
+
+function handleUIMappingUpdate(message: WebsocketEvent): void {
+	if (message.eventData.case === "uiMappingUpdate") {
+		useUIElementStore().applyMappingUpdate(message.eventData.value);
+	}
+}
+
 /**
  * Map each `EventID` to its single handler function.
  */
@@ -32,7 +45,8 @@ const wsRoutes: Readonly<Record<KnownEventID, WsEventHandler>> = {
 	[EventID.EVENT_STARTUP]: logWebsocketEvent,
 	[EventID.EVENT_RESTART]: logWebsocketEvent,
 	[EventID.EVENT_SHUTDOWN]: logWebsocketEvent,
-	[EventID.EVENT_UI_UPDATE]: logWebsocketEvent,
+	[EventID.EVENT_UI_ELEMENT_UPDATE]: handleUIElementUpdate,
+	[EventID.EVENT_UI_MAPPING_UPDATE]: handleUIMappingUpdate,
 
 	// Database Updates
 	[EventID.EVENT_PILOT_ADD]: logWebsocketEvent,

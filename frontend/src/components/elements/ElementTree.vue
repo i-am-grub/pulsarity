@@ -1,7 +1,14 @@
 <!-- Store-connected component for rendering a UIElementTree and its visible children -->
 
 <script setup lang="ts">
-	import { computed, useId } from "vue";
+	import { computed, reactive, useId, watch } from "vue";
+	import {
+		HttpApiError,
+		triggerUIButtonField,
+		updateUIValueField,
+		type UIValueUpdate,
+	} from "@/api/http";
+	import { isAbortError } from "@/composables/useAsyncAction";
 	import {
 		type UIButtonField,
 		UIElementType,
@@ -69,6 +76,64 @@
 			: "element-tree element-tree--group",
 	);
 	const treeLabel = computed(() => uiStore.elementTreeValues.get(id)?.label);
+	const pendingKeys = reactive(new Set<string>());
+	const errorMessages = reactive(new Map<string, string>());
+
+	function elementStateKey(
+		kind: "button" | "value",
+		elementId: number,
+	): string {
+		return `${kind}-${String(elementId)}`;
+	}
+
+	async function handleValueUpdate(
+		elementId: number,
+		payload: UIValueUpdate,
+	): Promise<void> {
+		const key = elementStateKey("value", elementId);
+		if (pendingKeys.has(key)) {
+			return;
+		}
+		pendingKeys.add(key);
+		errorMessages.delete(key);
+		try {
+			await updateUIValueField(elementId, payload);
+		} catch (error) {
+			if (!isAbortError(error)) {
+				errorMessages.set(
+					key,
+					error instanceof HttpApiError && error.message
+						? error.message
+						: "Update failed",
+				);
+			}
+		} finally {
+			pendingKeys.delete(key);
+		}
+	}
+
+	async function handleButtonTrigger(elementId: number): Promise<void> {
+		const key = elementStateKey("button", elementId);
+		if (pendingKeys.has(key)) {
+			return;
+		}
+		pendingKeys.add(key);
+		errorMessages.delete(key);
+		try {
+			await triggerUIButtonField(elementId);
+		} catch (error) {
+			if (!isAbortError(error)) {
+				errorMessages.set(
+					key,
+					error instanceof HttpApiError && error.message
+						? error.message
+						: "Action failed",
+				);
+			}
+		} finally {
+			pendingKeys.delete(key);
+		}
+	}
 
 	const entries = computed<readonly ResolvedElementEntry[]>(() => {
 		const tree = uiStore.elementTreeValues.get(id);
@@ -146,6 +211,17 @@
 
 		return resolved;
 	});
+
+	watch(entries, (currentEntries) => {
+		for (const entry of currentEntries) {
+			if (entry.kind === "button" || entry.kind === "value") {
+				const key = elementStateKey(entry.kind, entry.field.elementId);
+				if (!pendingKeys.has(key)) {
+					errorMessages.delete(key);
+				}
+			}
+		}
+	});
 </script>
 
 <template>
@@ -177,8 +253,28 @@
 				v-else-if="entry.kind === 'markdown'"
 				:field="entry.field"
 			/>
-			<ButtonField v-else-if="entry.kind === 'button'" :field="entry.field" />
-			<ValueField v-else :field="entry.field" />
+			<ButtonField
+				v-else-if="entry.kind === 'button'"
+				:field="entry.field"
+				:disabled="
+					pendingKeys.has(elementStateKey('button', entry.field.elementId))
+				"
+				:error="
+					errorMessages.get(elementStateKey('button', entry.field.elementId))
+				"
+				@trigger="handleButtonTrigger(entry.field.elementId)"
+			/>
+			<ValueField
+				v-else
+				:field="entry.field"
+				:disabled="
+					pendingKeys.has(elementStateKey('value', entry.field.elementId))
+				"
+				:error="
+					errorMessages.get(elementStateKey('value', entry.field.elementId))
+				"
+				@update="(payload) => handleValueUpdate(entry.field.elementId, payload)"
+			/>
 		</template>
 	</component>
 </template>

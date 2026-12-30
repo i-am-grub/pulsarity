@@ -91,6 +91,18 @@ export async function fetchOptionalProtobuf<T>(
 	return decode(new Uint8Array(buffer));
 }
 
+export async function postVoid(
+	url: string,
+	statusErrors?: Readonly<Record<number, StatusErrorEntry>>,
+	options?: HttpRequestOptions,
+): Promise<void> {
+	const response = await fetch(url, {
+		method: "POST",
+		signal: options?.signal,
+	});
+	await throwIfNotOk(response, statusErrors);
+}
+
 export async function postProtobuf(
 	url: string,
 	bodyBytes: Uint8Array,

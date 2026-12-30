@@ -111,7 +111,7 @@ class UIPage:
     @classmethod
     def store_to_message(cls) -> ui_pb2.UIPages:
         """Convert the store data to a protobuf message."""
-        scopes = ctx.user_permissions_ctx.get(frozenset())
+        scopes = ctx.user_permissions_ctx.get()
         pages = (
             ui_pb2.UIPage(
                 element_id=page.uid, parent_name=page.parent_name, name=page.name

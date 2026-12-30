@@ -73,4 +73,40 @@ describe("ButtonField.vue", () => {
 			"Reboots the receiver firmware on this node",
 		);
 	});
+
+	it("emits trigger on click when enabled and suppresses when disabled", async () => {
+		const field = create(UIButtonFieldSchema, {
+			elementId: 5,
+			visible: true,
+			text: "Calibrate",
+		});
+
+		wrapper = mount(ButtonField, { props: { field } });
+		await wrapper.get('button[type="button"]').trigger("click");
+		expect(wrapper.emitted("trigger")).toHaveLength(1);
+
+		await wrapper.setProps({ disabled: true });
+		await wrapper.get('button[type="button"]').trigger("click");
+		expect(wrapper.emitted("trigger")).toHaveLength(1);
+	});
+
+	it("renders inline error message with role=alert and aria-describedby", () => {
+		const field = create(UIButtonFieldSchema, {
+			elementId: 6,
+			visible: true,
+			text: "Calibrate",
+			description: "Help text",
+		});
+
+		wrapper = mount(ButtonField, {
+			props: { field, error: "Button is disabled" },
+		});
+
+		const alert = wrapper.get('[role="alert"]');
+		expect(alert.text()).toBe("Button is disabled");
+		const describedBy = wrapper
+			.get('button[type="button"]')
+			.attributes("aria-describedby");
+		expect(describedBy).toContain(alert.attributes("id"));
+	});
 });

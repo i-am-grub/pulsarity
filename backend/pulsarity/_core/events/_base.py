@@ -15,6 +15,8 @@ from pulsarity._core._protobuf.websocket_pb2 import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Set as AbstractSet
+
     from pulsarity._core.database.permission import UserPermission
 
 server_evt_registry: set[EventID] = set()
@@ -72,6 +74,10 @@ class ServerEventData(ABC):
     """Unique instance identifier"""
     _cached_message: bytes | None = field(default=None, init=False)
     """Serialized message cache"""
+
+    def is_authorized(self, scopes: AbstractSet[str]) -> bool:
+        """Return whether a subscriber holding `scopes` may receive this event."""
+        return self.permission in scopes
 
     def serialize_message(self) -> bytes:
         """Generate a serialized message from the server event."""

@@ -41,11 +41,11 @@ class _WebsocketClosure(_WebsocketClosureInfo, Enum):
 async def send_event_data() -> None:
     """Handles writing event data over the websocket."""
     websocket = ctx.websocket_ctx.get()
-    permissions = ctx.user_permissions_ctx.get(frozenset())
+    permissions = ctx.user_permissions_ctx.get()
 
     async with aclosing(ctx.event_broker.subscribe()) as stream:
         async for event in stream:
-            if event.permission in permissions:
+            if event.is_authorized(permissions):
                 serialized_message = event.message_dump_protobuf()
                 await websocket.send_bytes(serialized_message)
 
@@ -72,7 +72,7 @@ async def duplex_recieve_event_data() -> None:
     - Schedule the event to run as a background task
     """
     websocket = ctx.websocket_ctx.get()
-    permissions = ctx.user_permissions_ctx.get(frozenset())
+    permissions = ctx.user_permissions_ctx.get()
     user = websocket.user
 
     while True:

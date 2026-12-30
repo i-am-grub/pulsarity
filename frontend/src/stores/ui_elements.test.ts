@@ -7,6 +7,8 @@ import {
 	UIElementTreeEntrySchema,
 	UIElementTreeSchema,
 	UIElementType,
+	UIElementUpdateSchema,
+	UIETreeMappingUpdateSchema,
 	UIMarkdownFieldSchema,
 	UIValueFieldSchema,
 } from "@/protobuf/ui_pb";
@@ -133,5 +135,103 @@ describe("useUIElementStore", () => {
 		expect(store.markdownFields.size).toBe(0);
 		expect(store.buttonFields.size).toBe(0);
 		expect(store.valueFields.size).toBe(0);
+	});
+
+	it("applies incremental element updates and removals via applyElementUpdate", () => {
+		const store = useUIElementStore();
+
+		store.applyElementUpdate(
+			create(UIElementUpdateSchema, {
+				elementType: UIElementType.ELEMENT_TYPE_ETREE,
+				elementId: 1,
+				field: {
+					case: "etree",
+					value: { elementId: 1, visible: true, label: "Timer" },
+				},
+			}),
+		);
+		store.applyElementUpdate(
+			create(UIElementUpdateSchema, {
+				elementType: UIElementType.ELEMENT_TYPE_MARKDOWN,
+				elementId: 2,
+				field: {
+					case: "markdown",
+					value: { elementId: 2, visible: true, text: "Hello" },
+				},
+			}),
+		);
+		store.applyElementUpdate(
+			create(UIElementUpdateSchema, {
+				elementType: UIElementType.ELEMENT_TYPE_BUTTON,
+				elementId: 3,
+				field: {
+					case: "button",
+					value: { elementId: 3, visible: true, text: "Run" },
+				},
+			}),
+		);
+		store.applyElementUpdate(
+			create(UIElementUpdateSchema, {
+				elementType: UIElementType.ELEMENT_TYPE_VALUE,
+				elementId: 4,
+				field: {
+					case: "value",
+					value: { elementId: 4, visible: true, label: "Gain" },
+				},
+			}),
+		);
+
+		expect(store.elementTreeValues.get(1)?.label).toBe("Timer");
+		expect(store.markdownFields.get(2)?.text).toBe("Hello");
+		expect(store.buttonFields.get(3)?.text).toBe("Run");
+		expect(store.valueFields.get(4)?.label).toBe("Gain");
+
+		for (const [elementType, elementId] of [
+			[UIElementType.ELEMENT_TYPE_ETREE, 1],
+			[UIElementType.ELEMENT_TYPE_MARKDOWN, 2],
+			[UIElementType.ELEMENT_TYPE_BUTTON, 3],
+			[UIElementType.ELEMENT_TYPE_VALUE, 4],
+		] as const) {
+			store.applyElementUpdate(
+				create(UIElementUpdateSchema, {
+					elementType,
+					elementId,
+					field: { case: "removed", value: true },
+				}),
+			);
+		}
+
+		expect(store.elementTreeValues.size).toBe(0);
+		expect(store.markdownFields.size).toBe(0);
+		expect(store.buttonFields.size).toBe(0);
+		expect(store.valueFields.size).toBe(0);
+	});
+
+	it("applies and clears page mappings via applyMappingUpdate", () => {
+		const store = useUIElementStore();
+
+		store.applyMappingUpdate(
+			create(UIETreeMappingUpdateSchema, {
+				pageName: "",
+				elementIds: [1],
+			}),
+		);
+		expect(store.elementTreeMapping.size).toBe(0);
+
+		store.applyMappingUpdate(
+			create(UIETreeMappingUpdateSchema, {
+				pageName: "timers",
+				elementIds: [10, 20],
+			}),
+		);
+		expect(store.elementTreeMapping.get("timers")).toStrictEqual([10, 20]);
+
+		store.applyMappingUpdate(
+			create(UIETreeMappingUpdateSchema, {
+				pageName: "timers",
+				elementIds: [],
+			}),
+		);
+		expect(store.elementTreeMapping.has("timers")).toBe(false);
 	});
 });

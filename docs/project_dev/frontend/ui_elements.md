@@ -132,18 +132,21 @@ Timestamp conversion lives in `frontend/src/components/elements/formatting.ts`:
 -   All formatters convert protobuf `Timestamp.seconds` safely via `Number(...)`
     and return `""` when `datetime` is unset (`null` or `undefined`).
 
-## Planned extension points
+## Live updates and writeback
 
--   **Live server updates (`EVENT_UI_UPDATE`):** Because `useUIElementStore`
-    stores full `UIElementTree`, `UIMarkdownField`, `UIButtonField`, and
-    `UIValueField` messages, wiring `EVENT_UI_UPDATE` in
-    `frontend/src/api/ws/router.ts` requires only an `applyElementUpdate()`
-    store action that calls `map.set(elementId, field)` in O(1).
--   **Client interaction and writeback:** When backend endpoints or WebSocket
-    commands for button activation and value updates are added, leaf controls
-    can emit typed events upward through `ValueField` and `ElementTree` while
-    reusing the existing `disabled` prop and `FieldWrapper` slot structure for
-    pending and validation states.
+-   **Live server updates (`EVENT_UI_ELEMENT_UPDATE` & `EVENT_UI_MAPPING_UPDATE`):**
+    `frontend/src/api/ws/router.ts` routes `EVENT_UI_ELEMENT_UPDATE` to
+    `useUIElementStore().applyElementUpdate()` (upserting `UIElementTree`,
+    `UIMarkdownField`, `UIButtonField`, and `UIValueField` entries in O(1), or
+    deleting on `removed: true`) and routes `EVENT_UI_MAPPING_UPDATE` to
+    `applyMappingUpdate()`.
+-   **Client interaction and writeback:** Leaf controls under `value_fields/`
+    emit typed `UIValueUpdate` payloads on `change` (`RangeField` previews live
+    on `input` and commits on `change`) through `ValueField.vue`, and
+    `ButtonField.vue` emits `trigger` on click. `ElementTree.vue` sends
+    `updateUIValueField()` / `triggerUIButtonField()` HTTP requests with
+    per-element pending (`disabled`) state and displays inline server
+    validation errors (`role="alert"`) via `FieldWrapper` and `ButtonField`.
 
 ## See also
 

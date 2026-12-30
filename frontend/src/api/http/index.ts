@@ -39,6 +39,9 @@ export {
 	getMarkdownFields,
 	getPages,
 	getValueFields,
+	triggerUIButtonField,
+	updateUIValueField,
 	type UIData,
 	type UIPage,
+	type UIValueUpdate,
 } from "./ui";

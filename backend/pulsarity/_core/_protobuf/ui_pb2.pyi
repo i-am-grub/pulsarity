@@ -229,21 +229,47 @@ class UIFormSchema(_message.Message):
     fields: _containers.RepeatedCompositeFieldContainer[UIFormField]
     def __init__(self, fields: _Optional[_Iterable[_Union[UIFormField, _Mapping]]] = ...) -> None: ...
 
+class UIValueUpdateRequest(_message.Message):
+    __slots__ = ("text", "boolean", "number", "datetime", "option_id", "custom_value")
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    BOOLEAN_FIELD_NUMBER: _ClassVar[int]
+    NUMBER_FIELD_NUMBER: _ClassVar[int]
+    DATETIME_FIELD_NUMBER: _ClassVar[int]
+    OPTION_ID_FIELD_NUMBER: _ClassVar[int]
+    CUSTOM_VALUE_FIELD_NUMBER: _ClassVar[int]
+    text: str
+    boolean: bool
+    number: float
+    datetime: _timestamp_pb2.Timestamp
+    option_id: int
+    custom_value: str
+    def __init__(self, text: _Optional[str] = ..., boolean: _Optional[bool] = ..., number: _Optional[float] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., option_id: _Optional[int] = ..., custom_value: _Optional[str] = ...) -> None: ...
+
 class UIElementUpdate(_message.Message):
-    __slots__ = ("element_type", "element_id", "etree", "markdown", "button", "value")
+    __slots__ = ("element_type", "element_id", "etree", "markdown", "button", "value", "removed")
     ELEMENT_TYPE_FIELD_NUMBER: _ClassVar[int]
     ELEMENT_ID_FIELD_NUMBER: _ClassVar[int]
     ETREE_FIELD_NUMBER: _ClassVar[int]
     MARKDOWN_FIELD_NUMBER: _ClassVar[int]
     BUTTON_FIELD_NUMBER: _ClassVar[int]
     VALUE_FIELD_NUMBER: _ClassVar[int]
+    REMOVED_FIELD_NUMBER: _ClassVar[int]
     element_type: UIElementType
     element_id: int
     etree: UIElementTree
     markdown: UIMarkdownField
     button: UIButtonField
     value: UIValueField
-    def __init__(self, element_type: _Optional[_Union[UIElementType, str]] = ..., element_id: _Optional[int] = ..., etree: _Optional[_Union[UIElementTree, _Mapping]] = ..., markdown: _Optional[_Union[UIMarkdownField, _Mapping]] = ..., button: _Optional[_Union[UIButtonField, _Mapping]] = ..., value: _Optional[_Union[UIValueField, _Mapping]] = ...) -> None: ...
+    removed: bool
+    def __init__(self, element_type: _Optional[_Union[UIElementType, str]] = ..., element_id: _Optional[int] = ..., etree: _Optional[_Union[UIElementTree, _Mapping]] = ..., markdown: _Optional[_Union[UIMarkdownField, _Mapping]] = ..., button: _Optional[_Union[UIButtonField, _Mapping]] = ..., value: _Optional[_Union[UIValueField, _Mapping]] = ..., removed: _Optional[bool] = ...) -> None: ...
+
+class UIETreeMappingUpdate(_message.Message):
+    __slots__ = ("page_name", "element_ids")
+    PAGE_NAME_FIELD_NUMBER: _ClassVar[int]
+    ELEMENT_IDS_FIELD_NUMBER: _ClassVar[int]
+    page_name: str
+    element_ids: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, page_name: _Optional[str] = ..., element_ids: _Optional[_Iterable[int]] = ...) -> None: ...
 
 class UIData(_message.Message):
     __slots__ = ("mappings", "etrees", "markdown", "buttons", "values")

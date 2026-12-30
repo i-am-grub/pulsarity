@@ -12,6 +12,7 @@ from pulsarity._core._protobuf.ui_pb2 import (
     UIMarkdownFields,
     UIPages,
     UIValueFields,
+    UIValueUpdateRequest,
 )
 from pulsarity._core.database.pilot import Pilot
 from pulsarity._core.fields import (
@@ -19,6 +20,7 @@ from pulsarity._core.fields import (
     ChoiceFieldSpec,
     DateFieldSpec,
     DatetimeFieldSpec,
+    FieldChoice,
     IntFieldSpec,
     StrFieldSpec,
     TextFormat,
@@ -453,3 +455,128 @@ async def test_get_all_elements_aggregates_registered_ui_data(
     assert [f.element_id for f in ui_data.markdown.fields] == [md.uid]
     assert [f.element_id for f in ui_data.buttons.fields] == [btn.uid]
     assert [f.element_id for f in ui_data.values.fields] == [val.uid]
+
+
+async def test_ui_writeback_routes_reject_unauthenticated(client: AsyncClient) -> None:
+    """Writeback routes return 401 UNAUTHORIZED when unauthenticated."""
+    payload = UIValueUpdateRequest(text="hello").SerializeToString()
+
+    unauth_val = await client.post(
+        "/value-fields/0", content=payload, headers=_PB_HEADER
+    )
+    assert unauth_val.status_code == HTTPStatusCodes.UNAUTHORIZED
+
+    unauth_btn = await client.post("/button-fields/0/trigger")
+    assert unauth_btn.status_code == HTTPStatusCodes.UNAUTHORIZED
+
+
+async def test_ui_writeback_routes_handle_missing_and_forbidden(
+    authed_client: AsyncClient,
+) -> None:
+    """Writeback routes return 404 for missing IDs and 403 for restricted elements."""
+    payload = UIValueUpdateRequest(text="hello").SerializeToString()
+
+    missing_val = await authed_client.post(
+        "/value-fields/9999", content=payload, headers=_PB_HEADER
+    )
+    assert missing_val.status_code == HTTPStatusCodes.NOT_FOUND
+
+    missing_btn = await authed_client.post("/button-fields/9999/trigger")
+    assert missing_btn.status_code == HTTPStatusCodes.NOT_FOUND
+
+    gated_val = UITextField(
+        spec=StrFieldSpec(display_name="Secret"),
+        permission="custom.restricted",
+        auto_register=True,
+    )
+    gated_btn = UIButtonField(
+        "Secret Btn",
+        lambda: None,
+        permission="custom.restricted",
+        auto_register=True,
+    )
+
+    forbidden_val = await authed_client.post(
+        f"/value-fields/{gated_val.uid}", content=payload, headers=_PB_HEADER
+    )
+    assert forbidden_val.status_code == HTTPStatusCodes.FORBIDDEN
+
+    forbidden_btn = await authed_client.post(f"/button-fields/{gated_btn.uid}/trigger")
+    assert forbidden_btn.status_code == HTTPStatusCodes.FORBIDDEN
+
+
+async def test_post_value_field_updates_validates_and_invokes_callback(
+    authed_client: AsyncClient,
+) -> None:
+    """POST /value-fields/{id} supports 0-indexed IDs, validation, and callbacks."""
+    seen: list[object] = []
+    text_field = UITextField(
+        spec=StrFieldSpec(display_name="Callsign", max_length=5),
+        default="init",
+        on_change=seen.append,
+        auto_register=True,
+    )
+    select_field = UISelectField(
+        spec=ChoiceFieldSpec(
+            display_name="Band",
+            choices=(FieldChoice("Raceband", "R"), FieldChoice("Fatshark", "F")),
+            value_type=str,
+        ),
+        auto_register=True,
+    )
+
+    ok_resp = await authed_client.post(
+        f"/value-fields/{text_field.uid}",
+        content=UIValueUpdateRequest(text="alpha").SerializeToString(),
+        headers=_PB_HEADER,
+    )
+    assert ok_resp.status_code == HTTPStatusCodes.NO_CONTENT
+    assert text_field.value == "alpha"
+    assert seen == ["alpha"]
+
+    bad_len = await authed_client.post(
+        f"/value-fields/{text_field.uid}",
+        content=UIValueUpdateRequest(text="too-long").SerializeToString(),
+        headers=_PB_HEADER,
+    )
+    assert bad_len.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+    assert "at most 5" in bad_len.text
+    assert text_field.value == "alpha"
+
+    empty_resp = await authed_client.post(
+        f"/value-fields/{text_field.uid}",
+        content=UIValueUpdateRequest().SerializeToString(),
+        headers=_PB_HEADER,
+    )
+    assert empty_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+
+    select_resp = await authed_client.post(
+        f"/value-fields/{select_field.uid}",
+        content=UIValueUpdateRequest(option_id=1).SerializeToString(),
+        headers=_PB_HEADER,
+    )
+    assert select_resp.status_code == HTTPStatusCodes.NO_CONTENT
+    assert select_field.value == "F"
+
+
+async def test_post_button_field_trigger_executes_and_rejects_disabled(
+    authed_client: AsyncClient,
+) -> None:
+    """POST /button-fields/{id}/trigger executes callback or returns 422 if disabled."""
+    clicks = 0
+
+    async def on_click() -> None:
+        nonlocal clicks
+        clicks += 1
+
+    button = UIButtonField("Calibrate", on_click, auto_register=True)
+
+    resp = await authed_client.post(f"/button-fields/{button.uid}/trigger")
+    assert resp.status_code == HTTPStatusCodes.NO_CONTENT
+    assert clicks == 1
+
+    button.set_disabled(True)
+    disabled_resp = await authed_client.post(f"/button-fields/{button.uid}/trigger")
+    assert disabled_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+    assert "disabled" in disabled_resp.text
+    assert clicks == 1

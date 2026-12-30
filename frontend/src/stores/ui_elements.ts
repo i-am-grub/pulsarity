@@ -1,8 +1,11 @@
-import type {
-	UIButtonField,
-	UIElementTree,
-	UIMarkdownField,
-	UIValueField,
+import {
+	type UIButtonField,
+	type UIElementTree,
+	UIElementType,
+	type UIElementUpdate,
+	type UIETreeMappingUpdate,
+	type UIMarkdownField,
+	type UIValueField,
 } from "@/protobuf/ui_pb";
 import { defineStore } from "pinia";
 import { shallowReactive } from "vue";
@@ -75,6 +78,62 @@ export const useUIElementStore = defineStore("uiElements", () => {
 	}
 
 	/**
+	 * Apply an incremental `UIElementUpdate` received over WebSocket.
+	 */
+	function applyElementUpdate(update: UIElementUpdate): void {
+		switch (update.field.case) {
+			case "etree":
+				elementTreeValuesState.set(update.elementId, update.field.value);
+				break;
+			case "markdown":
+				markdownFieldsState.set(update.elementId, update.field.value);
+				break;
+			case "button":
+				buttonFieldsState.set(update.elementId, update.field.value);
+				break;
+			case "value":
+				valueFieldsState.set(update.elementId, update.field.value);
+				break;
+			case "removed":
+				if (update.field.value) {
+					switch (update.elementType) {
+						case UIElementType.ELEMENT_TYPE_ETREE:
+							elementTreeValuesState.delete(update.elementId);
+							break;
+						case UIElementType.ELEMENT_TYPE_MARKDOWN:
+							markdownFieldsState.delete(update.elementId);
+							break;
+						case UIElementType.ELEMENT_TYPE_BUTTON:
+							buttonFieldsState.delete(update.elementId);
+							break;
+						case UIElementType.ELEMENT_TYPE_VALUE:
+							valueFieldsState.delete(update.elementId);
+							break;
+						default:
+							break;
+					}
+				}
+				break;
+			default:
+				break;
+		}
+	}
+
+	/**
+	 * Apply a page-to-tree mapping update received over WebSocket.
+	 */
+	function applyMappingUpdate(update: UIETreeMappingUpdate): void {
+		if (!update.pageName) {
+			return;
+		}
+		if (update.elementIds.length === 0) {
+			elementTreeMappingState.delete(update.pageName);
+		} else {
+			elementTreeMappingState.set(update.pageName, [...update.elementIds]);
+		}
+	}
+
+	/**
 	 * Release all cached UI element maps.
 	 */
 	function clear(): void {
@@ -92,6 +151,8 @@ export const useUIElementStore = defineStore("uiElements", () => {
 		buttonFields,
 		valueFields,
 		loadElementsFromServer,
+		applyElementUpdate,
+		applyMappingUpdate,
 		clear,
 	};
 });

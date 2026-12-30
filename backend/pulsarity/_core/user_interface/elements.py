@@ -15,11 +15,13 @@ from google.protobuf.message import Message
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import UIElementType
-from pulsarity._core.events.server import UIElementUpdate
+from pulsarity._core.events.server import UIElementUpdate, UIETreeMappingUpdate
 from pulsarity._core.fields import validate_bool_value, validate_str_value
 from pulsarity._core.user_interface.pages import UIPage
 
 if TYPE_CHECKING:
+    from collections.abc import Set as AbstractSet
+
     from pulsarity._core.database.permission import SystemDefaultPerms
 
 logger = logging.getLogger(__name__)
@@ -99,6 +101,16 @@ class UIElement[T: Message](ABC):
         """Whether the element is registered in its global element store."""
         return self.uid in self._store
 
+    def is_authorized(self, scopes: AbstractSet[str] | None = None) -> bool:
+        """Return whether a caller holding `scopes` may access this element.
+
+        When `scopes` is omitted, reads `ctx.user_permissions_ctx`.
+        """
+        if self.permission is None:
+            return True
+        active_scopes = ctx.user_permissions_ctx.get() if scopes is None else scopes
+        return self.permission in active_scopes
+
     @classmethod
     def get_element_by_uid(cls, uid: int) -> Self | None:
         """Look up a registered element from the class store by `uid`."""
@@ -127,12 +139,11 @@ class UIElement[T: Message](ABC):
     @classmethod
     def store_element_message(cls) -> Iterable[T]:
         """Generate permission-filtered element messages from the store."""
-        scopes = ctx.user_permissions_ctx.get(frozenset())
+        scopes = ctx.user_permissions_ctx.get()
         return (
             elem.element_to_message()
             for elem in cls._store.values()
-            if isinstance(elem, cls)
-            and (elem.permission is None or elem.permission in scopes)
+            if isinstance(elem, cls) and elem.is_authorized(scopes)
         )
 
     @classmethod
@@ -140,13 +151,15 @@ class UIElement[T: Message](ABC):
     def store_to_message(cls) -> Message:
         """Convert all visible elements in this store to a protobuf message."""
 
-    def register(self) -> None:
+    def register(self, *, publish: bool = True) -> None:
         """Register the element in its class store for UI rendering."""
         if self.uid in self._store:
             msg = f"Element {self} is already registered for use."
             raise RuntimeError(msg)
 
         self._store[self.uid] = self
+        if publish:
+            self.publish_update_event()
 
     def unregister(self) -> None:
         """Unregister the element and detach it from all registered element trees."""
@@ -156,6 +169,7 @@ class UIElement[T: Message](ABC):
 
         self._store.pop(self.uid)
         UIElementTree._detach_element(self)
+        ctx.event_broker.publish(UIElementUpdate(ui_element=self, removed=True))
 
     @classmethod
     def _clear_registered(cls) -> None:
@@ -227,11 +241,11 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
 
     def _convert_entries(self) -> Iterable[ui_pb2.UIElementTreeEntry]:
         """Convert child element references to protocol buffer entries."""
-        scopes = ctx.user_permissions_ctx.get(frozenset())
+        scopes = ctx.user_permissions_ctx.get()
         return (
             ui_pb2.UIElementTreeEntry(type=elem.element_type_id, element_id=elem.uid)
             for elem in self._elements
-            if elem.permission is None or elem.permission in scopes
+            if elem.is_authorized(scopes)
         )
 
     @override
@@ -258,7 +272,12 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
         """Convert all stored element trees to a protobuf message."""
         return ui_pb2.UIElementTrees(etrees=cls.store_element_message())
 
-    def map_to_page(self, page: UIPage | str) -> None:
+    @classmethod
+    def _publish_mapping_update(cls, page_name: str) -> None:
+        trees = tuple(cls._mapping_store.get(page_name, ()))
+        ctx.event_broker.publish(UIETreeMappingUpdate(page_name=page_name, trees=trees))
+
+    def map_to_page(self, page: UIPage | str, *, publish: bool = True) -> None:
         """Map this element tree to a page route name."""
         if not self.registered:
             logger.warning(
@@ -277,8 +296,10 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
             raise ValueError(msg)
 
         self._mapping_store[page_name].append(self)
+        if publish:
+            self._publish_mapping_update(page_name)
 
-    def unmap_from_page(self, page: UIPage | str) -> None:
+    def unmap_from_page(self, page: UIPage | str, *, publish: bool = True) -> None:
         """Remove this element tree's mapping from a page route name."""
         page_name = page.name if isinstance(page, UIPage) else page
         trees = self._mapping_store.get(page_name)
@@ -291,6 +312,9 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
 
         if not trees:
             del self._mapping_store[page_name]
+
+        if publish:
+            self._publish_mapping_update(page_name)
 
     @override
     def unregister(self, *, recursive: bool = False, force: bool = False) -> None:
@@ -316,6 +340,7 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
         self._store.pop(self.uid)
         self._detach_from_mappings(self)
         self._detach_element(self)
+        ctx.event_broker.publish(UIElementUpdate(ui_element=self, removed=True))
 
         for child in children:
             if not child.registered:
@@ -364,16 +389,21 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
     @classmethod
     def _detach_from_mappings(cls, tree: UIElementTree) -> None:
         """Remove `tree` from all page mappings and prune empty page lists."""
+        affected_pages: list[str] = []
         empty_keys: list[str] = []
         for page_name, trees in cls._mapping_store.items():
             if tree in trees:
                 trees[:] = [t for t in trees if t is not tree]
+                affected_pages.append(page_name)
 
                 if not trees:
                     empty_keys.append(page_name)
 
         for key in empty_keys:
             del cls._mapping_store[key]
+
+        for page_name in affected_pages:
+            cls._publish_mapping_update(page_name)
 
     @classmethod
     def _etree_to_ids(
@@ -385,15 +415,11 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
     @classmethod
     def mappings_to_message(cls) -> ui_pb2.UIETreeMapping:
         """Convert permission-filtered page-to-tree mappings to protobuf."""
-        scopes = ctx.user_permissions_ctx.get(frozenset())
+        scopes = ctx.user_permissions_ctx.get()
         mapping: dict[str, ui_pb2.MappedElementTrees] = {}
 
         for page_name, trees in cls._mapping_store.items():
-            allowed = [
-                tree
-                for tree in trees
-                if tree.permission is None or tree.permission in scopes
-            ]
+            allowed = [tree for tree in trees if tree.is_authorized(scopes)]
 
             if allowed:
                 mapping[page_name] = cls._etree_to_ids(allowed)
