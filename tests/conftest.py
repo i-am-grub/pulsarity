@@ -28,7 +28,9 @@ from pulsarity._core.user_interface.registry import UIRegistry
 from pulsarity._core.utils import background
 from pulsarity._core.utils.config import PulsarityConfig
 from pulsarity._core.webserver import application
+from pulsarity._core.webserver._rate_limit import AuthRateLimiter
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
+from pulsarity._core.webserver.routes import auth as auth_routes
 from tortoise import Tortoise
 
 if TYPE_CHECKING:
@@ -45,6 +47,7 @@ ctx.timer_registry = TimerRegistry()
 async def context_and_cleanup() -> AsyncGenerator[None]:
     """Set up and tear down the application context."""
     ctx.evt_loop = asyncio.get_running_loop()
+    auth_routes.auth_rate_limiter = AuthRateLimiter()
     ctx.event_broker = EventBroker()
     ctx.race_manager = RaceManager()
     ctx.ruleset_registry = RulesetRegistry()

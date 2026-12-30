@@ -1,8 +1,7 @@
 """Authentication, session, and server metadata HTTP routes."""
 
-import asyncio
 import logging
-import secrets
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import async_lru
@@ -17,6 +16,7 @@ from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.database.user import User
 from pulsarity._core.utils import config
+from pulsarity._core.webserver._rate_limit import AuthRateLimiter
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes._models import (
     LocalizationPack,
@@ -25,8 +25,32 @@ from pulsarity._core.webserver.routes._models import (
 )
 from pulsarity._core.webserver.routes._wrapper import ProtobufResponse, endpoint
 
+if TYPE_CHECKING:
+    from pulsarity._core.webserver._auth import PulsarityRequest
+
 logger = logging.getLogger(__name__)
-rng = secrets.SystemRandom()
+auth_rate_limiter = AuthRateLimiter()
+
+
+def _get_client_ip(request: PulsarityRequest) -> str:
+    """Return the direct peer IP address from the ASGI request scope.
+
+    Forwarding headers are ignored because Pulsarity does not configure trusted
+    reverse proxies; trusting client-supplied headers would allow IP rate-limit
+    bypasses.
+    """
+    if request.client is not None and request.client.host:
+        return request.client.host
+
+    return "unknown"
+
+
+def _rate_limited_response(retry_after_sec: int) -> Response:
+    """Build a 429 Too Many Requests response with a Retry-After header."""
+    return Response(
+        status_code=HTTPStatusCodes.TOO_MANY_REQUESTS,
+        headers={"Retry-After": str(retry_after_sec)},
+    )
 
 
 @endpoint(requires_auth=False)
@@ -51,47 +75,68 @@ async def check_auth() -> Response:
 @endpoint(requires_auth=False, request_model=LoginRequest)
 async def login(request: LoginRequest) -> Response:
     """Attempt to authenticate the user with the provided credentials."""
-    loop = asyncio.get_running_loop()
-    start = loop.time()
-    evt = asyncio.Event()
+    http_request = ctx.request_ctx.get()
+    client_ip = _get_client_ip(http_request)
+    account_key = f"login:{request.username.casefold()}"
+    limiter = auth_rate_limiter
 
-    user = await User.get_by_username_prefetch(request.username)
+    decision = limiter.check_and_reserve(client_ip, account_key)
 
-    if user is not None and await user.verify_password(request.password):
-        request_ = ctx.request_ctx.get()
-        request_.session.update({"auth_id": user.auth_id.hex})
-        session.regenerate_session_id(request_)
-
-        logger.info("%s has been authenticated to the server", user.auth_id.hex)
-
-        user_info = http_pb2.UserInfo(
-            authenticated=True,
-            auth_id=user.auth_id.hex,
-            username=user.username,
-            dispay_name=user.display_name,
-            permissions=user.permissions,
+    if not decision.allowed:
+        logger.warning(
+            "Rate-limited login attempt from %s (retry after %ds)",
+            client_ip,
+            decision.retry_after_sec,
         )
+        return _rate_limited_response(decision.retry_after_sec)
 
-        response = http_pb2.LoginResponse(
-            password_reset_required=user.reset_required,
-            userinfo=user_info,
-        )
-        background = BackgroundTasks(
-            (
-                BackgroundTask(user.update_user_login_time),
-                BackgroundTask(user.check_for_rehash, request.password),
-            ),
-        )
+    completed = False
 
-        loop.call_at(start + rng.uniform(0.2, 0.5), evt.set)
-        await evt.wait()
+    try:
+        user = await User.get_by_username_prefetch(request.username)
 
-        return ProtobufResponse(response, background=background)
+        if user is None:
+            authenticated = await User.verify_dummy_password(request.password)
+        else:
+            authenticated = await user.verify_password(request.password)
 
-    loop.call_at(start + rng.uniform(1.0, 2.0), evt.set)
-    await evt.wait()
+        if user is not None and authenticated:
+            limiter.record_success(account_key)
+            completed = True
 
-    return Response(status_code=HTTPStatusCodes.UNAUTHORIZED)
+            http_request.session.update({"auth_id": user.auth_id.hex})
+            session.regenerate_session_id(http_request)
+
+            logger.info("%s has been authenticated to the server", user.auth_id.hex)
+
+            user_info = http_pb2.UserInfo(
+                authenticated=True,
+                auth_id=user.auth_id.hex,
+                username=user.username,
+                dispay_name=user.display_name,
+                permissions=user.permissions,
+            )
+
+            response = http_pb2.LoginResponse(
+                password_reset_required=user.reset_required,
+                userinfo=user_info,
+            )
+            background = BackgroundTasks(
+                (
+                    BackgroundTask(user.update_user_login_time),
+                    BackgroundTask(user.check_for_rehash, request.password),
+                ),
+            )
+
+            return ProtobufResponse(response, background=background)
+
+        limiter.record_failure(account_key)
+        completed = True
+
+        return Response(status_code=HTTPStatusCodes.UNAUTHORIZED)
+    finally:
+        if not completed:
+            limiter.release(account_key)
 
 
 @endpoint()
@@ -110,26 +155,44 @@ async def reset_password(request: ResetPasswordRequest) -> Response:
     if request.new_password == request.old_password:
         return Response(status_code=HTTPStatusCodes.BAD_REQUEST)
 
-    start = ctx.evt_loop.time()
-    evt = asyncio.Event()
+    http_request = ctx.request_ctx.get()
+    auth_user = http_request.user
+    client_ip = _get_client_ip(http_request)
+    account_key = f"reset:{auth_user.identity}"
+    limiter = auth_rate_limiter
 
-    auth_user = ctx.request_ctx.get().user
-    uuid = UUID(hex=auth_user.identity)
+    decision = limiter.check_and_reserve(client_ip, account_key)
 
-    if await User.verify_password_uuid(uuid, request.old_password):
-        await User.update_user_password_and_status(uuid, request.new_password)
+    if not decision.allowed:
+        logger.warning(
+            "Rate-limited password reset attempt for %s from %s (retry after %ds)",
+            auth_user.identity,
+            client_ip,
+            decision.retry_after_sec,
+        )
+        return _rate_limited_response(decision.retry_after_sec)
 
-        logger.info("Password reset for %s completed", auth_user.identity)
+    completed = False
 
-        ctx.evt_loop.call_at(start + rng.uniform(0.2, 0.5), evt.set)
-        await evt.wait()
+    try:
+        uuid = UUID(hex=auth_user.identity)
 
-        return Response(status_code=HTTPStatusCodes.OK)
+        if await User.verify_password_uuid(uuid, request.old_password):
+            await User.update_user_password_and_status(uuid, request.new_password)
+            limiter.record_success(account_key)
+            completed = True
 
-    ctx.evt_loop.call_at(start + rng.uniform(1.0, 2.0), evt.set)
-    await evt.wait()
+            logger.info("Password reset for %s completed", auth_user.identity)
 
-    return Response(status_code=HTTPStatusCodes.UNAUTHORIZED)
+            return Response(status_code=HTTPStatusCodes.OK)
+
+        limiter.record_failure(account_key)
+        completed = True
+
+        return Response(status_code=HTTPStatusCodes.UNAUTHORIZED)
+    finally:
+        if not completed:
+            limiter.release(account_key)
 
 
 @endpoint(requires_auth=False)

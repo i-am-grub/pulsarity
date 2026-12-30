@@ -1,10 +1,14 @@
 """ORM classes for User data."""
 
 import asyncio
+import contextlib
 import datetime as dt
 import logging
+import os
+import secrets
+from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Final, Self
 from uuid import UUID, uuid4
 
 import async_lru
@@ -27,7 +31,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_PH = PasswordHasher()
+_PH: Final[PasswordHasher] = PasswordHasher()
+_MAX_HASH_WORKERS: Final[int] = max(1, min(4, os.cpu_count() or 1))
+_HASH_EXECUTOR: Final[ThreadPoolExecutor] = ThreadPoolExecutor(
+    max_workers=_MAX_HASH_WORKERS,
+    thread_name_prefix="pulsarity-argon2",
+)
+_DUMMY_PASSWORD_HASH: Final[str] = _PH.hash(secrets.token_urlsafe(32))
 
 
 async def _generate_hash(password: str) -> str:
@@ -42,7 +52,7 @@ async def _generate_hash(password: str) -> str:
     loop = asyncio.get_running_loop()
 
     try:
-        result = await loop.run_in_executor(None, _PH.hash, password)
+        result = await loop.run_in_executor(_HASH_EXECUTOR, _PH.hash, password)
     except HashingError:
         logger.exception("Failed to hash password")
         raise
@@ -56,7 +66,7 @@ async def _verify_password(pw_hash: str, password: str, uuid: UUID) -> bool:
 
     try:
         result = await loop.run_in_executor(
-            None,
+            _HASH_EXECUTOR,
             _PH.verify,
             pw_hash,
             password,
@@ -77,6 +87,28 @@ async def _verify_password(pw_hash: str, password: str, uuid: UUID) -> bool:
     return result
 
 
+async def _verify_dummy_password(password: str) -> bool:
+    """Run an Argon2 verification against a random dummy hash and return False.
+
+    Args:
+        password: The candidate password supplied by the client.
+
+    Returns:
+        Always ``False``.
+    """
+    loop = asyncio.get_running_loop()
+
+    with contextlib.suppress(VerifyMismatchError, VerificationError, InvalidHashError):
+        await loop.run_in_executor(
+            _HASH_EXECUTOR,
+            _PH.verify,
+            _DUMMY_PASSWORD_HASH,
+            password,
+        )
+
+    return False
+
+
 async def _check_password_rehash(pw_hash: str) -> bool:
     """Checks if the user's password needs to be rehashed due to a configuration change.
 
@@ -89,7 +121,7 @@ async def _check_password_rehash(pw_hash: str) -> bool:
     loop = asyncio.get_running_loop()
 
     return await loop.run_in_executor(
-        None,
+        _HASH_EXECUTOR,
         _PH.check_needs_rehash,
         pw_hash,
     )
@@ -160,9 +192,21 @@ class User(_PulsarityBase):
     async def verify_password(self, password: str) -> bool:
         """Checks a hash of the provided password against the stored hash for a user."""
         if self._password_hash is None:
-            return False
+            return await _verify_dummy_password(password)
 
         return await _verify_password(self._password_hash, password, self.auth_id)
+
+    @classmethod
+    async def verify_dummy_password(cls, password: str) -> bool:
+        """Run a constant-work Argon2 verification when no user record matches.
+
+        Args:
+            password: The candidate password supplied by the client.
+
+        Returns:
+            Always ``False``.
+        """
+        return await _verify_dummy_password(password)
 
     @classmethod
     async def verify_password_uuid(cls, uuid: UUID, password: str) -> bool:
@@ -173,7 +217,7 @@ class User(_PulsarityBase):
         user = await cls.get_or_none(auth_id=uuid).only("_password_hash")
 
         if user is None or user._password_hash is None:
-            return False
+            return await _verify_dummy_password(password)
 
         return await _verify_password(user._password_hash, password, uuid)
 
@@ -186,13 +230,7 @@ class User(_PulsarityBase):
         if self._password_hash is None:
             return True
 
-        loop = asyncio.get_running_loop()
-
-        return await loop.run_in_executor(
-            None,
-            _PH.check_needs_rehash,
-            self._password_hash,
-        )
+        return await _check_password_rehash(self._password_hash)
 
     @classmethod
     async def update_user_password(cls, uuid: UUID, password: str) -> None:

@@ -122,6 +122,7 @@ background).
 | `403` | `FORBIDDEN` | Authenticated user lacks one or more required `UserPermission` scopes. |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | `request_model` is configured, but `Content-Type` is not `application/x-protobuf`. |
 | `422` | `UNPROCESSABLE_CONTENT` | `ValueError` raised during `from_protobuf()` or dataclass `__post_init__` validation. |
+| `429` | `TOO_MANY_REQUESTS` | Authentication rate limit or account lockout exceeded (`Retry-After` header set in seconds). |
 | `500` | `INTERNAL_SERVER_ERROR` | `ValueError` raised inside the endpoint handler itself. |
 
 ---
@@ -137,12 +138,37 @@ without an explicit `methods` argument default to `GET`.
 
 | Method & Path | Handler | Auth / Perms | Request / Path Model | Response Payload |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST /login` | `login` | `requires_auth=False` | `LoginRequest` (`http_pb2.LoginRequest`) | `http_pb2.LoginResponse` (sets session `auth_id`), or `401` |
+| `POST /login` | `login` | `requires_auth=False` | `LoginRequest` (`http_pb2.LoginRequest`) | `http_pb2.LoginResponse` (sets session `auth_id`), `401`, or `429` |
 | `GET /logout` | `logout` | Authenticated | — | `200 OK` (clears session) |
 | `GET /auth-check` | `check_auth` | `requires_auth=False` | — | `http_pb2.AuthenticatedResponse` |
-| `POST /reset-password` | `reset_password` | Authenticated | `ResetPasswordRequest` (`http_pb2.ResetPasswordRequest`) | `200 OK`, `400`, or `401` |
+| `POST /reset-password` | `reset_password` | Authenticated | `ResetPasswordRequest` (`http_pb2.ResetPasswordRequest`) | `200 OK`, `400`, `401`, or `429` |
 | `GET /server-info` | `get_server_info` | `requires_auth=False` | — | `http_pb2.ServerData` |
 | `GET /localization-pack/{key:str}` | `get_localization_pack` | `requires_auth=False` | `LocalizationPack` (`key: str`) | `http_pb2.LocalizationData` (cached via `alru_cache`), or `204` |
+
+#### Authentication Hardening (`_rate_limit.py`, `user.py`)
+
+`POST /login` and `POST /reset-password` enforce defense-in-depth protections
+against timing-based user enumeration, brute-force, and credential stuffing:
+
+-   **Constant-work dummy Argon2 verification:** When a login username does not
+    exist (or a user record lacks a stored password hash),
+    `User.verify_dummy_password()` executes a real Argon2id verification
+    against a random startup-generated dummy hash so non-existent and existing
+    accounts perform equivalent work.
+-   **Bounded Argon2 concurrency:** All Argon2 hashing and verification runs on
+    a dedicated bounded `ThreadPoolExecutor` (`_HASH_EXECUTOR`, capped at up to
+    4 workers) in `backend/pulsarity/_core/database/user.py` rather than the
+    unbounded default executor.
+-   **In-memory rate limiting & exponential lockout:** `auth_rate_limiter` in
+    `backend/pulsarity/_core/webserver/routes/auth.py` (`AuthRateLimiter` from
+    `backend/pulsarity/_core/webserver/_rate_limit.py`) reserves slots *before*
+    password verification to block parallel bursts, enforces a per-IP sliding
+    window (`20` attempts per `60s`, keyed by the direct ASGI peer address
+    rather than client-supplied `X-Forwarded-For` headers), and applies
+    identical per-account progressive lockouts (`5` failures → `15s` base
+    doubling up to `900s`) for existing and non-existent usernames alike.
+    Rejected requests return `429 TOO_MANY_REQUESTS` with a `Retry-After`
+    header.
 
 ### Race Domain Entities (`protobuf/database.proto` → `database_pb2`)
 
