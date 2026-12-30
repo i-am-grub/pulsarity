@@ -10,16 +10,32 @@ external plugins import the public schema declaration primitives from
 
 ```mermaid
 flowchart LR
-    Timer["timing_interface/ (TimerConfig, TimerSettings, NodeSettings)"]
-    Ruleset["race/ruleset.py (RulesetCustomFields)"]
-    DBAttrs["database/ (Planned Event Entity Attributes)"]
-    Fields["fields/ (@field_schema, FieldSpec & Validation)"]
-    UI["user_interface/ (LiveSchemaBinding, SchemaFormProjection, UIValueField)"]
+    Plugins["Plugins & Built-ins (pulsarity.api.fields)"]
+    Domain["Domain Subsystems (timing_interface/, race/ruleset.py)"]
 
-    Timer -->|"defines & applies"| Fields
-    Ruleset -->|"defines & validates"| Fields
-    DBAttrs -.->|"planned migration"| Fields
-    Fields -->|"single validation rulebook & UI projection"| UI
+    subgraph Fields["Typed Field Schemas (fields/)"]
+        Schema["Declaration & Binding (specifiers.py, schema.py)"]
+        Rulebook["Specs & Validation Rulebook (specs.py, validators.py)"]
+        Choices["Async Choice Resolution (runtime.py: resolve_*_choices)"]
+        Runtime["Sync Validation & Updates (runtime.py: validate/build/apply)"]
+        Codec["Persistence Codecs (runtime.py: serialize/deserialize)"]
+    end
+
+    UI["UI Projection & Controls (user_interface/)"]
+    DB["Database & REST Routes (raceformat.py, database/)"]
+
+    Plugins -->|"imports @field_schema & *_field()"| Schema
+    Domain -->|"declares @field_schema classes"| Schema
+    Schema -->|"binds FieldSpec & checks defaults"| Rulebook
+    Rulebook -->|"ChoiceFieldSpec providers"| Choices
+    Choices -->|"pre-resolved FieldChoice tuples"| Runtime
+    Rulebook -->|"validate_field_value()"| Runtime
+    Rulebook -->|"FieldSpec coercion & validation"| Codec
+    Runtime -->|"frozen validated instances & diffs"| Domain
+    Rulebook <-->|"FieldSpec metadata & single validation rulebook"| UI
+    Choices -->|"resolved dynamic options"| UI
+    Runtime <-->|"atomic form validation & frozen instances"| UI
+    Codec <-->|"primitive storage values & typed fields"| DB
 ```
 
 ## Overview

@@ -29,7 +29,6 @@ flowchart LR
     TimerIF -->|"lap & signal records"| Race
     Race -->|"ruleset schemas"| Fields
     TimerIF -->|"config & settings schemas"| Fields
-    DB -.->|"planned attribute schemas"| Fields
     Fields -->|"FieldSpec projection & validation"| UIElements
     PluginAPI <-->|"event callbacks"| Events
     PluginAPI -->|"field schemas"| Fields

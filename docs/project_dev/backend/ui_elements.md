@@ -2,15 +2,14 @@
 
 `backend/pulsarity/_core/user_interface/` is the layout, projection, and
 bidirectional synchronization boundary between domain subsystems (such as
-`TimerInterfaceManager`, `RaceRuleset`, and future attribute schemas) and the
-Vue frontend. Domain subsystems own, persist, and apply their `@field_schema`
-settings, while `user_interface/` projects those `FieldSpec` definitions into
-wire-serializable `UIElement` structures backed by the single validation
-rulebook in `fields/`.
+`TimerInterfaceManager` and `RaceRuleset`) and the Vue frontend. Domain
+subsystems own, persist, and apply their `@field_schema` settings, while
+`user_interface/` projects those `FieldSpec` definitions into wire-serializable
+`UIElement` structures backed by the single validation rulebook in `fields/`.
 
 ```mermaid
 flowchart LR
-    Domain["Domain Subsystems (TimerInterface, RaceRuleset, Attributes)"]
+    Domain["Domain Subsystems (TimerInterface, RaceRuleset)"]
     Fields["Typed Field Schemas (fields/: @field_schema & Validation)"]
 
     subgraph UI["UI Elements & Projection (user_interface/)"]
@@ -29,7 +28,7 @@ flowchart LR
     Live <-->|"registers UIElementTree & syncs UIValueField"| Elems
     Elems <-->|"UIDs, stores, mappings & lifecycle"| Reg
     Reg -->|"UIData, UIPages & UIElementUpdate"| Proto
-    Form -->|"UIFormSchema (unregistered, no UIRegistry)"| Proto
+    Form <-->|"UIFormSchema & UIFormSubmission (unregistered, no UIRegistry)"| Proto
     Proto <-->|"HTTP & WebSocket"| Vue
 ```
 
