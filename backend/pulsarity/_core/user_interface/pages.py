@@ -2,12 +2,14 @@
 
 import re
 from dataclasses import InitVar, dataclass, field
-from typing import TYPE_CHECKING, final
+from typing import TYPE_CHECKING, Final, final
 
 from pulsarity._core import ctx
 
 if TYPE_CHECKING:
     from pulsarity._core.database.permission import SystemDefaultPerms
+
+_PAGE_NAME_RE: Final = re.compile(r"[A-Za-z0-9._~-]+")
 
 
 @final
@@ -45,7 +47,7 @@ class UIPage:
             msg = f"UIPage with name {parent} does not exist"
             raise RuntimeError(msg)
 
-        if not bool(re.fullmatch(r"[A-Za-z0-9\-._~]+", self.name)):
+        if _PAGE_NAME_RE.fullmatch(self.name) is None:
             msg = (
                 "Invalid UI page name (must only contain letters, digits, "
                 f"hyphens, periods, underscores, or tildes: {self.name}"
