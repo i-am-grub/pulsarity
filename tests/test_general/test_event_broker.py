@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
+from pulsarity._core.events.broker import EventBroker
 from pulsarity._core.events.server import (
     EvtPriority,
     ServerEventData,
@@ -182,6 +183,26 @@ async def test_event_callback_unregister_missing_raises() -> None:
 
     with pytest.raises(RuntimeError, match="Callback not registered in the system"):
         ctx.event_broker.unregister_event_callback(cb, EventID.EVENT_PILOT_ADD)
+
+
+async def test_event_broker_instances_isolate_callbacks() -> None:
+    """Separate EventBroker instances maintain independent callback registries."""
+    broker_a = EventBroker()
+    broker_b = EventBroker()
+    calls: list[str] = []
+
+    broker_a.register_event_callback(
+        lambda _data: calls.append("a"), EventID.EVENT_STARTUP
+    )
+    broker_b.register_event_callback(
+        lambda _data: calls.append("b"), EventID.EVENT_STARTUP
+    )
+
+    await broker_a.trigger(ServerStartup())
+    assert calls == ["a"]
+
+    await broker_b.trigger(ServerStartup())
+    assert calls == ["a", "b"]
 
 
 async def test_publish_drops_and_logs_when_subscriber_queue_full(

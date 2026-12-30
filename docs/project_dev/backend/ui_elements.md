@@ -290,7 +290,7 @@ from pulsarity._core.webserver.routes._wrapper import ProtobufResponse
 
 # 1. GET handler: resolve dynamic ChoiceProviders once, then project synchronously
 async def get_timer_config_form(timer_uid: str) -> ProtobufResponse:
-    registered = ctx.timer_manager.get_registered(timer_uid)
+    registered = ctx.timer_registry.get(timer_uid)
     schema = registered.meta.config_fields
     resolved = (
         await resolve_schema_choices(schema) if has_dynamic_choices(schema) else None

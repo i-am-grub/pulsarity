@@ -7,6 +7,7 @@ from starlette.responses import Response
 from starlette.routing import BaseRoute, Route
 from tortoise.transactions import in_transaction
 
+from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.database.raceformat import RaceFormat, RulesetField
@@ -16,7 +17,6 @@ from pulsarity._core.fields import (
     resolve_schema_choices,
     serialize_schema_values,
 )
-from pulsarity._core.race.ruleset import RaceRulesetManager
 from pulsarity._core.user_interface.projection import SchemaFormProjection
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes._models import (
@@ -64,7 +64,7 @@ async def _validate_raceformat_custom_fields(
             validation fails.
     """
     try:
-        ruleset = RaceRulesetManager.get_ruleset(request.ruleset_id)
+        ruleset = ctx.ruleset_registry.get(request.ruleset_id)
     except KeyError as exc:
         msg = f"Unknown ruleset '{request.ruleset_id}'"
         raise UserValidationError(msg) from exc
@@ -91,7 +91,7 @@ async def get_registered_rulesets() -> Response:
     """List metadata for all registered `RaceRuleset` types."""
     rulesets = []
 
-    for ruleset in RaceRulesetManager.list_registered():
+    for ruleset in ctx.ruleset_registry.list_registered():
         meta = ruleset.__meta__
         raw_doc = ruleset.__doc__
         description = inspect.cleandoc(raw_doc) if raw_doc is not None else None
@@ -110,7 +110,7 @@ async def get_registered_rulesets() -> Response:
 async def get_ruleset_form(path: UidParams) -> Response:
     """Project a registered ruleset's `RulesetCustomFields` into a `UIFormSchema`."""
     try:
-        ruleset = RaceRulesetManager.get_ruleset(path.uid)
+        ruleset = ctx.ruleset_registry.get(path.uid)
     except KeyError:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 
@@ -147,7 +147,7 @@ async def get_raceformat_form(path: LookupParams) -> Response:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 
     try:
-        ruleset = RaceRulesetManager.get_ruleset(raceformat.ruleset_id)
+        ruleset = ctx.ruleset_registry.get(raceformat.ruleset_id)
     except KeyError:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 

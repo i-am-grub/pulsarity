@@ -1,5 +1,10 @@
 """Hardware timing interface abstractions and management."""
 
+from pulsarity._core.timing_interface.registry import (
+    RegisteredTimerSpec,
+    TimerRegistry,
+    register_timer,
+)
 from pulsarity._core.timing_interface.timer_interface import (
     ActionSpec,
     ConnectionStatus,
@@ -20,9 +25,7 @@ from pulsarity._core.timing_interface.timer_interface import (
 )
 from pulsarity._core.timing_interface.timer_manager import (
     ActiveTimerInfo,
-    RegisteredTimerSpec,
     TimerInterfaceManager,
-    register_timer,
 )
 
 __all__ = (
@@ -42,6 +45,7 @@ __all__ = (
     "TimerInterfaceManager",
     "TimerMeta",
     "TimerMode",
+    "TimerRegistry",
     "TimerSettings",
     "node_action",
     "register_timer",

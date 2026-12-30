@@ -159,6 +159,7 @@ def test_api_timing_reexports_public_contract_without_core_internals() -> None:
         "FullLapData",
         "TimerMode",
         "TimerInterfaceManager",
+        "TimerRegistry",
         "_TimerSink",
         "field_schema",
     )
@@ -209,7 +210,7 @@ def test_api_ruleset_reexports_public_contract_without_core_internals() -> None:
         "int_field",
         "date_field",
         "TextFormat",
-        "RaceRulesetManager",
+        "RulesetRegistry",
     )
     for name in removed_and_internal:
         assert not hasattr(api_ruleset, name), f"Unexpected exposed symbol: {name}"

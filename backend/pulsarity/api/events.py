@@ -77,7 +77,7 @@ def register_as_callback[T: EventCallback](
     """
 
     def inner(func: T) -> T:
-        EventBroker.register_event_callback(
+        ctx.event_broker.register_event_callback(
             func,
             event,
             priority=priority,

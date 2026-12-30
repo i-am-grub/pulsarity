@@ -20,6 +20,8 @@ import pulsarity
 from pulsarity._core import ctx
 from pulsarity._core.events import EventBroker
 from pulsarity._core.race.manager import RaceManager
+from pulsarity._core.race.ruleset import RulesetRegistry
+from pulsarity._core.timing_interface.registry import TimerRegistry
 from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
 from pulsarity._core.user_interface.registry import UIRegistry
 from pulsarity._core.utils import config
@@ -120,7 +122,9 @@ def main() -> None:
 
     ctx.event_broker = EventBroker()
     ctx.race_manager = RaceManager()
+    ctx.ruleset_registry = RulesetRegistry()
     ctx.timer_manager = TimerInterfaceManager()
+    ctx.timer_registry = TimerRegistry()
     ctx.ui_registry = UIRegistry()
 
     asyncio.run(_server())

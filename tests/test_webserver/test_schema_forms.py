@@ -19,7 +19,6 @@ from pulsarity._core.fields import (
     validate_schema_values,
 )
 from pulsarity._core.race.ruleset import (
-    RaceRulesetManager,
     RulesetCustomFields,
     RulesetMeta,
     SafeRaceFormat,
@@ -34,7 +33,6 @@ from pulsarity._core.timing_interface.timer_interface import (
     TimerEmitter,
     TimerMeta,
 )
-from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
 from pulsarity._core.user_interface import projection as proj_mod
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
@@ -223,7 +221,7 @@ async def test_registered_timers_includes_docstring_description(
     authed_client: AsyncClient,
 ) -> None:
     """Registered timers route surfaces class docstrings and omits missing ones."""
-    TimerInterfaceManager.register(_DemoTimerInterface)
+    ctx.timer_registry.register(_DemoTimerInterface)
 
     class _NoDocTimerInterface(_DemoTimerInterface):
         __meta__: ClassVar[TimerMeta] = TimerMeta(
@@ -234,7 +232,7 @@ async def test_registered_timers_includes_docstring_description(
             node_settings=EmptyNodeSettings,
         )
 
-    TimerInterfaceManager.register(_NoDocTimerInterface)
+    ctx.timer_registry.register(_NoDocTimerInterface)
 
     reg_resp = await authed_client.get("/timers/registered")
     assert reg_resp.status_code == HTTPStatusCodes.OK
@@ -255,7 +253,7 @@ async def test_timer_schema_form_and_lifecycle_routes(
     authed_client: AsyncClient,
 ) -> None:
     """Timer routes list types, project config forms, create, reorder, and delete."""
-    TimerInterfaceManager.register(_DemoTimerInterface)
+    ctx.timer_registry.register(_DemoTimerInterface)
     ctx.timer_manager.start()
 
     try:
@@ -363,7 +361,7 @@ async def test_create_timer_validation_and_unknown_uid(
     authed_client: AsyncClient,
 ) -> None:
     """POST /timers returns 404 for unknown uid and 422 without leaking state."""
-    TimerInterfaceManager.register(_DemoTimerInterface)
+    ctx.timer_registry.register(_DemoTimerInterface)
     ctx.timer_manager.start()
 
     try:
@@ -400,7 +398,7 @@ async def test_create_timer_validation_and_unknown_uid(
 
 async def test_timer_routes_enforce_rbac(client: AsyncClient) -> None:
     """Timer endpoints return 403 when user lacks READ_TIMERS / WRITE_TIMERS."""
-    TimerInterfaceManager.register(_DemoTimerInterface)
+    ctx.timer_registry.register(_DemoTimerInterface)
     await _login_restricted_user(client, ())
 
     assert (
@@ -431,14 +429,14 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
     authed_client: AsyncClient,
 ) -> None:
     """Ruleset and raceformat routes project forms, create, edit, and validate."""
-    RaceRulesetManager.register(_DemoRuleset)
+    ctx.ruleset_registry.register(_DemoRuleset)
 
     class _MinimalNoDocRuleset(_DemoRuleset):
         __meta__: ClassVar[RulesetMeta] = RulesetMeta(
             uid="minimal_no_doc", fields=_DemoRulesetFields
         )
 
-    RaceRulesetManager.register(_MinimalNoDocRuleset)
+    ctx.ruleset_registry.register(_MinimalNoDocRuleset)
 
     rulesets_resp = await authed_client.get("/rulesets")
     assert rulesets_resp.status_code == HTTPStatusCodes.OK
@@ -594,7 +592,7 @@ async def test_raceformat_validation_errors_are_atomic(
     authed_client: AsyncClient,
 ) -> None:
     """Invalid raceformat payloads return 422 without persisting partial DB rows."""
-    RaceRulesetManager.register(_DemoRuleset)
+    ctx.ruleset_registry.register(_DemoRuleset)
 
     bad_custom_req = http_pb2.RaceFormatRequest(
         name="Invalid Custom",
@@ -677,7 +675,7 @@ async def test_raceformat_validation_errors_are_atomic(
 
 async def test_raceformat_routes_enforce_rbac(client: AsyncClient) -> None:
     """Ruleset and raceformat routes return 403 without READ/WRITE_RACEFORMAT."""
-    RaceRulesetManager.register(_DemoRuleset)
+    ctx.ruleset_registry.register(_DemoRuleset)
     await _login_restricted_user(client, ())
 
     assert (await client.get("/rulesets")).status_code == HTTPStatusCodes.FORBIDDEN
@@ -773,7 +771,7 @@ async def test_create_timer_resolves_dynamic_choice_provider_once(
         ) -> None:
             _ = (node_index, settings, changed)
 
-    TimerInterfaceManager.register(_DynamicTimerInterface)
+    ctx.timer_registry.register(_DynamicTimerInterface)
     ctx.timer_manager.start()
 
     try:
@@ -816,7 +814,7 @@ async def test_create_timer_validates_config_once_and_rejects_missing_required(
     monkeypatch.setattr(tm_mod, "validate_schema_values", _counting_validate)
     monkeypatch.setattr(proj_mod, "validate_schema_values", _counting_validate)
 
-    TimerInterfaceManager.register(_DemoTimerInterface)
+    ctx.timer_registry.register(_DemoTimerInterface)
     ctx.timer_manager.start()
 
     try:

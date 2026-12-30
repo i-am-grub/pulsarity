@@ -5,13 +5,13 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple, final
 
+from pulsarity._core import ctx
 from pulsarity._core._protobuf import database_pb2
 from pulsarity._core.database.lap import Lap
 from pulsarity._core.database.signal import SignalHistory
 from pulsarity._core.race._state import RaceStateManager, RaceStatus
 from pulsarity._core.race.ruleset import (
     RaceRuleset,
-    RaceRulesetManager,
     SafeRaceFormat,
 )
 
@@ -117,7 +117,7 @@ class RaceManager:
             msg = f"Unable to schedule race when status is not {RaceStatus.READY}"
             raise RuntimeError(msg)
 
-        ruleset = RaceRulesetManager.get_ruleset(format_.ruleset_id)
+        ruleset = ctx.ruleset_registry.get(format_.ruleset_id)
         safe_format = SafeRaceFormat.from_format(format_)
         self._ruleset = ruleset(safe_format)
         self._state.schedule_race(safe_format, assigned_start)

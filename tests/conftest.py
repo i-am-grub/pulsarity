@@ -21,7 +21,8 @@ from pulsarity._core.database import (
 )
 from pulsarity._core.events import EventBroker
 from pulsarity._core.race.manager import RaceManager
-from pulsarity._core.race.ruleset import RaceRulesetManager
+from pulsarity._core.race.ruleset import RulesetRegistry
+from pulsarity._core.timing_interface.registry import TimerRegistry
 from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
 from pulsarity._core.user_interface.registry import UIRegistry
 from pulsarity._core.utils import background
@@ -34,12 +35,10 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
 
-def clear_register() -> None:
-    """Clear stores and registered values in application classes and registries."""
-    TimerInterfaceManager._clear_registered()
-    RaceRulesetManager._clear_registered()
-    EventBroker._clear_registered()
-    ctx.ui_registry.clear()
+# Populate registries prior to test collection so top-level plugin/native imports
+# that run @register_ruleset / @register_timer succeed before fixtures execute.
+ctx.ruleset_registry = RulesetRegistry()
+ctx.timer_registry = TimerRegistry()
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -48,20 +47,20 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     ctx.evt_loop = asyncio.get_running_loop()
     ctx.event_broker = EventBroker()
     ctx.race_manager = RaceManager()
+    ctx.ruleset_registry = RulesetRegistry()
     ctx.timer_manager = TimerInterfaceManager()
+    ctx.timer_registry = TimerRegistry()
     ctx.ui_registry = UIRegistry()
     ctx.restart_app = False
     ctx.shutdown_app = asyncio.Event()
-
-    # Make sure there are not objects pre-registered before
-    # the test starts.
-    clear_register()
 
     yield
 
     await background.shutdown(5)
     User.get_authentication_by_uuid.cache_clear()
-    clear_register()
+    ctx.ruleset_registry.clear()
+    ctx.timer_registry.clear()
+    ctx.ui_registry.clear()
 
 
 @pytest_asyncio.fixture(autouse=True)

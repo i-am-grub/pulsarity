@@ -11,14 +11,15 @@ than importing `_core` directly.
 | Module / Type | Scope | Responsibility |
 | :--- | :--- | :--- |
 | `timing_interface/timer_interface.py` (`TimerInterface`, `TimerEmitter`, `TimerMeta`, `FullLapData`, `FullSignalData`) | Internal | `asyncio`-native `Protocol` contract, `@timer_action` / `@node_action` decorators, `ConnectionStatus`, and ordered frozen records |
-| `timing_interface/timer_manager.py` (`TimerInterfaceManager`, `_TimerSink`, `register_timer`) | Internal | Structural registration, contiguous `0..N-1` track indexing, per-instance `_TimerSink` dispatch, live UI binding lifecycle, and lifecycle error isolation |
+| `timing_interface/registry.py` (`TimerRegistry`, `RegisteredTimerSpec`, `register_timer`) | Internal | Structural registration (`ctx.timer_registry`), `TimerMeta` / `@field_schema` validation, and `@timer_action` / `@node_action` indexing |
+| `timing_interface/timer_manager.py` (`TimerInterfaceManager`, `_TimerSink`) | Internal | Contiguous `0..N-1` track indexing, per-instance `_TimerSink` dispatch, live UI binding lifecycle, and lifecycle error isolation |
 | `timing_interface/_ui_bindings.py` (`TIMERS_PAGE_NAME`, `TimerBindingContext`, `TimerUIBinding`, `sync_timers_page_order`) | Internal | Owns per-timer depth-0/1 `LiveSchemaBinding`s, coalesced async node rebuilds, and `"timers"` page ordering under `SystemDefaultPerms.WRITE_TIMERS` |
 | `pulsarity.api.timing` | Public | Re-exports the timing contract, `ConnectionStatus`, schema bases, emitter, and action decorators for plugins (pair with `pulsarity.api.fields` for `@field_schema` declarations) |
 
 ```mermaid
 flowchart LR
     Plugin["Timer Plugin (@register_timer, asyncio)"]
-    Registry["TimerInterfaceManager._registered (TimerMeta + ActionSpecs)"]
+    Registry["TimerRegistry (ctx.timer_registry)"]
     Fields["Typed Field Schemas (fields/)"]
     UIProj["UI Projection (user_interface/projection.py)"]
     Mgr["TimerInterfaceManager (Active Timers & Indexing)"]
@@ -73,9 +74,10 @@ flowchart LR
 
 ## Manager Lifecycle & Thread Guard (`timer_manager.py`)
 
--   **Explicit `Protocol` registration:** `TimerInterfaceManager.register`
-    validates `TimerMeta`, `@field_schema` subclasses, `async def` methods, and
-    action specs explicitly without `issubclass(..., TimerInterface)`.
+-   **Explicit `Protocol` registration (`registry.py`):**
+    `ctx.timer_registry.register` (`TimerRegistry.register`) validates
+    `TimerMeta`, `@field_schema` subclasses, `async def` methods, and action
+    specs explicitly without `issubclass(..., TimerInterface)`.
 -   **Contiguous track indexing:** `create_timer`, `remove_timer`, and
     `reorder_timers` keep `timer_index` contiguous (`0..N-1`) with no duplicate
     indices or orphaned `PRIMARY` slot. Startup failures roll back cleanly, and

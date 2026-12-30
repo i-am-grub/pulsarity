@@ -9,7 +9,6 @@ from pulsarity._core.timing_interface.timer_interface import (
     ConnectionStatus,
     FullSignalData,
 )
-from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
 from pulsarity._native.timers.sinusoidal_timer import (
     SinusoidalMockTimer,
     compute_sinusoidal_sample,
@@ -50,7 +49,7 @@ async def test_sinusoidal_mock_timer_lifecycle_and_node_controls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """SinusoidalMockTimer emits signals, applies settings, and shuts down cleanly."""
-    TimerInterfaceManager.register(SinusoidalMockTimer)
+    ctx.timer_registry.register(SinusoidalMockTimer)
     ctx.timer_manager.start()
 
     received: list[FullSignalData] = []

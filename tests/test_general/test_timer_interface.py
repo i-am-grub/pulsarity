@@ -19,7 +19,6 @@ from pulsarity._core.fields import (
     field_schema,
     int_field,
 )
-from pulsarity._core.race.ruleset import RaceRulesetManager
 from pulsarity._core.timing_interface import (
     ConnectionStatus,
     EmptyConfig,
@@ -30,9 +29,9 @@ from pulsarity._core.timing_interface import (
     NodeSettings,
     TimerConfig,
     TimerEmitter,
-    TimerInterfaceManager,
     TimerMeta,
     TimerMode,
+    TimerRegistry,
     TimerSettings,
     node_action,
     register_timer,
@@ -263,12 +262,12 @@ def test_register_timer_and_lookup_contracts(
     returned = register_timer(fake_timer_cls)
     assert returned is fake_timer_cls
 
-    spec = TimerInterfaceManager.get_registered("fake_serial_timer")
+    spec = ctx.timer_registry.get("fake_serial_timer")
     assert spec.cls is fake_timer_cls
     assert spec.meta.display_name == "Fake Serial Timer"
     assert set(spec.timer_actions) == {"calibrate"}
     assert set(spec.node_actions) == {"calibrate"}
-    assert TimerInterfaceManager.list_registered() == (spec,)
+    assert ctx.timer_registry.list_registered() == (spec,)
 
     with pytest.raises(ValueError, match="non-empty string"):
         timer_action(uid=" ", display_name="Ok")
@@ -276,17 +275,35 @@ def test_register_timer_and_lookup_contracts(
         timer_action(uid="ok", display_name=" ")
 
     with pytest.raises(KeyError):
-        TimerInterfaceManager.get_registered("missing_uid")
+        ctx.timer_registry.get("missing_uid")
 
     with pytest.raises(RuntimeError, match="already registered"):
-        TimerInterfaceManager.register(fake_timer_cls)
+        ctx.timer_registry.register(fake_timer_cls)
+
+
+def test_timer_registry_instances_isolate_and_clear(
+    fake_timer_cls: type[_StructuralFakeTimer],
+) -> None:
+    """Separate TimerRegistry instances isolate registrations and clear resets them."""
+    reg_a = TimerRegistry()
+    reg_b = TimerRegistry()
+
+    reg_a.register(fake_timer_cls)
+    assert len(reg_a.list_registered()) == 1
+    assert reg_b.list_registered() == ()
+    assert ctx.timer_registry.list_registered() == ()
+
+    reg_a.clear()
+    assert reg_a.list_registered() == ()
+    with pytest.raises(KeyError):
+        reg_a.get("fake_serial_timer")
 
 
 def test_register_timer_rejects_invalid_classes() -> None:
     """Registration rejects bad classes, meta, sync methods, and dup actions."""
     invalid_obj: Any = "not-a-class"
     with pytest.raises(TypeError, match="non-class"):
-        TimerInterfaceManager.register(invalid_obj)
+        ctx.timer_registry.register(invalid_obj)
 
     class _AbstractTimer(ABC):
         __meta__ = TimerMeta(uid="abs", display_name="Abs")
@@ -296,26 +313,26 @@ def test_register_timer_rejects_invalid_classes() -> None:
 
     abs_cls: Any = _AbstractTimer
     with pytest.raises(TypeError, match="abstract"):
-        TimerInterfaceManager.register(abs_cls)
+        ctx.timer_registry.register(abs_cls)
 
     class _MissingMeta:
         pass
 
     no_meta_cls: Any = _MissingMeta
     with pytest.raises(TypeError, match="TimerMeta"):
-        TimerInterfaceManager.register(no_meta_cls)
+        ctx.timer_registry.register(no_meta_cls)
 
     class _EmptyUid(_StructuralFakeTimer):
         __meta__ = TimerMeta(uid="  ", display_name="Bad")
 
     with pytest.raises(ValueError, match="non-empty string"):
-        TimerInterfaceManager.register(_EmptyUid)
+        ctx.timer_registry.register(_EmptyUid)
 
     class _EmptyDisplay(_StructuralFakeTimer):
         __meta__ = TimerMeta(uid="bad_disp", display_name="")
 
     with pytest.raises(ValueError, match="non-empty string"):
-        TimerInterfaceManager.register(_EmptyDisplay)
+        ctx.timer_registry.register(_EmptyDisplay)
 
     class _WrongSchema(_StructuralFakeTimer):
         __meta__ = TimerMeta(
@@ -325,7 +342,7 @@ def test_register_timer_rejects_invalid_classes() -> None:
         )
 
     with pytest.raises(TypeError, match="TimerConfig"):
-        TimerInterfaceManager.register(_WrongSchema)
+        ctx.timer_registry.register(_WrongSchema)
 
     class _SyncStart(_StructuralFakeTimer):
         __meta__ = TimerMeta(uid="sync_start", display_name="Sync")
@@ -336,7 +353,7 @@ def test_register_timer_rejects_invalid_classes() -> None:
 
     sync_start_cls: Any = _SyncStart
     with pytest.raises(TypeError, match="must be async"):
-        TimerInterfaceManager.register(sync_start_cls)
+        ctx.timer_registry.register(sync_start_cls)
 
     class _SyncTimerAction(_StructuralFakeTimer):
         __meta__ = TimerMeta(uid="sync_t_act", display_name="Sync T")
@@ -346,7 +363,7 @@ def test_register_timer_rejects_invalid_classes() -> None:
             pass
 
     with pytest.raises(TypeError, match="must be an async method"):
-        TimerInterfaceManager.register(_SyncTimerAction)
+        ctx.timer_registry.register(_SyncTimerAction)
 
     class _SyncNodeAction(_StructuralFakeTimer):
         __meta__ = TimerMeta(uid="sync_n_act", display_name="Sync N")
@@ -356,7 +373,7 @@ def test_register_timer_rejects_invalid_classes() -> None:
             pass
 
     with pytest.raises(TypeError, match="must be an async method"):
-        TimerInterfaceManager.register(_SyncNodeAction)
+        ctx.timer_registry.register(_SyncNodeAction)
 
     class _DupTimerAction(_StructuralFakeTimer):
         __meta__ = TimerMeta(uid="dup_t_act", display_name="Dup T")
@@ -370,7 +387,7 @@ def test_register_timer_rejects_invalid_classes() -> None:
             pass
 
     with pytest.raises(ValueError, match="Duplicate timer action uid"):
-        TimerInterfaceManager.register(_DupTimerAction)
+        ctx.timer_registry.register(_DupTimerAction)
 
     class _DupNodeAction(_StructuralFakeTimer):
         __meta__ = TimerMeta(uid="dup_n_act", display_name="Dup N")
@@ -384,7 +401,7 @@ def test_register_timer_rejects_invalid_classes() -> None:
             pass
 
     with pytest.raises(ValueError, match="Duplicate node action uid"):
-        TimerInterfaceManager.register(_DupNodeAction)
+        ctx.timer_registry.register(_DupNodeAction)
 
 
 async def test_manager_lifecycle_guards_and_create_validation(
@@ -725,7 +742,7 @@ async def test_vertical_slice_timer_ingestion_through_race_manager(
     basic_slot: Slot,
 ) -> None:
     """End-to-end: registered timer -> RaceManager -> SQLite Lap & SignalHistory."""
-    RaceRulesetManager.register(MostProgressRuleset)
+    ctx.ruleset_registry.register(MostProgressRuleset)
     race_format = await RaceFormat.create(
         name="timer-slice",
         stage_time_sec=0,

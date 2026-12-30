@@ -46,13 +46,12 @@ class _EvtCallbackData:
 class EventBroker:
     """Distributes server side events to clients and triggers event callbacks."""
 
-    __slots__ = ("_connections",)
-
-    _callbacks: ClassVar[dict[EventID, list[_EvtCallbackData]]] = defaultdict(list)
+    __slots__ = ("_callbacks", "_connections")
 
     def __init__(self) -> None:
-        """Class initialization."""
+        """Initialize empty subscriber connections and event callback stores."""
         self._connections: set[asyncio.PriorityQueue[ServerEventData]] = set()
+        self._callbacks: dict[EventID, list[_EvtCallbackData]] = defaultdict(list)
 
     def publish(self, data: ServerEventData) -> None:
         """Push the event data to all subscribed clients.
@@ -112,9 +111,8 @@ class EventBroker:
                 )
                 continue
 
-    @classmethod
     def register_event_callback(
-        cls,
+        self,
         callback: EventCallback,
         event: EventID,
         *,
@@ -133,11 +131,10 @@ class EventBroker:
             default_kwargs = {}
 
         evt_cb = _EvtCallbackData(priority, callback, default_kwargs)
-        bisect.insort_right(cls._callbacks[event], evt_cb)
+        bisect.insort_right(self._callbacks[event], evt_cb)
 
-    @classmethod
     def unregister_event_callback(
-        cls,
+        self,
         callback: EventCallback,
         event: EventID,
     ) -> None:
@@ -150,7 +147,7 @@ class EventBroker:
         Raises:
             RuntimeError: Raised when attempting to unregister a non-registerd callback.
         """
-        callbacks = cls._callbacks[event]
+        callbacks = self._callbacks[event]
         for callback_ in callbacks:
             if callback is callback_.func:
                 callbacks.remove(callback_)
@@ -158,11 +155,6 @@ class EventBroker:
         else:
             msg = "Callback not registered in the system"
             raise RuntimeError(msg)
-
-    @classmethod
-    def _clear_registered(cls) -> None:
-        """UNIT TESTING ONLY: Clears all registered interfaces."""
-        cls._callbacks.clear()
 
     async def subscribe(
         self,

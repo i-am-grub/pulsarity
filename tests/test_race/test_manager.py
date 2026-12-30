@@ -15,7 +15,6 @@ from pulsarity._core.race.manager import (
     _SignalHistoryTuple,
     _sort_history,
 )
-from pulsarity._core.race.ruleset import RaceRulesetManager
 from pulsarity._core.timing_interface.timer_interface import FullLapData, FullSignalData
 from pulsarity._native.rulesets.most_progress import MostProgressRuleset
 
@@ -25,7 +24,7 @@ if TYPE_CHECKING:
 
 async def _create_unlimited_format(name: str = "quick-format") -> RaceFormat:
     """Create and prefetch an unlimited-time RaceFormat using most_progress."""
-    RaceRulesetManager.register(MostProgressRuleset)
+    ctx.ruleset_registry.register(MostProgressRuleset)
     race_format = await RaceFormat.create(
         name=name,
         stage_time_sec=0,

@@ -13,7 +13,7 @@ through the public `pulsarity.api.ruleset` boundary rather than importing
 | :--- | :--- | :--- |
 | `manager.py` (`RaceManager`) | Internal | Coordinates `RaceStateManager`, active `RaceRuleset`, signal history, and `event_db` persistence |
 | `_state.py` (`RaceStateManager`, `RaceStatus`) | Internal | Enforces state transitions, event-loop timers, race clock calculation, and server event emission |
-| `ruleset.py` (`RaceRulesetManager`, `RaceRuleset`, `SafeRaceFormat`, `SlotResult`) | Internal | Registers `RaceRuleset`-conforming classes by `uid`, validates `@field_schema` format fields, and defines the structural scoring `Protocol` |
+| `ruleset.py` (`RulesetRegistry`, `RaceRuleset`, `SafeRaceFormat`, `SlotResult`) | Internal | Registers `RaceRuleset`-conforming classes by `uid` on `ctx.ruleset_registry`, validates `@field_schema` format fields, and defines the structural scoring `Protocol` |
 | `metrics.py` (`calculate_*`, `CombinedMetrics`, `ConsecutiveMetric`) | Internal | Pure functions calculating lap counts, totals, averages, fastest laps, and consecutive windows |
 | `pulsarity.api.ruleset` (`SoloRuleset`, `SoloLapsManager`, `SoloRulesetFields`) | Public | Re-exports core ruleset/metric primitives and provides solo-racing convenience classes for plugins (pair with `pulsarity.api.fields` for custom schemas) |
 
@@ -146,7 +146,7 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
 
 -   **`schedule_race(format_: RaceFormat, assigned_start: float)`:** Verifies
     `status is RaceStatus.READY`, resolves the ruleset class via
-    `RaceRulesetManager.get_ruleset(format_.ruleset_id)`, builds an immutable
+    `ctx.ruleset_registry.get(format_.ruleset_id)`, builds an immutable
     `SafeRaceFormat.from_format(format_)`, instantiates
     `self._ruleset = ruleset(safe_format)`, and delegates timing to
     `self._state.schedule_race()`.
@@ -180,8 +180,8 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
 
 ### Registration & Format Safety (`ruleset.py`)
 
--   **`RaceRulesetManager` & `@register_ruleset`:** Registers concrete classes
-    conforming to the `RaceRuleset` `Protocol` in `_registered_ruleset`
+-   **`RulesetRegistry` & `@register_ruleset`:** Registers concrete classes
+    conforming to the `RaceRuleset` `Protocol` on `ctx.ruleset_registry`
     (`dict[str, type[RaceRuleset[Any, Any]]]`) keyed by
     `ruleset_class.__meta__.uid` using explicit runtime contract validation
     (without calling `issubclass` on the `Protocol`). Rejecting non-classes,
@@ -191,7 +191,7 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
     blank `display_name` raises `ValueError`; duplicate `uid`s raise
     `RuntimeError`.
     `register_ruleset` is a PEP 695 generic preserving the concrete ruleset
-    class type. `get_ruleset(uid)` raises `KeyError` if missing.
+    class type. `ctx.ruleset_registry.get(uid)` raises `KeyError` if missing.
 -   **`RulesetMeta` & `RulesetCustomFields`:** `RulesetMeta(uid,
     fields=RulesetCustomFields, display_name=None)` binds a unique string `uid`
     and optional `display_name` to a `@field_schema` subclass of
@@ -279,7 +279,7 @@ rather than `pulsarity._core.race`. In addition to re-exporting `RaceRuleset`,
 4.  **Add or update tests:** Add state-machine tests in
     `tests/test_race/test_state.py`, manager tests in
     `tests/test_race/test_manager.py`, and ruleset/metric tests under
-    `tests/test_race/test_ruleset/`. Note that `tests/conftest.py` clears
-    `RaceRulesetManager` after every test.
+    `tests/test_race/test_ruleset/`. Note that `tests/conftest.py` resets
+    `ctx.ruleset_registry` for every test.
 5.  **Verify:** Run `uv run ruff format --check --diff`, `uv run ruff check`,
     `uv run ty check`, and `uv run pytest`.

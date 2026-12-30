@@ -1,5 +1,6 @@
 """Public timing interface building blocks for Pulsarity plugins."""
 
+from pulsarity._core.timing_interface.registry import register_timer
 from pulsarity._core.timing_interface.timer_interface import (
     ConnectionStatus,
     EmptyConfig,
@@ -14,7 +15,6 @@ from pulsarity._core.timing_interface.timer_interface import (
     node_action,
     timer_action,
 )
-from pulsarity._core.timing_interface.timer_manager import register_timer
 
 __all__ = (
     "ConnectionStatus",

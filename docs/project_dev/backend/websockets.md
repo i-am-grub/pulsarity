@@ -180,14 +180,16 @@ Registered handlers in `backend/pulsarity/_core/events/client.py`:
 -   `message_dump_protobuf()` calls `serialize_message()` once and caches the
     serialized bytes in `_cached_message` so broadcasts to multiple clients
     avoid re-serializing.
--   `EventBroker` (`backend/pulsarity/_core/events/broker.py`) provides:
+-   `EventBroker` (`backend/pulsarity/_core/events/broker.py`, instantiated as
+    `ctx.event_broker`) holds per-instance subscriber queues and callback
+    registrations, providing:
     -   `publish(data)`: Enqueues the event to all connected WebSocket
         subscribers.
     -   `trigger(data)` / `trigger_background(data)`: Publishes to WebSocket
-        subscribers **and** runs registered `EventBroker` callbacks sequentially
-        by `(priority, _id)`. Plugins register callbacks via
-        `pulsarity.api.events` (`register_event_callback`,
-        `register_as_callback`, `unregister_event_callback`).
+        subscribers **and** runs registered callbacks sequentially by
+        `(priority, _id)`. Plugins register callbacks via `pulsarity.api.events`
+        (`register_event_callback`, `register_as_callback`,
+        `unregister_event_callback`).
 
 Server event classes in `backend/pulsarity/_core/events/server.py`:
 

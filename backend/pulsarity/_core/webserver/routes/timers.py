@@ -29,7 +29,7 @@ async def get_registered_timers() -> Response:
     """List metadata for all registered `TimerInterface` types."""
     timers = []
 
-    for spec in ctx.timer_manager.list_registered():
+    for spec in ctx.timer_registry.list_registered():
         raw_doc = spec.cls.__doc__
         description = inspect.cleandoc(raw_doc) if raw_doc is not None else None
         timers.append(
@@ -47,7 +47,7 @@ async def get_registered_timers() -> Response:
 async def get_timer_config_form(path: UidParams) -> Response:
     """Project a registered timer's `TimerConfig` schema into a `UIFormSchema`."""
     try:
-        spec = ctx.timer_manager.get_registered(path.uid)
+        spec = ctx.timer_registry.get(path.uid)
     except KeyError:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 
@@ -69,7 +69,7 @@ async def get_active_timers() -> Response:
     timers = []
 
     for info in ctx.timer_manager.list_active():
-        spec = ctx.timer_manager.get_registered(info.uid)
+        spec = ctx.timer_registry.get(info.uid)
         timers.append(
             http_pb2.ActiveTimer(
                 id=str(info.instance_id),
@@ -88,7 +88,7 @@ async def get_active_timers() -> Response:
 async def create_timer(request: CreateTimerRequest) -> Response:
     """Validate timer configuration atomically and start a new timer instance."""
     try:
-        spec = ctx.timer_manager.get_registered(request.uid)
+        spec = ctx.timer_registry.get(request.uid)
     except KeyError:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 

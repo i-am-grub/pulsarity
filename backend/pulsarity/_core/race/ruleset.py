@@ -10,9 +10,11 @@ from typing import (
     NamedTuple,
     Protocol,
     Self,
+    final,
     override,
 )
 
+from pulsarity._core import ctx
 from pulsarity._core.fields import (
     FieldSchema,
     build_schema_instance,
@@ -122,7 +124,7 @@ class SafeRaceFormat[T: RulesetCustomFields = RulesetCustomFields](NamedTuple):
         Raises:
             KeyError: If `format_.ruleset_id` is not registered.
         """
-        ruleset = RaceRulesetManager.get_ruleset(format_.ruleset_id)
+        ruleset = ctx.ruleset_registry.get(format_.ruleset_id)
         raw_fields = {field.name: field.value for field in format_.ruleset_fields}
 
         deserialized = deserialize_schema_values(
@@ -246,13 +248,17 @@ class RaceRuleset[
         ...
 
 
-class RaceRulesetManager:
-    """Manages registered race ruleset classes."""
+@final
+class RulesetRegistry:
+    """Registry for concrete `RaceRuleset`-conforming classes."""
 
-    _registered_ruleset: ClassVar[dict[str, type[RaceRuleset[Any, Any]]]] = {}
+    __slots__ = ("_registered",)
 
-    @classmethod
-    def register[T: RaceRuleset[Any, Any]](cls, ruleset_class: type[T]) -> type[T]:
+    def __init__(self) -> None:
+        """Initialize an empty race ruleset registry."""
+        self._registered: dict[str, type[RaceRuleset[Any, Any]]] = {}
+
+    def register[T: RaceRuleset[Any, Any]](self, ruleset_class: type[T]) -> type[T]:
         """Register a `RaceRuleset`-conforming class. Can be used as a decorator.
 
         Args:
@@ -293,7 +299,7 @@ class RaceRulesetManager:
             msg = "RulesetMeta.display_name must be a non-empty string"
             raise ValueError(msg)
 
-        if meta.uid in cls._registered_ruleset:
+        if meta.uid in self._registered:
             msg = "Interface type with matching identifier already registered"
             raise RuntimeError(msg)
 
@@ -315,26 +321,27 @@ class RaceRulesetManager:
                 msg = f"Race ruleset must implement callable method '{method_name}'"
                 raise TypeError(msg)
 
-        cls._registered_ruleset[meta.uid] = ruleset_class
+        self._registered[meta.uid] = ruleset_class
         return ruleset_class
 
-    @classmethod
-    def list_registered(cls) -> tuple[type[RaceRuleset[Any, Any]], ...]:
+    def list_registered(self) -> tuple[type[RaceRuleset[Any, Any]], ...]:
         """Return all registered race ruleset classes."""
-        return tuple(cls._registered_ruleset.values())
+        return tuple(self._registered.values())
 
-    @classmethod
-    def get_ruleset(cls, ruleset_uid: str) -> type[RaceRuleset[Any, Any]]:
-        """Gets the ruleset for the provided uid.
+    def get(self, ruleset_uid: str) -> type[RaceRuleset[Any, Any]]:
+        """Get the ruleset class for the provided uid.
 
         Args:
-            ruleset_uid: The uid of the ruleset
+            ruleset_uid: The uid of the ruleset.
 
         Returns:
-            The ruleset type for the provided uid
+            The ruleset type for the provided uid.
+
+        Raises:
+            KeyError: If `ruleset_uid` is not registered.
         """
         try:
-            return cls._registered_ruleset[ruleset_uid]
+            return self._registered[ruleset_uid]
         except KeyError:
             logger.exception(
                 "ruleset for format is not registered in the system. Key id: %s",
@@ -342,10 +349,9 @@ class RaceRulesetManager:
             )
             raise
 
-    @classmethod
-    def _clear_registered(cls) -> None:
-        """UNIT TESTING ONLY: Clears all registered rulesets."""
-        cls._registered_ruleset.clear()
+    def clear(self) -> None:
+        """Clear all registered race rulesets."""
+        self._registered.clear()
 
 
 def register_ruleset[T: RaceRuleset[Any, Any]](
@@ -359,4 +365,4 @@ def register_ruleset[T: RaceRuleset[Any, Any]](
     Returns:
         The registered race ruleset class.
     """
-    return RaceRulesetManager.register(interface_class)
+    return ctx.ruleset_registry.register(interface_class)
