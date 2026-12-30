@@ -50,11 +50,15 @@ class _FastestLapManager(SoloLapsManager):
 @register_ruleset
 @final
 class FastestLapRuleset(SoloRuleset[SoloRulesetFields, _FastestLapManager]):
-    """Ruleset to enforce first to lap ranking."""
+    """Ranks pilots by their single fastest lap time."""
 
     __slots__ = ("_cache", "_count", "_format", "_lap_data")
 
-    __meta__ = RulesetMeta(uid="fastest_lap", fields=SoloRulesetFields)
+    __meta__ = RulesetMeta(
+        uid="fastest_lap",
+        fields=SoloRulesetFields,
+        display_name="Fastest Lap",
+    )
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:
         self._lap_data: dict[int, _FastestLapManager] = defaultdict(

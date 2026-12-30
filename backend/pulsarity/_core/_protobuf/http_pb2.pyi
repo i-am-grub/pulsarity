@@ -146,10 +146,14 @@ class ReorderTimersRequest(_message.Message):
     def __init__(self, timer_ids: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class RegisteredRuleset(_message.Message):
-    __slots__ = ("uid",)
+    __slots__ = ("uid", "display_name", "description")
     UID_FIELD_NUMBER: _ClassVar[int]
+    DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
     uid: str
-    def __init__(self, uid: _Optional[str] = ...) -> None: ...
+    display_name: str
+    description: str
+    def __init__(self, uid: _Optional[str] = ..., display_name: _Optional[str] = ..., description: _Optional[str] = ...) -> None: ...
 
 class RegisteredRulesets(_message.Message):
     __slots__ = ("rulesets",)

@@ -86,11 +86,19 @@ class _FirstToLapManager(SoloLapsManager):
 @register_ruleset
 @final
 class FirstToLapRuleset(SoloRuleset[_FirstToLapFields, _FirstToLapManager]):
-    """Ruleset to enforce first to lap ranking."""
+    """Ranks pilots by who reaches the target lap count first.
+
+    Pilots who do not reach the target laps are ordered by laps completed, then
+    by earliest last-lap timestamp.
+    """
 
     __slots__ = ("_cache", "_count", "_format", "_lap_data")
 
-    __meta__ = RulesetMeta(uid="first_to_lap", fields=_FirstToLapFields)
+    __meta__ = RulesetMeta(
+        uid="first_to_lap",
+        fields=_FirstToLapFields,
+        display_name="First to Lap",
+    )
 
     def __init__(self, race_format: SafeRaceFormat[_FirstToLapFields]) -> None:
         self._lap_data: dict[int, _FirstToLapManager] = defaultdict(

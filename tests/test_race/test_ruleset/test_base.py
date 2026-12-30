@@ -329,6 +329,14 @@ def test_register_ruleset_rejects_invalid_classes() -> None:
     with pytest.raises(ValueError, match="non-empty string"):
         RaceRulesetManager.register(_EmptyUid)
 
+    class _EmptyDisplayName(_StructuralRuleset):
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="empty_display", fields=_CustomFields, display_name="   "
+        )
+
+    with pytest.raises(ValueError, match="non-empty string"):
+        RaceRulesetManager.register(_EmptyDisplayName)
+
 
 def test_register_ruleset_rejects_invalid_fields_and_missing_methods() -> None:
     """Registration rejects non-schema fields, non-RulesetCustomFields, and stubs."""
@@ -431,7 +439,7 @@ def test_register_ruleset_structural_protocol_preserves_concrete_type() -> None:
 
 
 def test_ruleset_meta_defaults_to_empty_ruleset_custom_fields() -> None:
-    """RulesetMeta.fields defaults to RulesetCustomFields and registers cleanly."""
+    """RulesetMeta defaults fields to RulesetCustomFields and display_name to None."""
 
     class _DefaultFieldsRuleset(_StructuralRuleset):
         __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="default_fields")
@@ -440,6 +448,7 @@ def test_ruleset_meta_defaults_to_empty_ruleset_custom_fields() -> None:
 
     assert returned is _DefaultFieldsRuleset
     assert returned.__meta__.fields is RulesetCustomFields
+    assert returned.__meta__.display_name is None
     assert RaceRulesetManager.get_ruleset("default_fields") is _DefaultFieldsRuleset
 
 

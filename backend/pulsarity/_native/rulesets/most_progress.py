@@ -54,11 +54,19 @@ class _MostProgressManager(SoloLapsManager):
 @register_ruleset
 @final
 class MostProgressRuleset(SoloRuleset[SoloRulesetFields, _MostProgressManager]):
-    """Ruleset to enforce the most laps in fastest time ruleset."""
+    """Ranks pilots by most laps completed, breaking ties by track progress.
+
+    Ties on lap count are ordered by furthest split-timer progress and then by
+    earliest recorded lap timestamp.
+    """
 
     __slots__ = ("_cache", "_count", "_format", "_lap_data")
 
-    __meta__ = RulesetMeta(uid="most_progress", fields=SoloRulesetFields)
+    __meta__ = RulesetMeta(
+        uid="most_progress",
+        fields=SoloRulesetFields,
+        display_name="Most Progress",
+    )
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:
         self._lap_data: dict[int, _MostProgressManager] = defaultdict(

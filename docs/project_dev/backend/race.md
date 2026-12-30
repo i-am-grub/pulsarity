@@ -187,14 +187,16 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
     (without calling `issubclass` on the `Protocol`). Rejecting non-classes,
     abstract classes or `Protocol` definitions, missing/invalid `RulesetMeta`,
     non-`@field_schema` or non-`RulesetCustomFields` field classes, and
-    missing/unimplemented protocol methods raises `TypeError`; blank `uid`
-    raises `ValueError`; duplicate `uid`s raise `RuntimeError`.
+    missing/unimplemented protocol methods raises `TypeError`; blank `uid` or
+    blank `display_name` raises `ValueError`; duplicate `uid`s raise
+    `RuntimeError`.
     `register_ruleset` is a PEP 695 generic preserving the concrete ruleset
     class type. `get_ruleset(uid)` raises `KeyError` if missing.
 -   **`RulesetMeta` & `RulesetCustomFields`:** `RulesetMeta(uid,
-    fields=RulesetCustomFields)` binds a unique string `uid` to a
-    `@field_schema` subclass of `RulesetCustomFields` (which extends
-    `FieldSchema`; see [Typed Field Schemas](fields.md)).
+    fields=RulesetCustomFields, display_name=None)` binds a unique string `uid`
+    and optional `display_name` to a `@field_schema` subclass of
+    `RulesetCustomFields` (which extends `FieldSchema`; see
+    [Typed Field Schemas](fields.md)).
 -   **`SafeRaceFormat[T]`:** Immutable `NamedTuple` (`stage_time_sec`,
     `random_stage_delay`, `unlimited_time`, `race_time_sec`, `overtime_sec`,
     `fields: T`) with `overtime_enabled` (`not self.unlimited_time and

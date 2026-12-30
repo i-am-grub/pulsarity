@@ -162,7 +162,7 @@ describe("AdminTimerSettingsView.vue", () => {
 			{
 				uid: "serial_timer",
 				displayName: "Serial Timer",
-				description: undefined,
+				description: "Connects to a serial lap timer.",
 			},
 		]);
 		mockedGetTimerConfigForm.mockResolvedValueOnce(
@@ -195,6 +195,9 @@ describe("AdminTimerSettingsView.vue", () => {
 		await flushPromises();
 
 		expect(mockedGetRegisteredTimers).toHaveBeenCalledTimes(1);
+		expect(wrapper.get("dialog").text()).toContain(
+			"Connects to a serial lap timer.",
+		);
 		expect(mockedGetTimerConfigForm).toHaveBeenCalledWith("serial_timer", {
 			signal: expect.any(AbortSignal),
 		});

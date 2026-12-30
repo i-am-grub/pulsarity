@@ -19,9 +19,12 @@ convenience base for single-pilot scoring rulesets.
     {py:mod}`pulsarity.api.fields`. Every field should define a default so
     formats fall back safely when persisted values are missing or out of date.
 2.  **Metadata ({py:class}`~pulsarity.api.ruleset.RulesetMeta`):** Attach
-    `__meta__: ClassVar[RulesetMeta]` on the ruleset class with a unique `uid`
-    and its `fields` schema class (defaults to
-    {py:class}`~pulsarity.api.ruleset.RulesetCustomFields`).
+    `__meta__: ClassVar[RulesetMeta]` on the ruleset class with a unique `uid`,
+    its `fields` schema class (defaults to
+    {py:class}`~pulsarity.api.ruleset.RulesetCustomFields`), and an optional
+    human-readable `display_name` shown in the UI (falling back to `uid` when
+    omitted). The ruleset class docstring is surfaced as the ruleset description
+    in the UI.
 3.  **Registration ({py:func}`~pulsarity.api.ruleset.register_ruleset`):**
     Decorate the concrete ruleset class with `@register_ruleset`. Registration
     validates `RulesetMeta`, the `@field_schema` fields type, and required
@@ -73,9 +76,12 @@ class TargetLapManager(SoloLapsManager):
 
 @register_ruleset
 class TargetLapRuleset(SoloRuleset[TargetLapFields, TargetLapManager]):
+    """Rank pilots by fastest completion of the target lap count."""
+
     __meta__ = RulesetMeta(
         uid="example_target_lap",
         fields=TargetLapFields,
+        display_name="Target Lap",
     )
 
     def __init__(self, race_format: SafeRaceFormat[TargetLapFields]) -> None:
@@ -114,9 +120,12 @@ class TeamRulesetFields(RulesetCustomFields):
 
 @register_ruleset
 class TeamRuleset:
+    """Custom multi-slot team scoring ruleset."""
+
     __meta__: ClassVar[RulesetMeta] = RulesetMeta(
         uid="example_team",
         fields=TeamRulesetFields,
+        display_name="Team Ruleset",
     )
 
     def __init__(self, race_format: SafeRaceFormat[TeamRulesetFields]) -> None:

@@ -82,6 +82,8 @@ message ReorderTimersRequest {
 
 message RegisteredRuleset {
     string uid = 1;
+    string display_name = 2;
+    optional string description = 3;
 }
 
 message RegisteredRulesets {

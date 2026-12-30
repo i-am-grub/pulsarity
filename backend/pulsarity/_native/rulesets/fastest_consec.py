@@ -58,11 +58,19 @@ class _FastestConsecLapsManager(SoloLapsManager):
 @register_ruleset
 @final
 class FastestConsecRuleset(SoloRuleset[SoloRulesetFields, _FastestConsecLapsManager]):
-    """Ruleset to enforce the fastest consecutive ruleset."""
+    """Ranks pilots by their fastest set of consecutive laps.
+
+    Prioritizes pilots who complete the configured consecutive lap count,
+    ordered by the shortest total time across those laps.
+    """
 
     __slots__ = ("_cache", "_count", "_format", "_lap_data")
 
-    __meta__ = RulesetMeta(uid="fastest_consec", fields=SoloRulesetFields)
+    __meta__ = RulesetMeta(
+        uid="fastest_consec",
+        fields=SoloRulesetFields,
+        display_name="Fastest Consecutive Laps",
+    )
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:
         self._lap_data: dict[int, _FastestConsecLapsManager] = defaultdict(

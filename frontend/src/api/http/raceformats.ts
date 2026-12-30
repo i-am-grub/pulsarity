@@ -21,6 +21,8 @@ import {
 /** Metadata describing a registered race ruleset. */
 export interface RegisteredRuleset {
 	readonly uid: string;
+	readonly displayName: string;
+	readonly description: string | undefined;
 }
 
 /** Normalized persisted race format record. */
@@ -75,7 +77,7 @@ function encodeRaceFormatRequest(payload: RaceFormatPayload): Uint8Array {
 }
 
 /**
- * Fetches all registered race ruleset identifiers.
+ * Fetches all registered race ruleset metadata.
  *
  * @throws {HttpApiError} When the request fails or the user lacks `READ_RACEFORMAT`.
  */
@@ -87,7 +89,11 @@ export async function getRegisteredRulesets(
 		(bytes) => fromBinary(RegisteredRulesetsSchema, bytes),
 		options,
 	);
-	return wire.rulesets.map((ruleset) => ({ uid: ruleset.uid }));
+	return wire.rulesets.map((ruleset) => ({
+		uid: ruleset.uid,
+		displayName: ruleset.displayName,
+		description: ruleset.description,
+	}));
 }
 
 /**

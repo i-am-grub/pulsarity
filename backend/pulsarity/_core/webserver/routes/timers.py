@@ -1,5 +1,7 @@
 """Timer registration, lifecycle, and configuration form HTTP routes."""
 
+import inspect
+
 from starlette.responses import Response
 from starlette.routing import BaseRoute, Route
 
@@ -25,13 +27,18 @@ from pulsarity._core.webserver.routes._wrapper import (
 @endpoint(SystemDefaultPerms.READ_TIMERS)
 async def get_registered_timers() -> Response:
     """List metadata for all registered `TimerInterface` types."""
-    timers = [
-        http_pb2.RegisteredTimer(
-            uid=spec.meta.uid,
-            display_name=spec.meta.display_name,
+    timers = []
+
+    for spec in ctx.timer_manager.list_registered():
+        raw_doc = spec.cls.__doc__
+        description = inspect.cleandoc(raw_doc) if raw_doc is not None else None
+        timers.append(
+            http_pb2.RegisteredTimer(
+                uid=spec.meta.uid,
+                display_name=spec.meta.display_name,
+                description=description or None,
+            )
         )
-        for spec in ctx.timer_manager.list_registered()
-    ]
 
     return ProtobufResponse(http_pb2.RegisteredTimers(timers=timers))
 

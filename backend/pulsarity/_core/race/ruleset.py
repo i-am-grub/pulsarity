@@ -154,6 +154,8 @@ class RulesetMeta(NamedTuple):
     """Ruleset unique identifier"""
     fields: type[RulesetCustomFields] = RulesetCustomFields
     """Custom `@field_schema` subclass of `RulesetCustomFields` for the ruleset"""
+    display_name: str | None = None
+    """Human-readable label shown in the frontend when configuring race formats"""
 
 
 class RaceRuleset[
@@ -259,7 +261,8 @@ class RaceRulesetManager:
         Raises:
             TypeError: If `ruleset_class` is not a concrete class with valid
                 `RulesetMeta`, `@field_schema` fields type, and required methods.
-            ValueError: If `RulesetMeta.uid` is empty or whitespace-only.
+            ValueError: If `RulesetMeta.uid` or a provided
+                `RulesetMeta.display_name` is empty or whitespace-only.
             RuntimeError: If a ruleset with the same `uid` is already registered.
 
         Returns:
@@ -282,6 +285,12 @@ class RaceRulesetManager:
 
         if not isinstance(meta.uid, str) or not meta.uid.strip():
             msg = "RulesetMeta.uid must be a non-empty string"
+            raise ValueError(msg)
+
+        if meta.display_name is not None and (
+            not isinstance(meta.display_name, str) or not meta.display_name.strip()
+        ):
+            msg = "RulesetMeta.display_name must be a non-empty string"
             raise ValueError(msg)
 
         if meta.uid in cls._registered_ruleset:

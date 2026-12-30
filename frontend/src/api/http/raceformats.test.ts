@@ -36,7 +36,17 @@ function protobufResponse(bytes: Uint8Array, status = 200): Response {
 describe("api/http/raceformats", () => {
 	it("fetches registered rulesets and ruleset form schemas", async () => {
 		const rulesetsWire = create(RegisteredRulesetsSchema, {
-			rulesets: [create(RegisteredRulesetSchema, { uid: "first_to_lap" })],
+			rulesets: [
+				create(RegisteredRulesetSchema, {
+					uid: "first_to_lap",
+					displayName: "First to Lap",
+					description: "Ruleset to enforce first to lap ranking.",
+				}),
+				create(RegisteredRulesetSchema, {
+					uid: "most_laps",
+					displayName: "Most Laps",
+				}),
+			],
 		});
 		const formWire = create(UIFormSchemaSchema, {
 			fields: [
@@ -70,7 +80,18 @@ describe("api/http/raceformats", () => {
 		vi.stubGlobal("fetch", fetchMock);
 
 		const rulesets = await getRegisteredRulesets();
-		expect(rulesets).toStrictEqual([{ uid: "first_to_lap" }]);
+		expect(rulesets).toStrictEqual([
+			{
+				uid: "first_to_lap",
+				displayName: "First to Lap",
+				description: "Ruleset to enforce first to lap ranking.",
+			},
+			{
+				uid: "most_laps",
+				displayName: "Most Laps",
+				description: undefined,
+			},
+		]);
 
 		const form = await getRulesetForm("first_to_lap");
 		expect(form.fields[0]?.name).toBe("goal_lap_count");

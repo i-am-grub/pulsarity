@@ -43,11 +43,15 @@ class _MostLapsManager(SoloLapsManager):
 @register_ruleset
 @final
 class MostLapsRuleset(SoloRuleset[SoloRulesetFields, _MostLapsManager]):
-    """Ruleset to enforce the most laps."""
+    """Ranks pilots strictly by total laps completed, without a time tiebreaker."""
 
     __slots__ = ("_cache", "_count", "_format", "_lap_data")
 
-    __meta__ = RulesetMeta(uid="most_laps", fields=SoloRulesetFields)
+    __meta__ = RulesetMeta(
+        uid="most_laps",
+        fields=SoloRulesetFields,
+        display_name="Most Laps",
+    )
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:
         self._lap_data: dict[int, _MostLapsManager] = defaultdict(

@@ -76,8 +76,16 @@ describe("RaceFormatEditor.vue", () => {
 	it("creates a new race format with ruleset SchemaForm fields", async () => {
 		mockedGetRaceFormats.mockResolvedValue([]);
 		mockedGetRegisteredRulesets.mockResolvedValueOnce([
-			{ uid: "first_to_lap" },
-			{ uid: "most_laps" },
+			{
+				uid: "first_to_lap",
+				displayName: "First to Lap",
+				description: "First to reach the target lap count wins.",
+			},
+			{
+				uid: "most_laps",
+				displayName: "Most Laps",
+				description: "Most completed laps wins.",
+			},
 		]);
 		mockedGetRulesetForm.mockResolvedValueOnce(makeLapsSchema(3));
 		mockedCreateRaceFormat.mockResolvedValueOnce({
@@ -93,6 +101,17 @@ describe("RaceFormatEditor.vue", () => {
 
 		wrapper = mount(RaceFormatEditor);
 		await flushPromises();
+
+		const options = wrapper.findAll("select option");
+		expect(
+			options.map((opt) => [opt.attributes("value"), opt.text()]),
+		).toStrictEqual([
+			["first_to_lap", "First to Lap"],
+			["most_laps", "Most Laps"],
+		]);
+		expect(wrapper.text()).toContain(
+			"First to reach the target lap count wins.",
+		);
 
 		await wrapper.get('input[type="text"]').setValue("3-Lap Heat");
 		const numberInputs = wrapper.findAll('input[type="number"]');
@@ -125,7 +144,11 @@ describe("RaceFormatEditor.vue", () => {
 		};
 		mockedGetRaceFormats.mockResolvedValue([existing]);
 		mockedGetRegisteredRulesets.mockResolvedValueOnce([
-			{ uid: "first_to_lap" },
+			{
+				uid: "first_to_lap",
+				displayName: "First to Lap",
+				description: "First to reach the target lap count wins.",
+			},
 		]);
 		mockedGetRulesetForm.mockResolvedValueOnce(makeLapsSchema(3));
 		mockedGetRaceFormatForm.mockResolvedValueOnce(makeLapsSchema(7));
@@ -136,6 +159,8 @@ describe("RaceFormatEditor.vue", () => {
 
 		wrapper = mount(RaceFormatEditor);
 		await flushPromises();
+
+		expect(wrapper.get("ul li span").text()).toBe("Finals (First to Lap)");
 
 		await wrapper.get("ul li button").trigger("click");
 		await flushPromises();
@@ -161,7 +186,11 @@ describe("RaceFormatEditor.vue", () => {
 	it("displays 422 validation errors in role=alert", async () => {
 		mockedGetRaceFormats.mockResolvedValueOnce([]);
 		mockedGetRegisteredRulesets.mockResolvedValueOnce([
-			{ uid: "first_to_lap" },
+			{
+				uid: "first_to_lap",
+				displayName: "First to Lap",
+				description: undefined,
+			},
 		]);
 		mockedGetRulesetForm.mockResolvedValueOnce(makeLapsSchema(3));
 		mockedCreateRaceFormat.mockRejectedValueOnce(
@@ -178,5 +207,34 @@ describe("RaceFormatEditor.vue", () => {
 		expect(wrapper.get('[role="alert"]').text()).toContain(
 			"Goal Laps must be >= 1",
 		);
+	});
+
+	it("updates the displayed ruleset description when changing ruleset", async () => {
+		mockedGetRaceFormats.mockResolvedValueOnce([]);
+		mockedGetRegisteredRulesets.mockResolvedValueOnce([
+			{
+				uid: "first_to_lap",
+				displayName: "First to Lap",
+				description: "Target lap description.",
+			},
+			{
+				uid: "most_laps",
+				displayName: "Most Laps",
+				description: undefined,
+			},
+		]);
+		mockedGetRulesetForm
+			.mockResolvedValueOnce(makeLapsSchema(3))
+			.mockResolvedValueOnce(makeLapsSchema(0));
+
+		wrapper = mount(RaceFormatEditor);
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("Target lap description.");
+
+		await wrapper.get("select").setValue("most_laps");
+		await flushPromises();
+
+		expect(wrapper.text()).not.toContain("Target lap description.");
 	});
 });

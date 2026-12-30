@@ -1,5 +1,6 @@
 """Ruleset discovery and race format persistence HTTP routes."""
 
+import inspect
 from typing import TYPE_CHECKING
 
 from starlette.responses import Response
@@ -87,11 +88,20 @@ async def _validate_raceformat_custom_fields(
 
 @endpoint(SystemDefaultPerms.READ_RACEFORMAT)
 async def get_registered_rulesets() -> Response:
-    """List all registered `RaceRuleset` identifiers."""
-    rulesets = [
-        http_pb2.RegisteredRuleset(uid=ruleset.__meta__.uid)
-        for ruleset in RaceRulesetManager.list_registered()
-    ]
+    """List metadata for all registered `RaceRuleset` types."""
+    rulesets = []
+
+    for ruleset in RaceRulesetManager.list_registered():
+        meta = ruleset.__meta__
+        raw_doc = ruleset.__doc__
+        description = inspect.cleandoc(raw_doc) if raw_doc is not None else None
+        rulesets.append(
+            http_pb2.RegisteredRuleset(
+                uid=meta.uid,
+                display_name=meta.display_name or meta.uid,
+                description=description or None,
+            )
+        )
 
     return ProtobufResponse(http_pb2.RegisteredRulesets(rulesets=rulesets))
 

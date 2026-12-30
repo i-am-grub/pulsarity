@@ -32,6 +32,7 @@
 
 	const nameInputId = useId();
 	const rulesetInputId = useId();
+	const rulesetDescriptionId = useId();
 	const stageTimeInputId = useId();
 	const randomDelayInputId = useId();
 	const unlimitedTimeInputId = useId();
@@ -57,9 +58,21 @@
 		overtimeSec: 0,
 	});
 
+	const rulesetsByUid = computed(
+		() => new Map(rulesets.value.map((ruleset) => [ruleset.uid, ruleset])),
+	);
+
+	const selectedRulesetMeta = computed(() =>
+		rulesetsByUid.value.get(coreForm.rulesetId),
+	);
+
 	const submitLabel = computed(() =>
 		editingId.value === null ? "Create Race Format" : "Save Race Format",
 	);
+
+	function rulesetDisplayName(uid: string): string {
+		return rulesetsByUid.value.get(uid)?.displayName ?? uid;
+	}
 
 	const {
 		isLoading: isSaving,
@@ -234,7 +247,9 @@
 				:key="format.id"
 				class="race-format-editor__item"
 			>
-				<span>{{ format.name }} ({{ format.rulesetId }})</span>
+				<span
+					>{{ format.name }} ({{ rulesetDisplayName(format.rulesetId) }})</span
+				>
 				<button type="button" @click="startEdit(format)">Edit</button>
 			</li>
 		</ul>
@@ -271,6 +286,11 @@
 						<select
 							:id="rulesetInputId"
 							:value="coreForm.rulesetId"
+							:aria-describedby="
+								selectedRulesetMeta?.description
+									? rulesetDescriptionId
+									: undefined
+							"
 							required
 							:disabled="isSaving"
 							@change="onRulesetChange"
@@ -280,9 +300,16 @@
 								:key="ruleset.uid"
 								:value="ruleset.uid"
 							>
-								{{ ruleset.uid }}
+								{{ ruleset.displayName }}
 							</option>
 						</select>
+						<p
+							v-if="selectedRulesetMeta?.description"
+							:id="rulesetDescriptionId"
+							class="race-format-editor__ruleset-description"
+						>
+							{{ selectedRulesetMeta.description }}
+						</p>
 					</div>
 
 					<div class="value-field">
@@ -393,5 +420,10 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
+	}
+
+	.race-format-editor__ruleset-description {
+		margin: 0;
+		font-size: 0.875rem;
 	}
 </style>
