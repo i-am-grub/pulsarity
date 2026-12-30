@@ -1,11 +1,9 @@
 """HTTP Rest API Routes."""
 
 import asyncio
-import datetime as dt
 import logging
 import secrets
-from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import async_lru
@@ -28,11 +26,10 @@ from pulsarity._core.database.raceformat import RaceFormat, RulesetField
 from pulsarity._core.database.round import Round
 from pulsarity._core.database.user import User
 from pulsarity._core.fields import (
-    EnumFieldSpec,
-    get_field_specs,
+    deserialize_schema_values,
     has_dynamic_choices,
     resolve_schema_choices,
-    validate_field_value,
+    serialize_schema_values,
 )
 from pulsarity._core.race.ruleset import RaceRulesetManager
 from pulsarity._core.user_interface.projection import SchemaFormProjection
@@ -60,11 +57,7 @@ from pulsarity._core.webserver._wrapper import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from pulsarity._core.database._base import ProtobufValue
-    from pulsarity._core.fields import FieldSpec
-    from pulsarity._core.race.ruleset import RulesetCustomFields
+    from pulsarity._core.fields import SerializedFieldValue
 
 logger = logging.getLogger(__name__)
 rng = secrets.SystemRandom()
@@ -469,49 +462,6 @@ def _raceformat_to_message(raceformat: RaceFormat) -> http_pb2.RaceFormatData:
     )
 
 
-def _serialize_ruleset_field_value(value: object) -> ProtobufValue:
-    """Convert a validated `@field_schema` value into a `ProtobufValue`."""
-    if isinstance(value, Enum):
-        return _serialize_ruleset_field_value(value.value)
-
-    if isinstance(value, (bool, int, float, str, bytes, dt.datetime, dt.date, dt.time)):
-        return value
-
-    msg = f"Unsupported ruleset field value type: {type(value).__name__}"
-    raise TypeError(msg)
-
-
-def _deserialize_ruleset_field_value(spec: FieldSpec, raw: object) -> object:
-    """Coerce a stored `RulesetField.value` back into the spec's Python type."""
-    if isinstance(spec, EnumFieldSpec) and spec.enum_type is not None:
-        return spec.enum_type(raw)
-
-    return raw
-
-
-def _deserialize_ruleset_initial_values(
-    schema_cls: type[RulesetCustomFields],
-    stored_fields: Iterable[RulesetField[Any]],
-) -> dict[str, object]:
-    """Build valid `initial_values` for `SchemaFormProjection` from stored DB rows."""
-    specs = get_field_specs(schema_cls)
-    initial: dict[str, object] = {}
-
-    for row in stored_fields:
-        spec = specs.get(row.name)
-
-        if spec is None:
-            continue
-
-        try:
-            candidate = _deserialize_ruleset_field_value(spec, row.value)
-            initial[row.name] = validate_field_value(spec, candidate)
-        except TypeError, ValueError:
-            continue
-
-    return initial
-
-
 @endpoint(SystemDefaultPerms.READ_TIMERS)
 async def get_registered_timers() -> Response:
     """List metadata for all registered `TimerInterface` types."""
@@ -584,7 +534,6 @@ async def create_timer(request: CreateTimerRequest) -> Response:
 
     try:
         decoded = form.decode_submission(request.config)
-        form.validate_submission(decoded)
         timer_id = await ctx.timer_manager.create_timer(
             request.uid, decoded, resolved_choices=resolved_choices
         )
@@ -672,8 +621,10 @@ async def get_raceformat_form(path: LookupParams) -> Response:
     except KeyError:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 
-    initial_values = _deserialize_ruleset_initial_values(
-        ruleset.__meta__.fields, raceformat.ruleset_fields
+    initial_values = deserialize_schema_values(
+        ruleset.__meta__.fields,
+        {row.name: row.value for row in raceformat.ruleset_fields},
+        ignore_invalid=True,
     )
     resolved_choices = (
         await resolve_schema_choices(ruleset.__meta__.fields)
@@ -690,7 +641,7 @@ async def get_raceformat_form(path: LookupParams) -> Response:
 
 async def _validate_raceformat_custom_fields(
     request: RaceFormatRequest,
-) -> dict[str, ProtobufValue]:
+) -> dict[str, SerializedFieldValue]:
     """Validate `request.ruleset_id` and `request.custom_fields` atomically."""
     try:
         ruleset = RaceRulesetManager.get_ruleset(request.ruleset_id)
@@ -712,10 +663,7 @@ async def _validate_raceformat_custom_fields(
     except (TypeError, ValueError) as exc:
         raise UserValidationError(str(exc)) from exc
 
-    specs = get_field_specs(ruleset.__meta__.fields)
-    return {
-        name: _serialize_ruleset_field_value(getattr(validated, name)) for name in specs
-    }
+    return serialize_schema_values(validated)
 
 
 @endpoint(SystemDefaultPerms.WRITE_RACEFORMAT, request_model=RaceFormatRequest)

@@ -75,16 +75,21 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
     on_change: SyncOrAsyncCallback[[Any]] | None = None
 
     _value: FieldValue | None = field(init=False, default=None)
+    _value_generation: int = field(init=False, default=0)
+
+    def _validate_spec(self) -> None:
+        """Ensure `self.spec` is an instance of one of `_spec_types`."""
+        if not isinstance(self.spec, self._spec_types):
+            expected = ", ".join(cls.__name__ for cls in self._spec_types)
+            msg = f"{type(self).__name__} requires {expected}"
+            raise TypeError(msg)
 
     def __post_init__(
         self,
         auto_register: bool,
         default: FieldValue | None,
     ) -> None:
-        if not isinstance(self.spec, self._spec_types):
-            expected = ", ".join(cls.__name__ for cls in self._spec_types)
-            msg = f"{type(self).__name__} requires {expected}"
-            raise TypeError(msg)
+        self._validate_spec()
 
         validate_bool_value(self.disabled, name="disabled")
 
@@ -145,10 +150,13 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
             The validated (and normalized) value.
         """
         validated = self._validate_value(val)
+        self._value_generation += 1
+
         if not values_equal(validated, self._value):
             self._value = validated
             if publish:
                 self.publish_update_event()
+
         return validated
 
     async def apply_update(
@@ -179,12 +187,13 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
         if values_equal(validated, self._value):
             return validated
 
-        previous = self._value
+        generation = self._value_generation
         if self.on_change is not None:
             await _invoke_callback(self.on_change, validated)
 
-        if values_equal(self._value, previous):
+        if self._value_generation == generation:
             self._value = validated
+            self._value_generation += 1
             if publish:
                 self.publish_update_event()
             return validated
@@ -302,10 +311,7 @@ class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
         default: FieldValue | None,
         choices: Sequence[FieldChoice[Any]] | None,
     ) -> None:
-        if not isinstance(self.spec, self._spec_types):
-            expected = ", ".join(cls.__name__ for cls in self._spec_types)
-            msg = f"{type(self).__name__} requires {expected}"
-            raise TypeError(msg)
+        self._validate_spec()
 
         for option in resolve_select_options(self.spec, choices):
             self._options[next(self._opt_counter)] = option
@@ -414,6 +420,7 @@ class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
             )
         ):
             self._value = None
+            self._value_generation += 1
 
         if publish:
             self.publish_update_event()

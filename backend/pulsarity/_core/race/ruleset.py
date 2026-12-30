@@ -16,6 +16,7 @@ from typing import (
 from pulsarity._core.fields import (
     FieldSchema,
     build_schema_instance,
+    deserialize_schema_values,
     field_schema,
     is_field_schema,
 )
@@ -123,9 +124,16 @@ class SafeRaceFormat[T: RulesetCustomFields = RulesetCustomFields](NamedTuple):
         """
         ruleset = RaceRulesetManager.get_ruleset(format_.ruleset_id)
         raw_fields = {field.name: field.value for field in format_.ruleset_fields}
-        fields_ = build_schema_instance(
+
+        deserialized = deserialize_schema_values(
             ruleset.__meta__.fields,
             raw_fields,
+            ignore_invalid=True,
+        )
+
+        fields_ = build_schema_instance(
+            ruleset.__meta__.fields,
+            deserialized,
             ignore_invalid=True,
         )
 

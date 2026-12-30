@@ -1,11 +1,16 @@
 """Typed dataclass field schemas and validation helpers."""
 
 from pulsarity._core.fields.runtime import (
+    SerializedFieldValue,
     apply_schema_updates,
     build_schema_instance,
+    deserialize_field_value,
+    deserialize_schema_values,
     has_dynamic_choices,
     resolve_field_choices,
     resolve_schema_choices,
+    serialize_field_value,
+    serialize_schema_values,
     validate_schema_values,
 )
 from pulsarity._core.fields.schema import (
@@ -70,6 +75,7 @@ __all__ = (
     "FieldValue",
     "FloatFieldSpec",
     "IntFieldSpec",
+    "SerializedFieldValue",
     "StrFieldSpec",
     "TextFormat",
     "TimeFieldSpec",
@@ -79,6 +85,8 @@ __all__ = (
     "choice_field",
     "date_field",
     "datetime_field",
+    "deserialize_field_value",
+    "deserialize_schema_values",
     "enum_field",
     "field_schema",
     "float_field",
@@ -88,6 +96,8 @@ __all__ = (
     "is_field_schema",
     "resolve_field_choices",
     "resolve_schema_choices",
+    "serialize_field_value",
+    "serialize_schema_values",
     "str_field",
     "time_field",
     "validate_bool_value",

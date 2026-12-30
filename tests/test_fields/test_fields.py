@@ -2,7 +2,7 @@
 
 import datetime as dt
 from dataclasses import FrozenInstanceError, replace
-from enum import Enum, auto
+from enum import Enum, IntEnum, StrEnum, auto
 from typing import Any
 
 import pytest
@@ -25,6 +25,8 @@ from pulsarity._core.fields import (
     choice_field,
     date_field,
     datetime_field,
+    deserialize_field_value,
+    deserialize_schema_values,
     enum_field,
     field_schema,
     float_field,
@@ -34,6 +36,8 @@ from pulsarity._core.fields import (
     is_field_schema,
     resolve_field_choices,
     resolve_schema_choices,
+    serialize_field_value,
+    serialize_schema_values,
     str_field,
     time_field,
     validate_field_value,
@@ -821,3 +825,121 @@ def test_public_api_fields_dataclass_transform() -> None:
     instance = _ApiSchema(count=3)
     assert instance.enabled is True
     assert instance.count == 3
+
+
+def test_serialize_and_deserialize_field_and_schema_values() -> None:
+    """Serialization unwraps Enums and deserialization coerces and validates."""
+
+    class _NestedInner(Enum):
+        INNER = "inner_val"
+
+    class _NestedOuter(Enum):
+        OUTER = _NestedInner.INNER
+
+    class _IntMode(IntEnum):
+        ONE = 1
+        TWO = 2
+
+    class _StrMode(StrEnum):
+        FAST = "fast"
+
+    class _BadEnum(Enum):
+        BAD = ("not", "serializable")
+
+    @field_schema
+    class _PersistSchema(FieldSchema):
+        flag: bool = bool_field(default=True, display_name="Flag")
+        count: int = int_field(default=5, display_name="Count", min=1, max=10)
+        gain: float = float_field(default=1.5, display_name="Gain", min=0.0)
+        label: str = str_field(default="ok", display_name="Label", max_length=10)
+        day: dt.date = date_field(default=dt.date(2026, 7, 4), display_name="Day")
+        at: dt.time = time_field(default=dt.time(9, 0), display_name="At")
+        stamp: dt.datetime = datetime_field(
+            default=dt.datetime(2026, 7, 4, 9, 0, tzinfo=dt.UTC),
+            display_name="Stamp",
+        )
+        band: _Band = enum_field(default=_Band.RACE, display_name="Band")
+        int_mode: _IntMode = enum_field(default=_IntMode.ONE, display_name="Int Mode")
+        str_mode: _StrMode = enum_field(default=_StrMode.FAST, display_name="Str Mode")
+
+    # serialize_field_value handles primitives, Enums, nested Enums, and rejects invalid
+    assert serialize_field_value(True) is True
+    assert serialize_field_value(42) == 42
+    assert serialize_field_value(1.25) == 1.25
+    assert serialize_field_value("abc") == "abc"
+    assert serialize_field_value(b"raw") == b"raw"
+    assert serialize_field_value(_Band.FATSHARK) == "F"
+    assert serialize_field_value(_IntMode.TWO) == 2
+    assert type(serialize_field_value(_IntMode.TWO)) is int
+    assert serialize_field_value(_NestedOuter.OUTER) == "inner_val"
+
+    with pytest.raises(TypeError, match="Unsupported serialized field value type"):
+        serialize_field_value(None)
+
+    with pytest.raises(TypeError, match="Unsupported serialized field value type"):
+        serialize_field_value(_BadEnum.BAD)
+
+    with pytest.raises(TypeError, match="requires a @field_schema instance"):
+        serialize_schema_values(_PersistSchema)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+
+    instance = _PersistSchema(
+        flag=False,
+        count=8,
+        gain=2.5,
+        label="race",
+        band=_Band.FATSHARK,
+        int_mode=_IntMode.TWO,
+    )
+    serialized = serialize_schema_values(instance)
+    assert serialized == {
+        "flag": False,
+        "count": 8,
+        "gain": 2.5,
+        "label": "race",
+        "day": dt.date(2026, 7, 4),
+        "at": dt.time(9, 0),
+        "stamp": dt.datetime(2026, 7, 4, 9, 0, tzinfo=dt.UTC),
+        "band": "F",
+        "int_mode": 2,
+        "str_mode": "fast",
+    }
+
+    deserialized = deserialize_schema_values(_PersistSchema, serialized)
+    assert build_schema_instance(_PersistSchema, deserialized) == instance
+
+    # deserialize_field_value accepts already-typed Enum, rejects unbound & bool/int
+    specs = get_field_specs(_PersistSchema)
+    assert deserialize_field_value(specs["band"], _Band.RACE) is _Band.RACE
+    assert deserialize_field_value(specs["int_mode"], 2) is _IntMode.TWO
+
+    with pytest.raises(TypeError, match="not bound"):
+        deserialize_field_value(EnumFieldSpec(display_name="Unbound"), "x")
+
+    with pytest.raises(TypeError, match="must be an instance of _IntMode"):
+        deserialize_field_value(specs["int_mode"], True)
+
+    with pytest.raises(ValueError, match="not a valid _Band"):
+        deserialize_field_value(specs["band"], "INVALID")
+
+    with pytest.raises(ValueError, match="not a valid _Band"):
+        deserialize_field_value(specs["band"], ["bad"])
+
+    # Strict vs ignore_invalid in deserialize_schema_values
+    with pytest.raises(ValueError, match="Unknown field 'stale'"):
+        deserialize_schema_values(_PersistSchema, {"stale": 1})
+
+    with pytest.raises(ValueError, match="<= 10"):
+        deserialize_schema_values(_PersistSchema, {"count": 99})
+
+    tolerant = deserialize_schema_values(
+        _PersistSchema,
+        {
+            "stale": 1,
+            "count": 99,
+            "band": "INVALID",
+            "int_mode": True,
+            "label": "kept",
+        },
+        ignore_invalid=True,
+    )
+    assert tolerant == {"label": "kept"}

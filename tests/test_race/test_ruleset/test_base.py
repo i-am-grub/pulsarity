@@ -3,6 +3,7 @@
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from enum import Enum
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 import pytest
@@ -10,6 +11,7 @@ from pulsarity._core.database.raceformat import RaceFormat, RulesetField
 from pulsarity._core.fields import (
     FieldSchema,
     bool_field,
+    enum_field,
     field_schema,
     int_field,
     str_field,
@@ -32,6 +34,13 @@ if TYPE_CHECKING:
     from pulsarity._core.timing_interface.timer_interface import FullLapData
 
 
+class _SampleRuleMode(Enum):
+    """Sample enum for testing EnumFieldSpec ruleset round-trips."""
+
+    STANDARD = "standard"
+    PRO = "pro"
+
+
 @field_schema
 class _CustomFields(RulesetCustomFields):
     """Sample custom ruleset fields for SafeRaceFormat.from_format tests."""
@@ -39,6 +48,9 @@ class _CustomFields(RulesetCustomFields):
     goal: int = int_field(default=3, display_name="Goal", min=1)
     enabled: bool = bool_field(default=False, display_name="Enabled")
     label: str = str_field(default="default", display_name="Label", max_length=20)
+    mode: _SampleRuleMode = enum_field(
+        default=_SampleRuleMode.STANDARD, display_name="Mode"
+    )
 
 
 class _AbstractRuleset(ABC):
@@ -161,6 +173,7 @@ async def test_safe_race_format_from_format_filters_and_applies_fields() -> None
     )
     await RulesetField.create(raceformat=db_format, name="goal", value=5)
     await RulesetField.create(raceformat=db_format, name="label", value=123)
+    await RulesetField.create(raceformat=db_format, name="mode", value="pro")
     await RulesetField.create(raceformat=db_format, name="obsolete", value=99)
     await db_format.fetch_related("ruleset_fields")
 
@@ -171,7 +184,30 @@ async def test_safe_race_format_from_format_filters_and_applies_fields() -> None
     assert safe_fmt.unlimited_time is False
     assert safe_fmt.race_time_sec == 60
     assert safe_fmt.overtime_sec == 10
-    assert safe_fmt.fields == _CustomFields(goal=5, label="default")
+    assert safe_fmt.fields == _CustomFields(
+        goal=5, label="default", mode=_SampleRuleMode.PRO
+    )
+
+
+async def test_safe_race_format_from_format_ignores_invalid_enum_value() -> None:
+    """SafeRaceFormat.from_format falls back to default for invalid stored enums."""
+    RaceRulesetManager.register(_StructuralRuleset)
+
+    db_format = await RaceFormat.create(
+        name="bad-enum-fmt",
+        stage_time_sec=2,
+        random_stage_delay=1,
+        unlimited_time=False,
+        race_time_sec=60,
+        overtime_sec=10,
+        ruleset_id="foo",
+    )
+    await RulesetField.create(raceformat=db_format, name="mode", value="nonexistent")
+    await db_format.fetch_related("ruleset_fields")
+
+    safe_fmt = SafeRaceFormat.from_format(db_format)
+
+    assert safe_fmt.fields == _CustomFields(mode=_SampleRuleMode.STANDARD)
 
 
 async def test_safe_race_format_from_format_rejects_bool_as_int_and_out_of_bounds() -> (

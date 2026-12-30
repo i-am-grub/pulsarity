@@ -43,7 +43,7 @@ inheritance and immutable updates via `dataclasses.replace()`.
 | `fields/specs.py` | `TextFormat`, `FieldChoice`, `*FieldSpec`, `FieldSpec`, `validate_field_value` | Immutable field metadata specs, choice types, and single-value dispatch |
 | `fields/specifiers.py` | `bool_field`, `int_field`, `float_field`, `str_field`, `date_field`, `time_field`, `datetime_field`, `enum_field`, `choice_field` | Typed `@overload` dataclass field specifiers |
 | `fields/schema.py` | `FieldSchema`, `@field_schema`, `is_field_schema`, `get_field_specs` | PEP 681 `@dataclass_transform` schema decorator and spec binding |
-| `fields/runtime.py` | `has_dynamic_choices`, `resolve_field_choices`, `resolve_schema_choices`, `validate_schema_values`, `build_schema_instance`, `apply_schema_updates` | Async choice resolution at boundaries, synchronous multi-field validation, instantiation, and atomic updates |
+| `fields/runtime.py` | `has_dynamic_choices`, `resolve_field_choices`, `resolve_schema_choices`, `validate_schema_values`, `build_schema_instance`, `apply_schema_updates`, `serialize_field_value`, `serialize_schema_values`, `deserialize_field_value`, `deserialize_schema_values` | Async choice resolution at boundaries, synchronous multi-field validation, instantiation, atomic updates, and persistence codecs |
 
 ## Field Specifiers & Metadata Specs
 
@@ -83,6 +83,10 @@ inheritance and immutable updates via `dataclasses.replace()`.
 | `validate_schema_values(schema, values, *, resolved_choices=None)` | Synchronously validates all keys/values, checking pre-resolved `resolved_choices` for dynamic `ChoiceProvider`s when `allow_custom=False` |
 | `build_schema_instance(schema, values, *, ignore_invalid=False)` | Builds a validated schema instance (with `ignore_invalid=True` skipping stale/invalid keys so defaults apply) |
 | `apply_schema_updates(current, updates)` | Atomically validates updates and returns `(updated_instance, changed_fields)` without mutating `current` |
+| `serialize_field_value(value)` | Unwraps `Enum` members and validates a primitive value for database storage |
+| `serialize_schema_values(schema)` | Serializes all fields of a `@field_schema` instance into primitive storage values |
+| `deserialize_field_value(spec, raw)` | Coerces stored primitives (including `EnumFieldSpec` members) and validates against `spec` |
+| `deserialize_schema_values(schema, values, *, ignore_invalid=False)` | Coerces and validates persisted mappings for a schema (skipping invalid/stale entries when `ignore_invalid=True`) |
 
 > [!NOTE]
 > `resolve_field_choices()` invokes synchronous `ChoiceProvider` callables

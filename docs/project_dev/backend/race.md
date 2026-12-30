@@ -198,11 +198,13 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
 -   **`SafeRaceFormat[T]`:** Immutable `NamedTuple` (`stage_time_sec`,
     `random_stage_delay`, `unlimited_time`, `race_time_sec`, `overtime_sec`,
     `fields: T`) with `overtime_enabled` (`not self.unlimited_time and
-    self.overtime_sec != 0`). `SafeRaceFormat.from_format(format_)` builds
-    `fields` via `build_schema_instance(ruleset.__meta__.fields, raw_fields,
-    ignore_invalid=True)` from [Typed Field Schemas](fields.md), rejecting
-    invalid types (including `bool` for `int` fields), constraint violations,
-    and stale persisted keys so schema defaults apply.
+    self.overtime_sec != 0`). `SafeRaceFormat.from_format(format_)` coerces
+    and validates persisted `RulesetField` rows (including `EnumFieldSpec`
+    members) via `deserialize_schema_values(..., ignore_invalid=True)` and
+    `build_schema_instance(..., ignore_invalid=True)` from
+    [Typed Field Schemas](fields.md), rejecting invalid types (including `bool`
+    for `int` fields), constraint violations, and stale persisted keys so schema
+    defaults apply.
 -   **`RaceRuleset[T, U]` (`Protocol`) & `SlotResult[T]`:** Structural
     `typing.Protocol` requiring `__meta__: ClassVar[RulesetMeta]` plus
     `__init__`, `add_lap_record`, `remove_lap_record`, `is_slot_done`,

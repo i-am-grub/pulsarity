@@ -1,7 +1,8 @@
 """Vertical-slice HTTP tests for SchemaFormProjection timer and raceformat routes."""
 
 import uuid
-from typing import TYPE_CHECKING, ClassVar, final
+from enum import Enum, IntEnum
+from typing import TYPE_CHECKING, Any, ClassVar, final
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2, ui_pb2
@@ -11,9 +12,11 @@ from pulsarity._core.fields import (
     FieldChoice,
     bool_field,
     choice_field,
+    enum_field,
     field_schema,
     int_field,
     str_field,
+    validate_schema_values,
 )
 from pulsarity._core.race.ruleset import (
     RaceRulesetManager,
@@ -22,6 +25,7 @@ from pulsarity._core.race.ruleset import (
     SafeRaceFormat,
     SlotResult,
 )
+from pulsarity._core.timing_interface import timer_manager as tm_mod
 from pulsarity._core.timing_interface.timer_interface import (
     ConnectionStatus,
     EmptyNodeSettings,
@@ -31,12 +35,15 @@ from pulsarity._core.timing_interface.timer_interface import (
     TimerMeta,
 )
 from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
+from pulsarity._core.user_interface import projection as proj_mod
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
+    import pytest
     from httpx2 import AsyncClient
+    from pulsarity._core.fields import FieldSchema, FieldValue
     from pulsarity._core.timing_interface.timer_interface import FullLapData
 
 _PB_HEADER = {"Content-Type": "application/x-protobuf"}
@@ -118,6 +125,20 @@ class _DemoTimerInterface:
         _ = (node_index, settings, changed)
 
 
+class _DemoScoringMode(Enum):
+    """Sample string-backed Enum for ruleset HTTP round-trip tests."""
+
+    SOLO = "solo"
+    TEAM = "team"
+
+
+class _DemoTieBreaker(IntEnum):
+    """Sample IntEnum for ruleset HTTP round-trip tests."""
+
+    TIME = 1
+    LAPS = 2
+
+
 @field_schema
 class _DemoRulesetFields(RulesetCustomFields):
     """Test ruleset custom fields schema."""
@@ -125,6 +146,12 @@ class _DemoRulesetFields(RulesetCustomFields):
     holeshot: bool = bool_field(default=True, display_name="Holeshot")
     goal_laps: int = int_field(default=3, display_name="Goal Laps", min=1, max=50)
     tag: str = str_field(default="std", display_name="Tag", max_length=12)
+    scoring_mode: _DemoScoringMode = enum_field(
+        default=_DemoScoringMode.SOLO, display_name="Scoring Mode"
+    )
+    tie_breaker: _DemoTieBreaker = enum_field(
+        default=_DemoTieBreaker.TIME, display_name="Tie Breaker"
+    )
 
 
 @final
@@ -382,7 +409,13 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
     ruleset_form_resp = await authed_client.get("/rulesets/demo_ruleset/form")
     assert ruleset_form_resp.status_code == HTTPStatusCodes.OK
     ruleset_form = ui_pb2.UIFormSchema.FromString(ruleset_form_resp.content)
-    assert [e.name for e in ruleset_form.fields] == ["holeshot", "goal_laps", "tag"]
+    assert [e.name for e in ruleset_form.fields] == [
+        "holeshot",
+        "goal_laps",
+        "tag",
+        "scoring_mode",
+        "tie_breaker",
+    ]
     assert len(ctx.ui_registry.value_fields) == 0
 
     assert (
@@ -406,6 +439,12 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
                     name="goal_laps", value=ui_pb2.UIFormValue(number=5.0)
                 ),
                 ui_pb2.UIFormEntry(name="tag", value=ui_pb2.UIFormValue(text="sprint")),
+                ui_pb2.UIFormEntry(
+                    name="scoring_mode", value=ui_pb2.UIFormValue(option_id=1)
+                ),
+                ui_pb2.UIFormEntry(
+                    name="tie_breaker", value=ui_pb2.UIFormValue(option_id=1)
+                ),
             ]
         ),
     )
@@ -417,6 +456,16 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
     assert created.name == "3-Lap Sprint"
     assert created.stage_time_sec == 5
     assert created.ruleset_id == "demo_ruleset"
+
+    db_created = await RaceFormat.get(id=created.id).prefetch_related("ruleset_fields")
+    safe_created = SafeRaceFormat.from_format(db_created)
+    assert safe_created.fields == _DemoRulesetFields(
+        holeshot=False,
+        goal_laps=5,
+        tag="sprint",
+        scoring_mode=_DemoScoringMode.TEAM,
+        tie_breaker=_DemoTieBreaker.LAPS,
+    )
 
     list_resp = await authed_client.get("/raceformats")
     assert list_resp.status_code == HTTPStatusCodes.OK
@@ -430,6 +479,8 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
     assert by_name["holeshot"].boolean is False
     assert by_name["goal_laps"].number.value == 5.0
     assert by_name["tag"].text.value == "sprint"
+    assert by_name["scoring_mode"].select.selected == 1
+    assert by_name["tie_breaker"].select.selected == 1
     assert len(ctx.ui_registry.value_fields) == 0
 
     update_req = http_pb2.RaceFormatRequest(
@@ -449,6 +500,12 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
                     name="goal_laps", value=ui_pb2.UIFormValue(number=10.0)
                 ),
                 ui_pb2.UIFormEntry(name="tag", value=ui_pb2.UIFormValue(text="main")),
+                ui_pb2.UIFormEntry(
+                    name="scoring_mode", value=ui_pb2.UIFormValue(option_id=0)
+                ),
+                ui_pb2.UIFormEntry(
+                    name="tie_breaker", value=ui_pb2.UIFormValue(option_id=1)
+                ),
             ]
         ),
     )
@@ -466,7 +523,13 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
         row.name: row.value
         for row in await RulesetField.filter(raceformat_id=created.id)
     }
-    assert stored_fields == {"holeshot": True, "goal_laps": 10, "tag": "main"}
+    assert stored_fields == {
+        "holeshot": True,
+        "goal_laps": 10,
+        "tag": "main",
+        "scoring_mode": "solo",
+        "tie_breaker": 2,
+    }
 
     assert (
         await authed_client.get("/raceformats/99999/form")
@@ -646,5 +709,67 @@ async def test_create_timer_resolves_dynamic_choice_provider_once(
         )
         assert resp.status_code == HTTPStatusCodes.CREATED
         assert provider_calls == 1
+    finally:
+        await ctx.timer_manager.shutdown()
+
+
+async def test_create_timer_validates_config_once_and_rejects_missing_required(
+    authed_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """POST /timers validates config once and returns 422 on missing required fields."""
+    validate_calls = 0
+
+    def _counting_validate(
+        schema: type[FieldSchema] | FieldSchema,
+        values: Mapping[str, object],
+        *,
+        resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
+    ) -> dict[str, FieldValue]:
+        nonlocal validate_calls
+        validate_calls += 1
+        return validate_schema_values(schema, values, resolved_choices=resolved_choices)
+
+    monkeypatch.setattr(tm_mod, "validate_schema_values", _counting_validate)
+    monkeypatch.setattr(proj_mod, "validate_schema_values", _counting_validate)
+
+    TimerInterfaceManager.register(_DemoTimerInterface)
+    ctx.timer_manager.start()
+
+    try:
+        missing_port_req = http_pb2.CreateTimerRequest(
+            uid="demo_timer",
+            config=ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="baud_rate", value=ui_pb2.UIFormValue(number=115200.0)
+                    ),
+                ]
+            ),
+        )
+        missing_resp = await authed_client.post(
+            "/timers",
+            content=missing_port_req.SerializeToString(),
+            headers=_PB_HEADER,
+        )
+        assert missing_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
+        assert validate_calls == 1
+
+        validate_calls = 0
+        valid_req = http_pb2.CreateTimerRequest(
+            uid="demo_timer",
+            config=ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="port", value=ui_pb2.UIFormValue(option_id=0)
+                    ),
+                ]
+            ),
+        )
+        ok_resp = await authed_client.post(
+            "/timers", content=valid_req.SerializeToString(), headers=_PB_HEADER
+        )
+        assert ok_resp.status_code == HTTPStatusCodes.CREATED
+        assert validate_calls == 1
     finally:
         await ctx.timer_manager.shutdown()

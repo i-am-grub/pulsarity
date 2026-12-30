@@ -706,6 +706,48 @@ async def test_ui_value_field_apply_update_callbacks_rollback_and_clamping() -> 
     assert reset_select.value is None
 
 
+async def test_ui_value_field_apply_update_preserves_explicit_previous_reset() -> None:
+    """apply_update does not overwrite when on_change explicitly resets to previous."""
+    rejected_field: UINumberField
+
+    def reject_to_previous(_val: int) -> None:
+        rejected_field.set_value(10)
+
+    rejected_field = UINumberField(
+        spec=IntFieldSpec(display_name="Threshold", min=0, max=100),
+        default=10,
+        on_change=reject_to_previous,
+        auto_register=True,
+    )
+
+    published, task = await _collect_events(1)
+    try:
+        result = await rejected_field.apply_update(25)
+        assert result == 10
+        assert rejected_field.value == 10
+        assert not task.done()
+    finally:
+        if not task.done():
+            task.cancel()
+        assert published == []
+
+    # Same behavior for async on_change calling set_value(previous, publish=False)
+    async_rejected: UISelectField
+
+    async def async_reject(_val: _SampleMode) -> None:
+        async_rejected.set_value(_SampleMode.MANUAL, publish=False)
+
+    async_rejected = UISelectField(
+        spec=EnumFieldSpec(display_name="Mode", enum_type=_SampleMode),
+        default=_SampleMode.MANUAL,
+        on_change=async_reject,
+        auto_register=True,
+    )
+
+    assert await async_rejected.apply_update(_SampleMode.AUTO) is _SampleMode.MANUAL
+    assert async_rejected.value is _SampleMode.MANUAL
+
+
 async def test_ui_select_apply_option_id_and_button_trigger() -> None:
     """apply_option_id and UIButtonField.trigger support sync/async and validate."""
     selected: list[object] = []

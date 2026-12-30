@@ -79,9 +79,10 @@ constraints or validation rules:
         on validation/disabled errors.
     -   `UIValueField.apply_update(value)` rejects edits when `disabled=True`,
         validates against `spec`, short-circuits if unchanged, awaits sync or
-        `async` `on_change(validated)`, and commits + publishes **only** if the
-        owning subsystem accepts the change (preserving any clamping performed
-        inside `on_change`).
+        `async` `on_change(validated)`, and commits + publishes **only** if
+        `on_change` neither raised nor explicitly wrote a value back via
+        `set_value()` / `set_choices()` (preserving clamping or rejection back
+        to the prior value).
     -   `UISelectField.apply_option_id(option_id)` resolves a wire option ID for
         `EnumFieldSpec` / `ChoiceFieldSpec` fields to its domain value and
         delegates to `apply_update(...)`.

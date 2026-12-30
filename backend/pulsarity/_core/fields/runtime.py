@@ -1,14 +1,18 @@
 """Runtime choice resolution, schema validation, and instance update helpers."""
 
+import datetime as dt
 from collections.abc import Awaitable
 from dataclasses import replace
+from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from pulsarity._core.fields.schema import FieldSchema, get_field_specs
 from pulsarity._core.fields.specs import (
     ChoiceFieldSpec,
     ChoiceValue,
+    EnumFieldSpec,
     FieldChoice,
+    FieldSpec,
     FieldValue,
     is_choice_provider,
     validate_field_value,
@@ -17,6 +21,10 @@ from pulsarity._core.fields.specs import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+
+type SerializedFieldValue = (
+    bool | int | float | str | bytes | dt.date | dt.time | dt.datetime
+)
 
 
 def has_dynamic_choices(schema: type[FieldSchema] | FieldSchema) -> bool:
@@ -228,3 +236,144 @@ def apply_schema_updates[T: FieldSchema](
         return current, frozenset()
 
     return replace(current, **validated), changed
+
+
+def serialize_field_value(value: object) -> SerializedFieldValue:
+    """Convert a `@field_schema` field value into a primitive storage value.
+
+    Unwraps `Enum` members recursively via `.value` and validates that the
+    resulting value is one of `bool`, `int`, `float`, `str`, `bytes`,
+    `datetime.date`, `datetime.time`, or `datetime.datetime`.
+
+    Args:
+        value: Validated `@field_schema` field value (or `Enum` member).
+
+    Returns:
+        A primitive value suitable for database persistence.
+
+    Raises:
+        TypeError: If `value` (or an unwrapped `Enum` value) has an unsupported
+            type.
+    """
+    current = value
+
+    while isinstance(current, Enum):
+        current = current.value
+
+    if isinstance(
+        current, (bool, int, float, str, bytes, dt.datetime, dt.date, dt.time)
+    ):
+        return current
+
+    msg = f"Unsupported serialized field value type: {type(current).__name__}"
+    raise TypeError(msg)
+
+
+def serialize_schema_values(schema: FieldSchema) -> dict[str, SerializedFieldValue]:
+    """Serialize every field on a `@field_schema` instance for persistence.
+
+    Args:
+        schema: Validated `@field_schema` instance.
+
+    Returns:
+        Mapping from field names to serialized primitive values.
+
+    Raises:
+        TypeError: If `schema` is a class rather than an instance, is not
+            decorated with `@field_schema`, or holds an unsupported value.
+    """
+    if isinstance(schema, type):
+        msg = "serialize_schema_values requires a @field_schema instance, not a class"
+        raise TypeError(msg)
+
+    specs = get_field_specs(schema)
+    return {name: serialize_field_value(getattr(schema, name)) for name in specs}
+
+
+def deserialize_field_value(spec: FieldSpec, raw: object) -> FieldValue:
+    """Coerce and validate a stored primitive value against a `FieldSpec`.
+
+    For `EnumFieldSpec`, converts raw stored enum values back into members of
+    `spec.enum_type`, rejecting `bool`/`int` mismatches. All specs are then
+    validated via `validate_field_value()`.
+
+    Args:
+        spec: Bound `FieldSpec` describing the target field.
+        raw: Raw stored value (or already-typed domain value).
+
+    Returns:
+        The coerced and validated domain value.
+
+    Raises:
+        TypeError: If `spec` is an unbound `EnumFieldSpec` or `ChoiceFieldSpec`,
+            or if `raw` has an incompatible or unhashable type.
+        ValueError: If `raw` is not a valid enum member or violates spec
+            constraints.
+    """
+    candidate = raw
+
+    if isinstance(spec, EnumFieldSpec):
+        if spec.enum_type is None:
+            msg = f"{spec.display_name} enum field is not bound to a schema"
+            raise TypeError(msg)
+
+        if not isinstance(raw, spec.enum_type):
+            member = spec.enum_type(raw)
+
+            if isinstance(raw, bool) != isinstance(member.value, bool):
+                msg = (
+                    f"{spec.display_name} must be an instance of "
+                    f"{spec.enum_type.__name__}"
+                )
+                raise TypeError(msg)
+
+            candidate = member
+
+    return validate_field_value(spec, candidate)
+
+
+def deserialize_schema_values(
+    schema: type[FieldSchema] | FieldSchema,
+    values: Mapping[str, object],
+    *,
+    ignore_invalid: bool = False,
+) -> dict[str, FieldValue]:
+    """Coerce and validate stored field values for a `@field_schema`.
+
+    Args:
+        schema: Target `@field_schema` class or instance.
+        values: Mapping of persisted field names to raw values.
+        ignore_invalid: When `True`, silently skip unknown keys and invalid
+            values so schema defaults apply. When `False`, raise on errors.
+
+    Returns:
+        Dictionary of coerced and validated domain values keyed by field name.
+
+    Raises:
+        ValueError: If an unknown field or constraint/enum violation occurs
+            when `ignore_invalid=False`.
+        TypeError: If a value has an incompatible type when
+            `ignore_invalid=False`.
+    """
+    specs = get_field_specs(schema)
+    deserialized: dict[str, FieldValue] = {}
+
+    for key, raw_val in values.items():
+        spec = specs.get(key)
+
+        if spec is None:
+            if ignore_invalid:
+                continue
+
+            msg = f"Unknown field '{key}'"
+            raise ValueError(msg)
+
+        try:
+            deserialized[key] = deserialize_field_value(spec, raw_val)
+        except TypeError, ValueError:
+            if ignore_invalid:
+                continue
+
+            raise
+
+    return deserialized
