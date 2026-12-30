@@ -33,11 +33,13 @@ from pulsarity._core.fields import (
 from pulsarity._core.timing_interface.timer_interface import ActionSpec
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
+    UIElement,
     UIElementTree,
     UIMarkdownField,
 )
 from pulsarity._core.user_interface.projection import (
     BoundAction,
+    FormFieldState,
     LiveSchemaBinding,
     SchemaFormProjection,
     UIProjectionOptions,
@@ -430,11 +432,15 @@ async def test_schema_form_projection_is_unregistered_and_validates_atomically()
     published, task = await _collect_events(1)
     try:
         resolved_choices = await resolve_schema_choices(schema_cls)
+        uid_probe = UIMarkdownField("probe", auto_register=False)
         form = SchemaFormProjection.create(
             schema_cls, resolved_choices=resolved_choices
         )
         assert form.schema_type is schema_cls
-        assert all(not f.registered for f in form.fields.values())
+        assert all(
+            isinstance(f, FormFieldState) and not isinstance(f, UIElement)
+            for f in form.fields.values()
+        )
         assert len(UIValueField._store) == 0
         assert len(UIElementTree._store) == 0
         assert len(UIButtonField._store) == 0
@@ -472,6 +478,7 @@ async def test_schema_form_projection_is_unregistered_and_validates_atomically()
             form.validate_submission({"channel": 99, "port": "/dev/ttyUSB0"})
 
         sentinel = UIMarkdownField("done", auto_register=True)
+        assert sentinel.uid == uid_probe.uid + 1
         sentinel.set_text("really done")
         await asyncio.wait_for(task, timeout=1.0)
     finally:

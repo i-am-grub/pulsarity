@@ -37,8 +37,9 @@ flowchart LR
 | :--- | :--- | :--- |
 | `user_interface/pages.py` | `UIPage` | Route/page registration (`admin` hierarchy), URL-safe naming, case-insensitive lookup, and RBAC filtering |
 | `user_interface/elements.py` | `UIElement`, `UIElementTree`, `UIMarkdownField`, `UIButtonField` | Mutable (`@dataclass(eq=False, slots=True)`), identity-hashable structural UI primitives, global class stores, tree lifecycle/teardown, and server-to-client update publishing |
-| `user_interface/value_field.py` | `UIValueField`, `UIBoolField`, `UINumberField`, `UITextField`, `UITemporalField`, `UISelectField` | Abstract `UIValueField` base + five wire-aligned subclasses matching `ui.proto`'s `oneof value` payloads, delegating validation to `fields/` |
-| `user_interface/projection.py` | `ActionDescriptor`, `BoundAction`, `UIProjectionOptions`, `LiveSchemaBinding`, `SchemaFormProjection`, `project_field_spec`, `project_action` | Internal projection boundary turning `@field_schema` specs and actions into live controls or transient forms |
+| `user_interface/_codec.py` | `SelectOption`, `encode_value_field`, `decode_protobuf_value`, `spec_to_field_type` | Stateless `FieldSpec` <-> protobuf wire encoding and decoding shared by `UIValueField` and `SchemaFormProjection` |
+| `user_interface/value_field.py` | `UIValueField`, `UIBoolField`, `UINumberField`, `UITextField`, `UITemporalField`, `UISelectField` | Abstract `UIValueField` base + five wire-aligned subclasses matching `ui.proto`'s `oneof value` payloads, delegating validation to `fields/` and wire serialization to `_codec.py` |
+| `user_interface/projection.py` | `ActionDescriptor`, `BoundAction`, `UIProjectionOptions`, `FormFieldState`, `LiveSchemaBinding`, `SchemaFormProjection`, `project_field_spec`, `project_action` | Internal projection boundary turning `@field_schema` specs and actions into live controls or transient forms |
 
 ## Single Validation Rulebook & Bidirectional Hooks
 
@@ -323,17 +324,19 @@ async def submit_form(schema_cls, submitted_values: dict[str, object]):
 Key behaviors to rely on when wiring forms:
 
 -   **Zero global side effects:** `SchemaFormProjection.create(...)` builds
-    every field with `auto_register=False`, so nothing is added to
-    `UIValueField._store`, `UIElementTree._store`, or `EventBroker`, and no
-    teardown call is needed when the request finishes.
+    lightweight, immutable `FormFieldState` records directly without
+    instantiating `UIElement` / `UIValueField` objects, consuming
+    `UIElement._counter` UIDs, or touching `UIValueField._store`,
+    `UIElementTree._store`, or `EventBroker`. No teardown call is needed when
+    the request finishes.
 -   **Silent choice refresh:** Calling `await form.refresh_choices("port")`
-    re-runs dynamic `ChoiceProvider`s with `publish=False` before re-serializing
+    re-runs dynamic `ChoiceProvider`s silently before re-serializing
     `form.to_message()`.
 -   **Atomic protobuf decoding & validation:**
     `form.decode_submission(ui_pb2.UIFormSubmission)` decodes wire
-    `UIFormEntry` / `UIFormValue` payloads (sharing `UIValueField`'s
-    `decode_protobuf_value` logic with live single-field updates) while
-    rejecting duplicate, unknown, or empty entries.
+    `UIFormEntry` / `UIFormValue` payloads via `user_interface/_codec.py`
+    (sharing the exact same `decode_protobuf_value` codec as `UIValueField`
+    live updates) while rejecting duplicate, unknown, or empty entries.
     `form.validate_protobuf_submission(submission)` (or
     `form.validate_submission(values)`) synchronously validates all keys, types,
     constraints, and pre-resolved `ChoiceProvider` membership atomically before

@@ -1,4 +1,4 @@
-"""Projection boundary from `@field_schema` and actions to `UIElements`.
+"""Projection boundary from `@field_schema` and actions to UI representations.
 
 Explicitly separates two UI usage modes:
 
@@ -6,14 +6,17 @@ Explicitly separates two UI usage modes:
   `UIValueField`s, and `UIButtonField`s in global `UIElement` stores for live,
   bidirectional single-field controls (such as active timer/node settings) with
   clean teardown.
-- `SchemaFormProjection`: Constructs transient, unregistered `UIValueField`s
-  for atomic multi-field forms (such as timer creation or race format editing)
-  without registering into or polluting global `UIElement` stores.
+- `SchemaFormProjection`: Projects `@field_schema` definitions into lightweight,
+  immutable `FormFieldState` records and delegates directly to
+  `pulsarity._core.user_interface._codec` for atomic multi-field forms (such as
+  timer creation or race format editing) without instantiating `UIElement`s,
+  consuming `UIElement._counter` UIDs, or touching global `UIElement` stores.
 """
 
-from dataclasses import MISSING, dataclass, replace
+from dataclasses import MISSING, dataclass, field, replace
 from dataclasses import fields as dc_fields
 from functools import partial
+from itertools import count
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, final
 
@@ -32,7 +35,20 @@ from pulsarity._core.fields import (
     TimeFieldSpec,
     build_schema_instance,
     get_field_specs,
+    resolve_field_choices,
+    validate_bool_value,
+    validate_field_value,
     validate_schema_values,
+)
+from pulsarity._core.user_interface._codec import (
+    SelectOption,
+    WireFieldMetadata,
+    decode_protobuf_value,
+    encode_value_field,
+    find_selected_option_id,
+    resolve_select_options,
+    validate_choice_options,
+    values_equal,
 )
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
@@ -45,11 +61,10 @@ from pulsarity._core.user_interface.value_field import (
     UITemporalField,
     UITextField,
     UIValueField,
-    _values_equal,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from pulsarity._core.database.permission import SystemDefaultPerms
     from pulsarity._core.fields import FieldSpec, FieldValue
@@ -101,6 +116,18 @@ class UIProjectionOptions:
 
     auto_register: bool | None = None
     """Auto-register created elements (`False` for fields, `True` for bindings)."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FormFieldState:
+    """Immutable, unregistered field state for `SchemaFormProjection`."""
+
+    spec: FieldSpec
+    value: FieldValue | None = None
+    disabled: bool = False
+    options: Mapping[int, SelectOption] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
 
 def project_action(
@@ -193,13 +220,10 @@ def project_field_spec(
     )
 
 
-async def _refresh_choice_fields(
-    specs: Mapping[str, FieldSpec],
-    fields: Mapping[str, UIValueField],
-    field_name: str | None,
-    *,
-    publish: bool,
-) -> None:
+def _resolve_target_choice_fields(
+    specs: Mapping[str, FieldSpec], field_name: str | None
+) -> tuple[str, ...]:
+    """Return the choice field names targeted by a `refresh_choices` call."""
     if field_name is not None:
         if field_name not in specs:
             msg = f"Unknown field '{field_name}'"
@@ -211,19 +235,58 @@ async def _refresh_choice_fields(
             msg = f"Field '{field_name}' is not a ChoiceFieldSpec"
             raise TypeError(msg)
 
-        target_names: tuple[str, ...] = (field_name,)
+        return (field_name,)
 
-    else:
-        target_names = tuple(
-            name
-            for name, spec in specs.items()
-            if isinstance(spec, ChoiceFieldSpec) and callable(spec.choices)
+    return tuple(
+        name
+        for name, spec in specs.items()
+        if isinstance(spec, ChoiceFieldSpec) and callable(spec.choices)
+    )
+
+
+def _build_form_field_state(
+    spec: FieldSpec,
+    *,
+    default: FieldValue | None,
+    choices: Sequence[FieldChoice[Any]] | None,
+    disabled: bool,
+) -> FormFieldState:
+    """Build and validate a lightweight `FormFieldState` for a `FieldSpec`."""
+    if isinstance(spec, EnumFieldSpec | ChoiceFieldSpec):
+        resolved_opts = resolve_select_options(spec, choices)
+        options: Mapping[int, SelectOption] = MappingProxyType(
+            dict(enumerate(resolved_opts))
         )
+    else:
+        if choices is not None:
+            msg = "choices may only be provided for ChoiceFieldSpec"
+            raise TypeError(msg)
 
-    for name in target_names:
-        ui_field = fields[name]
-        if isinstance(ui_field, UISelectField):
-            await ui_field.refresh_choices(publish=publish)
+        options = MappingProxyType({})
+
+    value: FieldValue | None = (
+        False if isinstance(spec, BoolFieldSpec) and default is None else default
+    )
+
+    if value is not None:
+        validated = validate_field_value(spec, value)
+
+        if (
+            isinstance(spec, ChoiceFieldSpec)
+            and not spec.allow_custom
+            and find_selected_option_id(options, validated) is None
+        ):
+            msg = f"{validated!r} is not a valid choice for {spec.display_name}"
+            raise ValueError(msg)
+
+        value = validated
+
+    return FormFieldState(
+        spec=spec,
+        value=value,
+        disabled=disabled,
+        options=options,
+    )
 
 
 @final
@@ -420,7 +483,7 @@ class LiveSchemaBinding[T: FieldSchema]:
         for field_name, ui_field in self._fields.items():
             new_val = getattr(instance, field_name)
 
-            if not _values_equal(new_val, ui_field.value):
+            if not values_equal(new_val, ui_field.value):
                 ui_field.set_value(new_val, publish=publish)
                 changed.add(field_name)
 
@@ -437,9 +500,10 @@ class LiveSchemaBinding[T: FieldSchema]:
             publish: When `True` (default), publish a `UIElementUpdate` for
                 each field whose options changed.
         """
-        await _refresh_choice_fields(
-            self._specs, self._fields, field_name, publish=publish
-        )
+        for name in _resolve_target_choice_fields(self._specs, field_name):
+            ui_field = self._fields[name]
+            if isinstance(ui_field, UISelectField):
+                await ui_field.refresh_choices(publish=publish)
 
     def set_disabled(self, disabled: bool, *, publish: bool = True) -> None:
         """Enable or disable all value fields and action buttons in this binding."""
@@ -456,23 +520,31 @@ class SchemaFormProjection[T: FieldSchema]:
 
     Designed for modal or creation forms (such as "Add Timer" `TimerConfig` or
     `RaceFormat` `RulesetCustomFields`) that serialize `UIValueField` layouts
-    and constraints to `UIFormSchema` without ever registering into global
-    `UIElement` stores or publishing `UIElementUpdate` events.
+    and constraints to `UIFormSchema` via `pulsarity._core.user_interface._codec`
+    without instantiating `UIElement`s, consuming `UIElement._counter` UIDs, or
+    publishing `UIElementUpdate` events.
     """
 
-    __slots__ = ("_fields", "_resolved_choices", "_schema_type", "_specs")
+    __slots__ = (
+        "_fields",
+        "_opt_counters",
+        "_resolved_choices",
+        "_schema_type",
+        "_specs",
+    )
 
     def __init__(
         self,
         *,
         schema_type: type[T],
         specs: Mapping[str, FieldSpec],
-        fields: Mapping[str, UIValueField],
+        fields: Mapping[str, FormFieldState],
         resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
     ) -> None:
         self._schema_type = schema_type
         self._specs = specs
-        self._fields = MappingProxyType(dict(fields))
+        self._fields: dict[str, FormFieldState] = dict(fields)
+        self._opt_counters: dict[str, Iterator[int]] = {}
         self._resolved_choices: dict[str, tuple[FieldChoice[Any], ...]] = (
             {name: tuple(choices) for name, choices in resolved_choices.items()}
             if resolved_choices is not None
@@ -509,8 +581,10 @@ class SchemaFormProjection[T: FieldSchema]:
             ValueError: If `initial_values` contains unknown field names or
                 violates field constraints.
         """
+        validate_bool_value(disabled, name="disabled")
         specs = get_field_specs(schema)
         defaults: dict[str, Any] = {}
+
         if isinstance(schema, FieldSchema):
             schema_cls = type(schema)
             for name in specs:
@@ -530,19 +604,18 @@ class SchemaFormProjection[T: FieldSchema]:
 
                 defaults[key] = value
 
-        child_opts = UIProjectionOptions(disabled=disabled, auto_register=False)
-        field_map: dict[str, UIValueField] = {}
+        field_map: dict[str, FormFieldState] = {}
         for field_name, spec in specs.items():
             choices = (
                 resolved_choices.get(field_name)
                 if resolved_choices is not None
                 else None
             )
-            field_map[field_name] = project_field_spec(
+            field_map[field_name] = _build_form_field_state(
                 spec,
                 default=defaults.get(field_name),
                 choices=choices,
-                options=child_opts,
+                disabled=disabled,
             )
 
         return cls(
@@ -558,38 +631,62 @@ class SchemaFormProjection[T: FieldSchema]:
         return self._schema_type
 
     @property
-    def fields(self) -> Mapping[str, UIValueField]:
-        """Read-only mapping of field names to unregistered `UIValueField`s."""
-        return self._fields
+    def fields(self) -> Mapping[str, FormFieldState]:
+        """Read-only mapping of field names to immutable `FormFieldState`s."""
+        return MappingProxyType(self._fields)
 
     def to_message(self) -> ui_pb2.UIFormSchema:
         """Serialize the form fields and constraints into a `UIFormSchema` protobuf."""
         return ui_pb2.UIFormSchema(
             fields=(
-                ui_pb2.UIFormField(name=name, field=ui_field.element_to_message())
-                for name, ui_field in self._fields.items()
+                ui_pb2.UIFormField(
+                    name=name,
+                    field=encode_value_field(
+                        state.spec,
+                        state.value,
+                        metadata=WireFieldMetadata(disabled=state.disabled),
+                        options=state.options,
+                    ),
+                )
+                for name, state in self._fields.items()
             )
         )
 
     async def refresh_choices(self, field_name: str | None = None) -> None:
         """Refresh options from dynamic `ChoiceProvider`s without publishing events."""
-        await _refresh_choice_fields(
-            self._specs, self._fields, field_name, publish=False
-        )
-
-        for name, spec in self._specs.items():
+        for name in _resolve_target_choice_fields(self._specs, field_name):
+            spec = self._specs[name]
             if not isinstance(spec, ChoiceFieldSpec):
                 continue
 
-            if field_name is not None and name != field_name:
+            resolved = await resolve_field_choices(spec)
+            staged = validate_choice_options(spec, resolved)
+            state = self._fields[name]
+            current = list(state.options.values())
+
+            if len(current) == len(staged) and all(
+                a.label == b.label and values_equal(a.value, b.value)
+                for a, b in zip(current, staged, strict=True)
+            ):
                 continue
 
-            ui_field = self._fields[name]
-            if isinstance(ui_field, UISelectField):
-                self._resolved_choices[name] = tuple(
-                    FieldChoice(label, value)
-                    for label, value in ui_field.get_options().values()
-                )
+            counter = self._opt_counters.setdefault(name, count(len(state.options)))
+            new_options = MappingProxyType({next(counter): opt for opt in staged})
+            new_value = state.value
+
+            if (
+                new_value is not None
+                and not spec.allow_custom
+                and find_selected_option_id(new_options, new_value) is None
+            ):
+                new_value = None
+
+            self._fields[name] = replace(
+                state,
+                value=new_value,
+                options=new_options,
+            )
+            self._resolved_choices[name] = tuple(resolved)
 
     def decode_submission(
         self, submission: ui_pb2.UIFormSubmission
@@ -617,9 +714,9 @@ class SchemaFormProjection[T: FieldSchema]:
                 msg = f"Duplicate field '{name}'"
                 raise ValueError(msg)
 
-            ui_field = self._fields.get(name)
+            state = self._fields.get(name)
 
-            if ui_field is None:
+            if state is None:
                 msg = f"Unknown field '{name}'"
                 raise ValueError(msg)
 
@@ -629,7 +726,12 @@ class SchemaFormProjection[T: FieldSchema]:
                 msg = f"Field '{name}' value is empty"
                 raise ValueError(msg)
 
-            decoded[name] = ui_field.decode_protobuf_value(which, entry.value)
+            decoded[name] = decode_protobuf_value(
+                state.spec,
+                which,
+                entry.value,
+                options=state.options,
+            )
 
         return decoded
 
