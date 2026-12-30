@@ -130,6 +130,12 @@ This is intentional for two reasons:
         mappings.
 -   `UIElementTree.unmap_from_page(page)` removes a route mapping without
     unregistering the tree.
+-   `UIElementTree.set_page_mapping_order(page, ordered_trees)` reorders root
+    trees mapped to `page` (preserving any additional mapped trees after
+    `ordered_trees`) and publishes a single `UIETreeMappingUpdate` when the
+    order changes. Built-in static page keys (`"admin"`, `"timers"`) are
+    pre-registered in `UIPage._default_names` so root trees can map to them
+    without emitting duplicate dynamic routes from `GET /api/ui-pages`.
 
 ## Schema Projection Modes (`projection.py`)
 

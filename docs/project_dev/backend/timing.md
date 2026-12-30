@@ -11,7 +11,8 @@ than importing `_core` directly.
 | Module / Type | Scope | Responsibility |
 | :--- | :--- | :--- |
 | `timing_interface/timer_interface.py` (`TimerInterface`, `TimerEmitter`, `TimerMeta`, `FullLapData`, `FullSignalData`) | Internal | `asyncio`-native `Protocol` contract, `@timer_action` / `@node_action` decorators, `ConnectionStatus`, and ordered frozen records |
-| `timing_interface/timer_manager.py` (`TimerInterfaceManager`, `_TimerSink`, `register_timer`) | Internal | Structural registration, contiguous `0..N-1` track indexing, per-instance `_TimerSink` dispatch, and lifecycle error isolation |
+| `timing_interface/timer_manager.py` (`TimerInterfaceManager`, `_TimerSink`, `register_timer`) | Internal | Structural registration, contiguous `0..N-1` track indexing, per-instance `_TimerSink` dispatch, live UI binding lifecycle, and lifecycle error isolation |
+| `timing_interface/_ui_bindings.py` (`TIMERS_PAGE_NAME`, `TimerBindingContext`, `TimerUIBinding`, `sync_timers_page_order`) | Internal | Owns per-timer depth-0/1 `LiveSchemaBinding`s, coalesced async node rebuilds, and `"timers"` page ordering under `SystemDefaultPerms.WRITE_TIMERS` |
 | `pulsarity.api.timing` | Public | Re-exports the timing contract, records, and action decorators for plugins (pair with `pulsarity.api.fields` for `@field_schema` declarations) |
 
 ```mermaid
@@ -29,8 +30,9 @@ flowchart LR
 
     Plugin -->|"registers class & async methods"| Registry
     Registry -->|"config, timer & node @field_schema"| Fields
-    Fields -.->|"planned live & form UI projection"| UIProj
+    Fields -->|"live & form UI projection"| UIProj
     Mgr -->|"reads schema & instantiates"| Registry
+    Mgr -->|"binds LiveSchemaBinding panels"| UIProj
     Mgr -->|"binds & controls lifecycle"| Sink
     Plugin -->|"on ctx.evt_loop (direct)"| Sink
     Sink -->|"kw_only FullLapData"| OnLap
@@ -82,6 +84,22 @@ flowchart LR
     dedicated slotted `_TimerSink` that stamps `timer_identifier` and live
     `timer_index`, drops late emissions after `deactivate()`, and raises
     `RuntimeError` if called from a non-event-loop thread.
--   **Future-ready hooks:** `_on_signal`, `_on_connection_status_changed`,
-    `_on_nodes_changed`, and `_on_settings_changed` provide single extension
-    points for future frontend WebSocket broadcasts without changing plugins.
+-   **Live UI projection & sync hooks (`_ui_bindings.py`):**
+    -   After `await instance.start()` succeeds, `create_timer()` projects a
+        depth-0 `LiveSchemaBinding` for `timer_settings` + `timer_actions` and
+        depth-1 child `LiveSchemaBinding`s for each node in `nodes` +
+        `node_actions`, all guarded by `SystemDefaultPerms.WRITE_TIMERS` and
+        mapped to the `"timers"` page. Binding failures roll back cleanly and
+        shut down the timer with zero UI store leaks.
+    -   `_on_settings_changed` syncs updated `timer_settings` into live fields,
+        `_on_nodes_changed` syncs in place when the node count is unchanged or
+        rebuilds child node trees with a single parent tree update when the
+        node count changes, and `_on_connection_status_changed` disables or
+        re-enables timer and node controls based on `ConnectionStatus.CONNECTED`.
+    -   `reorder_timers()` updates `#N` section labels and reorders mapped root
+        trees on `"timers"` with a single `UIETreeMappingUpdate`; `remove_timer()`
+        and `shutdown()` call `ui_binding.detach()` (canceling pending node
+        rebuilds and calling `timer_binding.unregister()`) for leak-free
+        recursive teardown.
+    -   `_on_signal` remains the single extension point for future live signal
+        WebSocket streaming.

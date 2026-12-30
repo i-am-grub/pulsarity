@@ -20,6 +20,7 @@ from pulsarity._core.fields import validate_bool_value, validate_str_value
 from pulsarity._core.user_interface.pages import UIPage
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from collections.abc import Set as AbstractSet
 
     from pulsarity._core.database.permission import SystemDefaultPerms
@@ -315,6 +316,64 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
 
         if publish:
             self._publish_mapping_update(page_name)
+
+    @classmethod
+    def set_page_mapping_order(
+        cls,
+        page: UIPage | str,
+        ordered_trees: Sequence[UIElementTree],
+        *,
+        publish: bool = True,
+    ) -> None:
+        """Reorder mapped trees for `page` and optionally publish one mapping update.
+
+        Any additional trees mapped to `page` that are not in `ordered_trees`
+        preserve their relative order after `ordered_trees`.
+
+        Args:
+            page: Target `UIPage` or route name.
+            ordered_trees: Unique subset (or full set) of trees already mapped
+                to `page`, in their desired leading order.
+            publish: When `True` (default), publish a single
+                `UIETreeMappingUpdate` if the order changed.
+
+        Raises:
+            ValueError: If `ordered_trees` contains duplicates or trees not
+                mapped to `page`.
+        """
+        page_name = page.name if isinstance(page, UIPage) else page
+        existing = cls._mapping_store.get(page_name)
+
+        if existing is None:
+            if not ordered_trees:
+                return
+
+            msg = f"No element trees are mapped to page '{page_name}'"
+            raise ValueError(msg)
+
+        existing_set = set(existing)
+        seen: set[UIElementTree] = set()
+        reordered: list[UIElementTree] = []
+
+        for tree in ordered_trees:
+            if tree not in existing_set:
+                msg = f"Element tree is not mapped to page '{page_name}'"
+                raise ValueError(msg)
+
+            if tree in seen:
+                msg = "Duplicate element tree in reorder sequence"
+                raise ValueError(msg)
+
+            seen.add(tree)
+            reordered.append(tree)
+
+        reordered.extend(tree for tree in existing if tree not in seen)
+
+        if reordered != existing:
+            existing[:] = reordered
+
+            if publish:
+                cls._publish_mapping_update(page_name)
 
     @override
     def unregister(self, *, recursive: bool = False, force: bool = False) -> None:

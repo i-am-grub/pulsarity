@@ -41,14 +41,17 @@
     keeping compatibility shims (while preserving stability on public/wire
     boundaries like `backend/pulsarity/api/` and `protobuf/`). Keep cleanup
     scoped to the area you are changing so PRs stay focused.
--   **Backend architecture & data modeling:** Model backend data structures
-    using Python standard library primitives (`dataclass`, `NamedTuple`,
-    `TypedDict`, `Enum`/`Flag`, `dict`, `tuple`) following
+-   **Backend architecture, style & data modeling:** Model backend data
+    structures using Python standard library primitives (`dataclass`,
+    `NamedTuple`, `TypedDict`, `Enum`/`Flag`, `dict`, `tuple`) following
     `.agents/skills/python-data-modeling/SKILL.md`—never add Pydantic or
     third-party validation libraries. Follow
     `.agents/skills/pulsarity-backend/SKILL.md` for free-threaded Python
     (`3.14t`/`3.15t`) concurrency, Starlette `@endpoint`/WebSocket handlers,
-    Tortoise ORM conventions, and `pulsarity.api` hygiene.
+    Tortoise ORM conventions, `pulsarity.api` hygiene, Google-style docstrings
+    on **both public and private** methods/helpers, and readable vertical
+    whitespace (blank lines separating unrelated logical groups and surrounding
+    `if`/`for`/`while`/`try`/`with` blocks).
 -   **Plugin API stability (`backend/pulsarity/api/`):** Do not introduce
     breaking changes to `backend/pulsarity/api/` unless explicitly requested.
     Any change to this interface requires updating plugin documentation in

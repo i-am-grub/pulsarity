@@ -23,6 +23,11 @@ on Ubuntu and macOS:
 -   **Never rely on the GIL:** Do not assume dict/list mutations or module
     globals are thread-safe across worker threads. Keep shared mutable state on
     the asyncio event loop or guard cross-thread access explicitly.
+-   **Avoid async contamination (function coloring):** Keep functions
+    synchronous unless they genuinely `await` I/O. Resolve async inputs (such as
+    database queries or dynamic `ChoiceProvider`s) at the outer boundary and
+    pass resolved values into synchronous builders and core logic rather than
+    making whole call chains `async def`.
 -   **Keep the event loop non-blocking:** Offload CPU-heavy or blocking work
     (such as Argon2 hashing) with `loop.run_in_executor(...)` (or helpers in
     `pulsarity._core.utils.asyncio`) and use `anyio.open_file` for file I/O.
@@ -39,6 +44,13 @@ on Ubuntu and macOS:
     Always reset tokens in a `finally` block when binding `ContextVar`s
     directly (including in unit tests that call permission-aware code outside
     an HTTP/WebSocket handler).
+-   **Keep managers cohesive (avoid God objects):** Keep subsystem managers
+    (`TimerInterfaceManager`, `RaceManager`, etc.) focused on core domain
+    lifecycle and dispatch. Extract secondary concerns—such as live UI
+    projection, coalesced async sync loops, or transport adapters—into a
+    focused internal collaborator class (e.g., `TimerUIBinding` in
+    `_ui_bindings.py`) rather than adding orchestration methods and state onto
+    the manager.
 
 ### 2. Starlette REST & WebSocket Event Conventions
 
@@ -85,10 +97,38 @@ on Ubuntu and macOS:
     Google style, and update `docs/plugin_dev/` and `tests/` alongside any API
     change.
 
-### 5. Repo `ruff` and `ty` Rules That Trip Agents Up
+### 5. Code Style, Docstrings & Vertical Whitespace
+
+-   **Docstrings on private methods & helpers:** Write concise Google-style
+    docstrings on private methods and module-level `_helper` functions (not
+    just public APIs), including `Args:` / `Returns:` / `Raises:` when
+    non-obvious.
+-   **Class attribute docstrings:** When documenting class attributes, fields,
+    or parameters (e.g., Tortoise ORM fields, dataclasses, or stateful class
+    attributes), place a line-line docstring (`"""..."""`) directly beneath the
+    attribute definition so Sphinx and IDEs render the description.
+-   **Vertical whitespace for readability:** Match the repository's airy,
+    scannable layout (while staying compatible with `ruff format`):
+    -   Put a blank line between distinct logical groups of unrelated
+        statements (e.g., input extraction, state mutation, logging, response
+        construction, and `return`).
+    -   Put a blank line **before and after** indented control-flow blocks
+        (`if`/`elif`/`else`, `for`, `while`, `try`/`except`, `with`/`async
+        with`) when adjacent to other statements in the same scope.
+    -   Do not add a blank line immediately after a `def` header/docstring or
+        opening block header, or between `if`/`elif`/`else` and
+        `try`/`except`/`finally` clauses.
+
+### 6. Repo `ruff` and `ty` Rules That Trip Agents Up
 
 -   `ty` enforces `all = "error"` across `backend/`, `localization/`, and
     `tests/`; fix types cleanly instead of adding `# type: ignore`.
+-   Annotate `@contextmanager` functions with `-> Generator[T]` (not
+    `-> Iterator[T]`, which triggers `ty`'s `deprecated` rule).
+-   `ty` does not invalidate `@property` narrowing across `await` boundaries
+    (triggering `redundant-condition-strict` on re-checks after `await`); use a
+    method call (e.g., `self._is_active()`) when re-checking mutable state
+    across `await`.
 -   Assign exception messages to a variable before raising (`msg = ...; raise
     ValueError(msg)`) to satisfy `EM101`/`EM102`.
 -   Use `pathlib.Path` (`PTH`), `__slots__` (`SLOT`), timezone-aware UTC
