@@ -18,7 +18,7 @@ from tortoise.transactions import in_transaction
 
 import pulsarity
 from pulsarity._core import ctx
-from pulsarity._core._protobuf import http_pb2, ui_pb2
+from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.database.heat import Heat
 from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.database.pilot import Pilot
@@ -35,19 +35,8 @@ from pulsarity._core.fields import (
     validate_field_value,
 )
 from pulsarity._core.race.ruleset import RaceRulesetManager
-from pulsarity._core.user_interface.elements import (
-    UIButtonField,
-    UIElementTree,
-    UIMarkdownField,
-)
-from pulsarity._core.user_interface.pages import (
-    UIPage,
-)
 from pulsarity._core.user_interface.projection import SchemaFormProjection
-from pulsarity._core.user_interface.value_field import (
-    UIValueField,
-    apply_value_update_message,
-)
+from pulsarity._core.user_interface.value_field import apply_value_update_message
 from pulsarity._core.utils import config
 from pulsarity._core.webserver._models import (
     CreateTimerRequest,
@@ -359,7 +348,7 @@ async def get_pages() -> Response:
 
     Data is filtered based on user permissions.
     """
-    response = UIPage.store_to_message()
+    response = ctx.ui_registry.pages_to_message()
     return ProtobufResponse(response)
 
 
@@ -369,7 +358,7 @@ async def get_etree_mappings() -> Response:
 
     Data is filtered based on user permissions.
     """
-    response = UIElementTree.mappings_to_message()
+    response = ctx.ui_registry.mappings_to_message()
     return ProtobufResponse(response)
 
 
@@ -379,7 +368,7 @@ async def get_etrees() -> Response:
 
     Data is filtered based on user permissions.
     """
-    response = UIElementTree.store_to_message()
+    response = ctx.ui_registry.etrees_to_message()
     return ProtobufResponse(response)
 
 
@@ -389,7 +378,7 @@ async def get_markdown_fields() -> Response:
 
     Data is filtered based on user permissions.
     """
-    response = UIMarkdownField.store_to_message()
+    response = ctx.ui_registry.markdown_fields_to_message()
     return ProtobufResponse(response)
 
 
@@ -399,7 +388,7 @@ async def get_button_fields() -> Response:
 
     Data is filtered based on user permissions.
     """
-    response = UIButtonField.store_to_message()
+    response = ctx.ui_registry.button_fields_to_message()
     return ProtobufResponse(response)
 
 
@@ -409,7 +398,7 @@ async def get_value_fields() -> Response:
 
     Data is filtered based on user permissions.
     """
-    response = UIValueField.store_to_message()
+    response = ctx.ui_registry.value_fields_to_message()
     return ProtobufResponse(response)
 
 
@@ -419,13 +408,7 @@ async def get_all_elements() -> Response:
 
     Data is filtered based on user permissions.
     """
-    response = ui_pb2.UIData(
-        mappings=UIElementTree.mappings_to_message(),
-        etrees=UIElementTree.store_to_message(),
-        markdown=UIMarkdownField.store_to_message(),
-        buttons=UIButtonField.store_to_message(),
-        values=UIValueField.store_to_message(),
-    )
+    response = ctx.ui_registry.all_elements_to_message()
     return ProtobufResponse(response)
 
 
@@ -439,7 +422,7 @@ async def update_value_field(
     request: UIValueUpdateRequest,
 ) -> Response:
     """Validate and apply a client update to a registered `UIValueField`."""
-    field = UIValueField.get_element_by_uid(path.id)
+    field = ctx.ui_registry.get_value_field(path.id)
     if field is None:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 
@@ -457,7 +440,7 @@ async def update_value_field(
 @endpoint(requires_auth=True, path_model=UIElementParams)
 async def trigger_button_field(path: UIElementParams) -> Response:
     """Trigger a registered `UIButtonField` callback."""
-    button = UIButtonField.get_element_by_uid(path.id)
+    button = ctx.ui_registry.get_button_field(path.id)
     if button is None:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 

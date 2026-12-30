@@ -34,10 +34,7 @@ from pulsarity._core.timing_interface import (
     timer_action,
 )
 from pulsarity._core.timing_interface._ui_bindings import TIMERS_PAGE_NAME
-from pulsarity._core.user_interface.elements import (
-    UIButtonField,
-    UIElementTree,
-)
+from pulsarity._core.user_interface.elements import UIElementTree
 from pulsarity._core.user_interface.value_field import UIValueField
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
@@ -182,10 +179,11 @@ def binding_timer_cls() -> type[_BindingFakeTimer]:
 
 
 def _assert_ui_stores_empty() -> None:
-    assert UIElementTree._store == {}
-    assert UIElementTree._mapping_store == {}
-    assert UIValueField._store == {}
-    assert UIButtonField._store == {}
+    assert ctx.ui_registry.trees == {}
+    assert ctx.ui_registry.page_mappings == {}
+    assert ctx.ui_registry.value_fields == {}
+    assert ctx.ui_registry.button_fields == {}
+    assert ctx.ui_registry.markdown_fields == {}
 
 
 async def test_timer_ui_binding_creation_permissions_and_teardown(
@@ -200,15 +198,15 @@ async def test_timer_ui_binding_creation_permissions_and_teardown(
         )
 
         with _with_permissions({SystemDefaultPerms.WRITE_TIMERS}):
-            mappings = UIElementTree.mappings_to_message().mapping
+            mappings = ctx.ui_registry.mappings_to_message().mapping
             assert TIMERS_PAGE_NAME in mappings
             root_ids = list(mappings[TIMERS_PAGE_NAME].element_ids)
             assert len(root_ids) == 1
 
         with _with_permissions(set()):
-            assert TIMERS_PAGE_NAME not in UIElementTree.mappings_to_message().mapping
+            assert TIMERS_PAGE_NAME not in ctx.ui_registry.mappings_to_message().mapping
 
-        root_tree = UIElementTree.get_element_by_uid(root_ids[0])
+        root_tree = ctx.ui_registry.get_tree(root_ids[0])
         assert root_tree is not None
         assert root_tree.label == "Fake Timer #1"
         assert root_tree.permission is SystemDefaultPerms.WRITE_TIMERS
@@ -219,11 +217,11 @@ async def test_timer_ui_binding_creation_permissions_and_teardown(
             assert child.permission is SystemDefaultPerms.WRITE_TIMERS
 
         # All projected value fields and buttons carry WRITE_TIMERS
-        assert len(UIValueField._store) == 2 + (2 * 2)
-        assert len(UIButtonField._store) == 1 + 2
+        assert len(ctx.ui_registry.value_fields) == 2 + (2 * 2)
+        assert len(ctx.ui_registry.button_fields) == 1 + 2
         for elem in (
-            *UIValueField._store.values(),
-            *UIButtonField._store.values(),
+            *ctx.ui_registry.value_fields.values(),
+            *ctx.ui_registry.button_fields.values(),
         ):
             assert elem.permission is SystemDefaultPerms.WRITE_TIMERS
 
@@ -246,32 +244,20 @@ async def test_timer_ui_binding_live_sync_and_connection_status_disable(
         timer = binding_timer_cls.instances[-1]
 
         # Starts disconnected -> all value fields and buttons are disabled
-        assert all(
-            isinstance(f, UIValueField) and f.disabled
-            for f in UIValueField._store.values()
-        )
-        assert all(
-            isinstance(b, UIButtonField) and b.disabled
-            for b in UIButtonField._store.values()
-        )
+        assert all(f.disabled for f in ctx.ui_registry.value_fields.values())
+        assert all(b.disabled for b in ctx.ui_registry.button_fields.values())
 
         # Transitioning to CONNECTED enables all controls
         timer.emitter.set_connection_status(ConnectionStatus.CONNECTED)
-        assert all(
-            isinstance(f, UIValueField) and not f.disabled
-            for f in UIValueField._store.values()
-        )
-        assert all(
-            isinstance(b, UIButtonField) and not b.disabled
-            for b in UIButtonField._store.values()
-        )
+        assert all(not f.disabled for f in ctx.ui_registry.value_fields.values())
+        assert all(not b.disabled for b in ctx.ui_registry.button_fields.values())
 
         # Hardware settings push updates live UIValueField
         timer.push_hardware_timer_settings(1750)
         min_lap_fields = [
             f
-            for f in UIValueField._store.values()
-            if isinstance(f, UIValueField) and f.label == "Min Lap (ms)"
+            for f in ctx.ui_registry.value_fields.values()
+            if f.label == "Min Lap (ms)"
         ]
         assert len(min_lap_fields) == 1
         assert min_lap_fields[0].value == 1750
@@ -279,11 +265,11 @@ async def test_timer_ui_binding_live_sync_and_connection_status_disable(
         # Same-count hardware node update syncs in place without changing tree UIDs
         with _with_permissions({SystemDefaultPerms.WRITE_TIMERS}):
             root_id = (
-                UIElementTree.mappings_to_message()
+                ctx.ui_registry.mappings_to_message()
                 .mapping[TIMERS_PAGE_NAME]
                 .element_ids[0]
             )
-        root_tree = UIElementTree.get_element_by_uid(root_id)
+        root_tree = ctx.ui_registry.get_tree(root_id)
         assert root_tree is not None
         node_trees_before = [e.uid for e in root_tree if isinstance(e, UIElementTree)]
 
@@ -291,7 +277,7 @@ async def test_timer_ui_binding_live_sync_and_connection_status_disable(
         node_trees_after = [e.uid for e in root_tree if isinstance(e, UIElementTree)]
         assert node_trees_after == node_trees_before
 
-        node_1_tree = UIElementTree.get_element_by_uid(node_trees_after[1])
+        node_1_tree = ctx.ui_registry.get_tree(node_trees_after[1])
         assert node_1_tree is not None
         freq_fields = [
             e
@@ -302,10 +288,7 @@ async def test_timer_ui_binding_live_sync_and_connection_status_disable(
 
         # Transitioning to RECONNECTING disables controls again
         timer.emitter.set_connection_status(ConnectionStatus.RECONNECTING)
-        assert all(
-            isinstance(f, UIValueField) and f.disabled
-            for f in UIValueField._store.values()
-        )
+        assert all(f.disabled for f in ctx.ui_registry.value_fields.values())
     finally:
         await ctx.timer_manager.shutdown()
 
@@ -324,11 +307,11 @@ async def test_timer_ui_binding_rebuilds_nodes_on_count_change_including_async_c
 
         with _with_permissions({SystemDefaultPerms.WRITE_TIMERS}):
             root_id = (
-                UIElementTree.mappings_to_message()
+                ctx.ui_registry.mappings_to_message()
                 .mapping[TIMERS_PAGE_NAME]
                 .element_ids[0]
             )
-        root_tree = UIElementTree.get_element_by_uid(root_id)
+        root_tree = ctx.ui_registry.get_tree(root_id)
         assert root_tree is not None
         assert [e for e in root_tree if isinstance(e, UIElementTree)] == []
 
@@ -342,8 +325,8 @@ async def test_timer_ui_binding_rebuilds_nodes_on_count_change_including_async_c
         node_trees = [e for e in root_tree if isinstance(e, UIElementTree)]
         assert [t.label for t in node_trees] == ["Node 1", "Node 2", "Node 3"]
         old_uids = {t.uid for t in node_trees}
-        assert len(UIValueField._store) == 2 + (3 * 2)
-        assert len(UIButtonField._store) == 1 + 3
+        assert len(ctx.ui_registry.value_fields) == 2 + (3 * 2)
+        assert len(ctx.ui_registry.button_fields) == 1 + 3
 
         # 3 -> 1 node: old node trees/fields/buttons are unregistered cleanly
         events: list[UIElementUpdate] = []
@@ -362,9 +345,9 @@ async def test_timer_ui_binding_rebuilds_nodes_on_count_change_including_async_c
         new_node_trees = [e for e in root_tree if isinstance(e, UIElementTree)]
         assert [t.label for t in new_node_trees] == ["Node 1"]
         for old_uid in old_uids:
-            assert UIElementTree.get_element_by_uid(old_uid) is None
-        assert len(UIValueField._store) == 2 + (1 * 2)
-        assert len(UIButtonField._store) == 1 + 1
+            assert ctx.ui_registry.get_tree(old_uid) is None
+        assert len(ctx.ui_registry.value_fields) == 2 + (1 * 2)
+        assert len(ctx.ui_registry.button_fields) == 1 + 1
     finally:
         await ctx.timer_manager.shutdown()
 
@@ -454,7 +437,7 @@ async def test_timer_ui_binding_async_node_rebuild_coalesces_without_leaks() -> 
 
         node_trees = [e for e in entry.ui_binding.tree if isinstance(e, UIElementTree)]
         assert [t.label for t in node_trees] == ["Node 1"]
-        assert len(UIValueField._store) == 2 + 1
+        assert len(ctx.ui_registry.value_fields) == 2 + 1
     finally:
         await ctx.timer_manager.shutdown()
 
@@ -480,11 +463,11 @@ async def test_timer_ui_binding_reorder_and_insert_at_zero(
 
         with _with_permissions({SystemDefaultPerms.WRITE_TIMERS}):
             root_ids = list(
-                UIElementTree.mappings_to_message()
+                ctx.ui_registry.mappings_to_message()
                 .mapping[TIMERS_PAGE_NAME]
                 .element_ids
             )
-        trees = [UIElementTree.get_element_by_uid(uid) for uid in root_ids]
+        trees = [ctx.ui_registry.get_tree(uid) for uid in root_ids]
         assert [t.label for t in trees if t is not None] == [
             "Fake Timer #1",
             "Fake Timer #2",

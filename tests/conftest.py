@@ -23,13 +23,7 @@ from pulsarity._core.events import EventBroker
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RaceRulesetManager
 from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
-from pulsarity._core.user_interface.elements import (
-    UIButtonField,
-    UIElementTree,
-    UIMarkdownField,
-)
-from pulsarity._core.user_interface.pages import UIPage
-from pulsarity._core.user_interface.value_field import UIValueField
+from pulsarity._core.user_interface.registry import UIRegistry
 from pulsarity._core.utils import background
 from pulsarity._core.utils.config import PulsarityConfig
 from pulsarity._core.webserver import application
@@ -41,16 +35,11 @@ if TYPE_CHECKING:
 
 
 def clear_register() -> None:
-    """Clear stores and registered values in application classes."""
+    """Clear stores and registered values in application classes and registries."""
     TimerInterfaceManager._clear_registered()
     RaceRulesetManager._clear_registered()
     EventBroker._clear_registered()
-
-    UIElementTree._clear_registered()
-    UIMarkdownField._clear_registered()
-    UIButtonField._clear_registered()
-    UIValueField._clear_registered()
-    UIPage._clear_registered()
+    ctx.ui_registry.clear()
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -60,6 +49,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     ctx.event_broker = EventBroker()
     ctx.race_manager = RaceManager()
     ctx.timer_manager = TimerInterfaceManager()
+    ctx.ui_registry = UIRegistry()
     ctx.restart_app = False
     ctx.shutdown_app = asyncio.Event()
 

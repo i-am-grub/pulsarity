@@ -159,22 +159,21 @@ returned elements by the caller's permissions via `ctx.user_permissions_ctx`.
 
 | Method & Path | Handler | Internal Source | Response Message (`ui_pb2`) |
 | :--- | :--- | :--- | :--- |
-| `GET /ui-pages` | `get_pages` | `UIPage.store_to_message()` | `UIPages` |
-| `GET /etree-mappings` | `get_etree_mappings` | `UIElementTree.mappings_to_message()` | `UIETreeMapping` |
-| `GET /etrees` | `get_etrees` | `UIElementTree.store_to_message()` | `UIElementTrees` |
-| `GET /markdown-fields` | `get_markdown_fields` | `UIMarkdownField.store_to_message()` | `UIMarkdownFields` |
-| `GET /button-fields` | `get_button_fields` | `UIButtonField.store_to_message()` | `UIButtonFields` |
-| `GET /value-fields` | `get_value_fields` | `UIValueField.store_to_message()` | `UIValueFields` |
-| `POST /value-fields/{id:int}` | `update_value_field` | `apply_value_update_message()` (`UIValueUpdateRequest` → `204` / `403` / `404` / `422`) | — |
-| `POST /button-fields/{id:int}/trigger` | `trigger_button_field` | `UIButtonField.trigger()` (`204` / `403` / `404` / `422`) | — |
-| `GET /all-elements` | `get_all_elements` | Aggregates `UIElementTree`, `UIMarkdownField`, `UIButtonField`, `UIValueField` | `UIData` |
+| `GET /ui-pages` | `get_pages` | `ctx.ui_registry.pages_to_message()` | `UIPages` |
+| `GET /etree-mappings` | `get_etree_mappings` | `ctx.ui_registry.mappings_to_message()` | `UIETreeMapping` |
+| `GET /etrees` | `get_etrees` | `ctx.ui_registry.etrees_to_message()` | `UIElementTrees` |
+| `GET /markdown-fields` | `get_markdown_fields` | `ctx.ui_registry.markdown_fields_to_message()` | `UIMarkdownFields` |
+| `GET /button-fields` | `get_button_fields` | `ctx.ui_registry.button_fields_to_message()` | `UIButtonFields` |
+| `GET /value-fields` | `get_value_fields` | `ctx.ui_registry.value_fields_to_message()` | `UIValueFields` |
+| `POST /value-fields/{id:int}` | `update_value_field` | `ctx.ui_registry.get_value_field()` + `apply_value_update_message()` (`UIValueUpdateRequest` → `204` / `403` / `404` / `422`) | — |
+| `POST /button-fields/{id:int}/trigger` | `trigger_button_field` | `ctx.ui_registry.get_button_field()` + `UIButtonField.trigger()` (`204` / `403` / `404` / `422`) | — |
+| `GET /all-elements` | `get_all_elements` | `ctx.ui_registry.all_elements_to_message()` | `UIData` |
 
 ### Timers & Schema Forms (`protobuf/http.proto` + `protobuf/ui.proto`)
 
 Timer and race format form endpoints project `@field_schema` definitions via
-`SchemaFormProjection` without touching global `UIElement` stores. Validation
-failures (`TypeError` / `ValueError`) surface as `422` via
-`UserValidationError`.
+`SchemaFormProjection` without touching `ctx.ui_registry`. Validation failures
+(`TypeError` / `ValueError`) surface as `422` via `UserValidationError`.
 
 | Method & Path | Handler | Permission (`SystemDefaultPerms`) | Request / Path Model | Response Payload |
 | :--- | :--- | :--- | :--- | :--- |

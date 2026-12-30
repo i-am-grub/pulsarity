@@ -5,7 +5,7 @@ import datetime as dt
 import logging
 from contextlib import contextmanager
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
@@ -30,6 +30,7 @@ from pulsarity._core.fields import (
 )
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
+    UIElement,
     UIElementTree,
     UIMarkdownField,
 )
@@ -89,11 +90,11 @@ def test_ui_page_rejects_missing_parent() -> None:
 
 def test_default_timers_page_is_registered_without_dynamic_route_entry() -> None:
     """Built-in 'timers' page name is recognized but omitted from dynamic UIPages."""
-    assert UIPage.is_name_registered("timers") is True
-    assert UIPage.is_name_registered("TIMERS") is True
+    assert ctx.ui_registry.is_page_name_registered("timers") is True
+    assert ctx.ui_registry.is_page_name_registered("TIMERS") is True
 
     with _with_permissions(set()):
-        assert list(UIPage.store_to_message().pages) == []
+        assert list(ctx.ui_registry.pages_to_message().pages) == []
 
 
 async def test_element_tree_set_page_mapping_order_reorders_and_validates() -> None:
@@ -106,7 +107,7 @@ async def test_element_tree_set_page_mapping_order_reorders_and_validates() -> N
     t3.map_to_page("timers", publish=False)
 
     events, sub_task = await _collect_events(1)
-    UIElementTree.set_page_mapping_order("timers", [t2, t1], publish=True)
+    ctx.ui_registry.set_page_mapping_order("timers", [t2, t1], publish=True)
     await asyncio.wait_for(sub_task, timeout=1.0)
 
     assert len(events) == 1
@@ -114,21 +115,23 @@ async def test_element_tree_set_page_mapping_order_reorders_and_validates() -> N
     assert events[0].page_name == "timers"
     assert events[0].trees == (t2, t1, t3)
 
-    # No-op reorder does not mutate
-    UIElementTree.set_page_mapping_order("timers", [t2, t1], publish=True)
+    # No-op reorder does not mutate; publish=False reorders silently
+    ctx.ui_registry.set_page_mapping_order("timers", [t2, t1], publish=True)
+    ctx.ui_registry.set_page_mapping_order("timers", [t3, t2, t1], publish=False)
+    ctx.ui_registry.set_page_mapping_order("timers", [t2, t1], publish=False)
     with _with_permissions(set()):
-        mapped = UIElementTree.mappings_to_message().mapping["timers"].element_ids
+        mapped = ctx.ui_registry.mappings_to_message().mapping["timers"].element_ids
     assert list(mapped) == [t2.uid, t1.uid, t3.uid]
 
     unmapped = UIElementTree(label="Unmapped", auto_register=True)
     with pytest.raises(ValueError, match="not mapped to page"):
-        UIElementTree.set_page_mapping_order("timers", [unmapped])
+        ctx.ui_registry.set_page_mapping_order("timers", [unmapped])
     with pytest.raises(ValueError, match="Duplicate"):
-        UIElementTree.set_page_mapping_order("timers", [t1, t1])
+        ctx.ui_registry.set_page_mapping_order("timers", [t1, t1])
     with pytest.raises(ValueError, match="No element trees are mapped"):
-        UIElementTree.set_page_mapping_order("missing_page", [t1])
+        ctx.ui_registry.set_page_mapping_order("missing_page", [t1])
     # Empty sequence on an unmapped page is a safe no-op
-    UIElementTree.set_page_mapping_order("missing_page", [])
+    ctx.ui_registry.set_page_mapping_order("missing_page", [])
 
 
 @pytest.mark.parametrize(
@@ -155,20 +158,20 @@ def test_ui_page_register_unregister_and_case_insensitive_lookup() -> None:
     """UIPage transitions cleanly and performs case-insensitive name checks."""
     page = UIPage("Settings")
     assert page.registered is False
-    assert UIPage.is_name_registered(page) is False
+    assert ctx.ui_registry.is_page_name_registered(page) is False
 
     page.register()
     assert page.registered is True
-    assert UIPage.is_name_registered("settings") is True
-    assert UIPage.is_name_registered("SETTINGS") is True
-    assert UIPage.is_name_registered(page) is True
+    assert ctx.ui_registry.is_page_name_registered("settings") is True
+    assert ctx.ui_registry.is_page_name_registered("SETTINGS") is True
+    assert ctx.ui_registry.is_page_name_registered(page) is True
 
     child = UIPage("advanced", parent="SETTINGS", auto_register=True)
     assert child.parent_name == "SETTINGS"
 
     page.unregister()
     assert page.registered is False
-    assert UIPage.is_name_registered("settings") is False
+    assert ctx.ui_registry.is_page_name_registered("settings") is False
 
     with pytest.raises(RuntimeError, match="not registered"):
         page.unregister()
@@ -208,17 +211,17 @@ def test_ui_page_auto_register_attaches_to_parent() -> None:
         ),
     ],
 )
-def test_ui_page_store_to_message_filters_by_permission(
+def test_ui_page_pages_to_message_filters_by_permission(
     permissions: set[str], expected_pages: list[str]
 ) -> None:
-    """UIPage.store_to_message omits pages whose permission is not held."""
+    """UIRegistry.pages_to_message omits pages whose permission is not held."""
     parent = UIPage(
         "settings", permission=SystemDefaultPerms.READ_PILOTS, auto_register=True
     )
     UIPage("advanced", parent=parent, auto_register=True)
 
     with _with_permissions(permissions):
-        msg = UIPage.store_to_message()
+        msg = ctx.ui_registry.pages_to_message()
 
     assert [p.name for p in msg.pages] == expected_pages
 
@@ -245,14 +248,17 @@ def test_ui_elements_support_identity_hashing_and_equality() -> None:
 
 
 def test_ui_element_lookup_and_registration_guards() -> None:
-    """get_element_by_uid respects class stores and registration rejects duplicates."""
+    """UIRegistry typed lookups respect element stores and guard duplicates."""
     text = UITextField(spec=StrFieldSpec(display_name="Name"), auto_register=True)
     btn = UIButtonField("Run", lambda: None, auto_register=True)
 
-    assert UIValueField.get_element_by_uid(text.uid) is text
-    assert UIButtonField.get_element_by_uid(text.uid) is None
-    assert UIButtonField.get_element_by_uid(btn.uid) is btn
-    assert UIValueField.get_element_by_uid(999_999) is None
+    assert ctx.ui_registry.get_value_field(text.uid) is text
+    assert ctx.ui_registry.get_button_field(text.uid) is None
+    assert ctx.ui_registry.get_button_field(btn.uid) is btn
+    assert ctx.ui_registry.get_element(text.uid) is text
+    assert ctx.ui_registry.get_element(btn.uid) is btn
+    assert ctx.ui_registry.get_value_field(999_999) is None
+    assert ctx.ui_registry.get_element(999_999) is None
 
     with pytest.raises(RuntimeError, match="already registered"):
         text.register()
@@ -770,7 +776,11 @@ def test_ui_element_tree_page_mapping_warnings_and_unmap(
         tree.map_to_page("unknown-page")
     assert "unregistered UIPage" in caplog.text
 
-    tree.unmap_from_page("unknown-page")
+    second_tree = UIElementTree(label="Timer 2", auto_register=True)
+    second_tree.map_to_page("unknown-page", publish=False)
+    tree.unmap_from_page("unknown-page", publish=False)
+    assert ctx.ui_registry.page_mappings["unknown-page"] == (second_tree,)
+    second_tree.unmap_from_page("unknown-page")
     with pytest.raises(ValueError, match="not mapped"):
         tree.unmap_from_page("unknown-page")
 
@@ -779,7 +789,7 @@ def test_ui_element_tree_page_mapping_warnings_and_unmap(
 
     tree.unregister()
     with _with_permissions(set()):
-        assert "controls" not in UIElementTree.mappings_to_message().mapping
+        assert "controls" not in ctx.ui_registry.mappings_to_message().mapping
     with pytest.raises(RuntimeError, match="not registered"):
         tree.unregister()
 
@@ -864,18 +874,18 @@ def test_ui_element_tree_warnings_and_permission_filtered_mappings(
 
     # Without user_permissions_ctx set, context lookups fail loudly
     with pytest.raises(LookupError):
-        UIElementTree.mappings_to_message()
+        ctx.ui_registry.mappings_to_message()
     with pytest.raises(LookupError):
         public_tree.element_to_message()
 
     with _with_permissions(set()):
-        assert "secret-page" not in UIElementTree.mappings_to_message().mapping
+        assert "secret-page" not in ctx.ui_registry.mappings_to_message().mapping
         assert [e.element_id for e in public_tree.element_to_message().elements] == [
             public_leaf.uid
         ]
     with _with_permissions({SystemDefaultPerms.READ_PILOTS}):
         assert list(
-            UIElementTree.mappings_to_message().mapping["secret-page"].element_ids
+            ctx.ui_registry.mappings_to_message().mapping["secret-page"].element_ids
         ) == [gated_tree.uid]
         assert [e.element_id for e in public_tree.element_to_message().elements] == [
             public_leaf.uid,
@@ -894,10 +904,10 @@ def test_ui_element_tree_warnings_and_permission_filtered_mappings(
         ),
     ],
 )
-def test_ui_markdown_store_to_message_filters_by_permission(
+def test_ui_markdown_fields_to_message_filters_by_permission(
     permissions: set[str], expected_texts: list[str]
 ) -> None:
-    """UIMarkdownField.store_to_message filters fields by active user permissions."""
+    """markdown_fields_to_message filters fields by active user permissions."""
     markdown = UIMarkdownField(
         text="**hello**",
         permission=SystemDefaultPerms.READ_PILOTS,
@@ -905,7 +915,7 @@ def test_ui_markdown_store_to_message_filters_by_permission(
     )
 
     with _with_permissions(permissions):
-        md_msg = UIMarkdownField.store_to_message()
+        md_msg = ctx.ui_registry.markdown_fields_to_message()
 
     assert [f.text for f in md_msg.fields] == expected_texts
     if expected_texts:
@@ -998,7 +1008,7 @@ async def test_ui_tree_recursive_unregister_force_removes_shared_and_mapped() ->
     assert mapped_sub.registered is True
     assert mapped_leaf.registered is True
     with _with_permissions(set()):
-        assert "shared-page" in UIElementTree.mappings_to_message().mapping
+        assert "shared-page" in ctx.ui_registry.mappings_to_message().mapping
 
     tree_c = UIElementTree(label="C", auto_register=True)
     tree_c.add_element(shared_leaf, publish=False)
@@ -1017,7 +1027,7 @@ async def test_ui_tree_recursive_unregister_force_removes_shared_and_mapped() ->
     assert mapped_leaf.registered is False
     assert shared_leaf not in tree_b
     with _with_permissions(set()):
-        assert "shared-page" not in UIElementTree.mappings_to_message().mapping
+        assert "shared-page" not in ctx.ui_registry.mappings_to_message().mapping
     assert any(
         isinstance(evt, server_evts.UIElementUpdate)
         and evt.ui_element is tree_b
@@ -1437,3 +1447,88 @@ async def test_apply_value_update_message_rejects_bad_payloads() -> None:
         await apply_value_update_message(
             float_custom_sel, ui_pb2.UIValueUpdateRequest(custom_value="inf")
         )
+
+
+def test_ui_registry_snapshots_lookups_and_clear() -> None:
+    """UIRegistry exposes typed views, lookups, serialized snapshots, and clear()."""
+    page = UIPage(
+        "dashboard", permission=SystemDefaultPerms.READ_PILOTS, auto_register=True
+    )
+    tree = UIElementTree(label="Panel", auto_register=True)
+    md = UIMarkdownField("Notes", auto_register=True)
+    btn = UIButtonField(
+        "Run",
+        lambda: None,
+        permission=SystemDefaultPerms.READ_PILOTS,
+        auto_register=True,
+    )
+    val = UITextField(
+        spec=StrFieldSpec(display_name="Name"), default="alpha", auto_register=True
+    )
+    tree.add_element(md, publish=False)
+    tree.add_element(btn, publish=False)
+    tree.add_element(val, publish=False)
+    tree.map_to_page(page, publish=False)
+
+    assert ctx.ui_registry.get_tree(tree.uid) is tree
+    assert ctx.ui_registry.get_markdown_field(md.uid) is md
+    assert ctx.ui_registry.get_button_field(btn.uid) is btn
+    assert ctx.ui_registry.get_value_field(val.uid) is val
+    assert ctx.ui_registry.get_element(tree.uid) is tree
+    assert ctx.ui_registry.get_element(md.uid) is md
+
+    assert dict(ctx.ui_registry.trees) == {tree.uid: tree}
+    assert dict(ctx.ui_registry.markdown_fields) == {md.uid: md}
+    assert dict(ctx.ui_registry.button_fields) == {btn.uid: btn}
+    assert dict(ctx.ui_registry.value_fields) == {val.uid: val}
+    assert ctx.ui_registry.pages == (page,)
+    assert dict(ctx.ui_registry.page_mappings) == {"dashboard": (tree,)}
+
+    with _with_permissions(set()):
+        assert [e.element_id for e in ctx.ui_registry.etrees_to_message().etrees] == [
+            tree.uid
+        ]
+        assert list(ctx.ui_registry.button_fields_to_message().fields) == []
+        assert [
+            f.element_id for f in ctx.ui_registry.value_fields_to_message().fields
+        ] == [val.uid]
+        all_without = ctx.ui_registry.all_elements_to_message()
+        assert [p.name for p in ctx.ui_registry.pages_to_message().pages] == []
+        assert list(all_without.buttons.fields) == []
+        assert [f.element_id for f in all_without.markdown.fields] == [md.uid]
+
+    with _with_permissions({SystemDefaultPerms.READ_PILOTS}):
+        all_with = ctx.ui_registry.all_elements_to_message()
+        assert [b.element_id for b in all_with.buttons.fields] == [btn.uid]
+        assert list(all_with.mappings.mapping["dashboard"].element_ids) == [tree.uid]
+
+    ctx.ui_registry.clear()
+    assert dict(ctx.ui_registry.trees) == {}
+    assert dict(ctx.ui_registry.markdown_fields) == {}
+    assert dict(ctx.ui_registry.button_fields) == {}
+    assert dict(ctx.ui_registry.value_fields) == {}
+    assert ctx.ui_registry.pages == ()
+    assert dict(ctx.ui_registry.page_mappings) == {}
+    assert ctx.ui_registry.is_page_name_registered("dashboard") is False
+    assert ctx.ui_registry.is_page_name_registered("timers") is True
+
+
+def test_ui_registry_rejects_unsupported_element_type() -> None:
+    """UIRegistry raises TypeError for UIElement subclasses with unknown type ID."""
+
+    class _UnknownElement(UIElement[ui_pb2.UIMarkdownField]):
+        element_type_id = UIElementType.ELEMENT_TYPE_UNKNOWN
+
+        @override
+        def element_to_message(self) -> ui_pb2.UIMarkdownField:
+            return ui_pb2.UIMarkdownField(element_id=self.uid, visible=True, text="")
+
+        @override
+        def to_element_update_message(self) -> ui_pb2.UIElementUpdate:
+            return ui_pb2.UIElementUpdate(
+                element_type=self.element_type_id, element_id=self.uid
+            )
+
+    unknown = _UnknownElement()
+    with pytest.raises(TypeError, match="Unsupported UIElement type"):
+        ctx.ui_registry.register_element(unknown)

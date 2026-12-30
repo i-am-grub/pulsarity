@@ -10,7 +10,6 @@ from pulsarity._core import ctx
 from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.fields import has_dynamic_choices, resolve_schema_choices
 from pulsarity._core.timing_interface.timer_interface import ConnectionStatus
-from pulsarity._core.user_interface.elements import UIElementTree
 from pulsarity._core.user_interface.projection import (
     BoundAction,
     LiveSchemaBinding,
@@ -32,6 +31,7 @@ if TYPE_CHECKING:
         RegisteredTimerSpec,
         TimerInterfaceManager,
     )
+    from pulsarity._core.user_interface.elements import UIElementTree
 
 logger = logging.getLogger(__name__)
 
@@ -485,6 +485,6 @@ def sync_timers_page_order(
     ordered_trees = [binding.tree for binding in bindings if binding.registered]
 
     if ordered_trees:
-        UIElementTree.set_page_mapping_order(
+        ctx.ui_registry.set_page_mapping_order(
             TIMERS_PAGE_NAME, ordered_trees, publish=publish
         )

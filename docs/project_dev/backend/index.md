@@ -83,9 +83,9 @@ flowchart LR
     resolution, and shared validation between domain subsystems and
     `user_interface/`.
 -   **UI Elements & Projection (`user_interface/`):** [UI Elements & Schema
-    Projection](ui_elements.md) managing `UIPage`, `UIElementTree`, validated
-    bidirectional `UIValueField`/`UIButtonField` registries, and
-    `@field_schema` projections (`LiveSchemaBinding` and
+    Projection](ui_elements.md) managing `UIRegistry` (`ctx.ui_registry`),
+    `UIPage`, `UIElementTree`, validated `UIValueField`/`UIButtonField`
+    controls, and `@field_schema` projections (`LiveSchemaBinding` and
     `SchemaFormProjection`).
 -   **Plugin API (`pulsarity.api`):** Stable public interface used by built-in
     `_native/` modules and external community plugins (`events`, `fields`,

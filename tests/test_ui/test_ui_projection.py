@@ -52,7 +52,6 @@ from pulsarity._core.user_interface.value_field import (
     UISelectField,
     UITemporalField,
     UITextField,
-    UIValueField,
 )
 
 
@@ -364,9 +363,9 @@ async def test_live_schema_binding_choice_refresh_disable_and_teardown() -> None
     binding.unregister()
     assert binding.registered is False
     assert binding.tree not in section_tree
-    assert len(UIValueField._store) == 0
-    assert len(UIButtonField._store) == 0
-    assert list(UIElementTree._store.values()) == [section_tree]
+    assert len(ctx.ui_registry.value_fields) == 0
+    assert len(ctx.ui_registry.button_fields) == 0
+    assert list(ctx.ui_registry.trees.values()) == [section_tree]
 
 
 async def test_live_schema_binding_error_handling_and_atomic_creation() -> None:
@@ -379,9 +378,9 @@ async def test_live_schema_binding_error_handling_and_atomic_creation() -> None:
     with pytest.raises(RuntimeError, match="serial scan failed"):
         await resolve_schema_choices(instance)
 
-    assert len(UIValueField._store) == 0
-    assert len(UIButtonField._store) == 0
-    assert len(UIElementTree._store) == 0
+    assert len(ctx.ui_registry.value_fields) == 0
+    assert len(ctx.ui_registry.button_fields) == 0
+    assert len(ctx.ui_registry.trees) == 0
 
     with pytest.raises(TypeError, match="instance, not a class"):
         LiveSchemaBinding.create(failing_schema)
@@ -441,10 +440,10 @@ async def test_schema_form_projection_is_unregistered_and_validates_atomically()
             isinstance(f, FormFieldState) and not isinstance(f, UIElement)
             for f in form.fields.values()
         )
-        assert len(UIValueField._store) == 0
-        assert len(UIElementTree._store) == 0
-        assert len(UIButtonField._store) == 0
-        assert len(UIMarkdownField._store) == 0
+        assert len(ctx.ui_registry.value_fields) == 0
+        assert len(ctx.ui_registry.trees) == 0
+        assert len(ctx.ui_registry.button_fields) == 0
+        assert len(ctx.ui_registry.markdown_fields) == 0
 
         form_msg = form.to_message()
         by_name = {entry.name: entry.field for entry in form_msg.fields}
@@ -506,7 +505,7 @@ async def test_schema_form_projection_from_instance_and_initial_values() -> None
     assert form.fields["channel"].value == 2
     assert form.fields["port"].value == "/dev/ttyUSB1"
     assert all(f.disabled for f in form.fields.values())
-    assert len(UIValueField._store) == 0
+    assert len(ctx.ui_registry.value_fields) == 0
 
     with pytest.raises(ValueError, match="Unknown field 'nope'"):
         SchemaFormProjection.create(
@@ -550,7 +549,7 @@ async def test_schema_form_projection_decode_and_validate_protobuf_submission() 
     assert instance.contact == "rd@example.com"
     assert instance.race_day == dt.date(2026, 7, 4)
     assert instance.port == "/dev/ttyACM9"
-    assert len(UIValueField._store) == 0
+    assert len(ctx.ui_registry.value_fields) == 0
 
     select_schema = _make_schema_with_provider(ports, allow_custom=False)
     select_form = SchemaFormProjection.create(
@@ -564,7 +563,7 @@ async def test_schema_form_projection_decode_and_validate_protobuf_submission() 
         )
     )
     assert select_instance.port == "/dev/ttyUSB1"
-    assert len(UIValueField._store) == 0
+    assert len(ctx.ui_registry.value_fields) == 0
 
 
 async def test_schema_form_projection_decode_submission_errors() -> None:
@@ -631,7 +630,7 @@ async def test_schema_form_projection_decode_submission_errors() -> None:
             )
         )
 
-    assert len(UIValueField._store) == 0
+    assert len(ctx.ui_registry.value_fields) == 0
 
 
 def test_static_schema_projection_is_purely_synchronous() -> None:
@@ -667,4 +666,4 @@ def test_static_schema_projection_is_purely_synchronous() -> None:
     with pytest.raises(RuntimeError, match="must be pre-resolved"):
         unprepped_form.validate_submission({"port": "/dev/ttyUSB0"})
 
-    assert len(UIValueField._store) == 0
+    assert len(ctx.ui_registry.value_fields) == 0

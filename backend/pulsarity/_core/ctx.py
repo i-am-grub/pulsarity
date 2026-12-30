@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from pulsarity._core.events import EventBroker
     from pulsarity._core.race.manager import RaceManager
     from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
+    from pulsarity._core.user_interface.registry import UIRegistry
     from pulsarity._core.webserver._auth import (
         PulsarityRequest,
         PulsarityWebsocket,
@@ -26,6 +27,7 @@ evt_loop: AbstractEventLoop
 event_broker: EventBroker
 race_manager: RaceManager
 timer_manager: TimerInterfaceManager
+ui_registry: UIRegistry
 
 
 # Shared aux application variables

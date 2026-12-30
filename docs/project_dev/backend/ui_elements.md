@@ -17,6 +17,7 @@ flowchart LR
         Live["LiveSchemaBinding (Registered Live Controls)"]
         Form["SchemaFormProjection (Transient Unregistered Forms)"]
         Elems["UIElements & UIPage (elements.py, value_field.py, pages.py)"]
+        Reg["UIRegistry (ctx.ui_registry)"]
     end
 
     Proto["Protobuf Wire Contract (protobuf/ui.proto)"]
@@ -26,8 +27,9 @@ flowchart LR
     Fields <-->|"FieldSpec projection, validation & writeback"| Live
     Fields <-->|"FieldSpec projection & atomic validation"| Form
     Live <-->|"registers UIElementTree & syncs UIValueField"| Elems
-    Elems -->|"UIData & UIElementUpdate"| Proto
-    Form -->|"UIFormSchema (unregistered, no _store)"| Proto
+    Elems <-->|"UIDs, stores, mappings & lifecycle"| Reg
+    Reg -->|"UIData, UIPages & UIElementUpdate"| Proto
+    Form -->|"UIFormSchema (unregistered, no UIRegistry)"| Proto
     Proto <-->|"HTTP & WebSocket"| Vue
 ```
 
@@ -35,8 +37,9 @@ flowchart LR
 
 | Module | Primary Types | Responsibility |
 | :--- | :--- | :--- |
-| `user_interface/pages.py` | `UIPage` | Route/page registration (`admin` hierarchy), URL-safe naming, case-insensitive lookup, and RBAC filtering |
-| `user_interface/elements.py` | `UIElement`, `UIElementTree`, `UIMarkdownField`, `UIButtonField` | Mutable (`@dataclass(eq=False, slots=True)`), identity-hashable structural UI primitives, global class stores, tree lifecycle/teardown, and server-to-client update publishing |
+| `user_interface/registry.py` | `UIRegistry` (`ctx.ui_registry`) | Slotted `@final` coordinator owning element/page UID allocation, registered stores, page-to-tree mappings, recursive teardown, permission-filtered protobuf snapshots, and update publishing |
+| `user_interface/pages.py` | `UIPage` | Route/page registration (`admin` hierarchy) and URL-safe naming delegating store state to `ctx.ui_registry` |
+| `user_interface/elements.py` | `UIElement`, `UIElementTree`, `UIMarkdownField`, `UIButtonField` | Mutable (`@dataclass(eq=False, slots=True)`), identity-hashable structural UI primitives and container child management delegating registration/mappings to `ctx.ui_registry` |
 | `user_interface/_codec.py` | `SelectOption`, `encode_value_field`, `decode_protobuf_value`, `spec_to_field_type` | Stateless `FieldSpec` <-> protobuf wire encoding and decoding shared by `UIValueField` and `SchemaFormProjection` |
 | `user_interface/value_field.py` | `UIValueField`, `UIBoolField`, `UINumberField`, `UITextField`, `UITemporalField`, `UISelectField` | Abstract `UIValueField` base + five wire-aligned subclasses matching `ui.proto`'s `oneof value` payloads, delegating validation to `fields/` and wire serialization to `_codec.py` |
 | `user_interface/projection.py` | `ActionDescriptor`, `BoundAction`, `UIProjectionOptions`, `FormFieldState`, `LiveSchemaBinding`, `SchemaFormProjection`, `project_field_spec`, `project_action` | Internal projection boundary turning `@field_schema` specs and actions into live controls or transient forms |
@@ -114,11 +117,12 @@ This is intentional for two reasons:
 
 ## Dynamic Lifecycle & Teardown
 
--   `UIElement.unregister()` removes the element from its store and detaches
-    all references to it from every registered `UIElementTree`, publishing
-    parent tree updates automatically.
+-   `UIElement.unregister()` (delegating to `ctx.ui_registry.unregister_element()`)
+    removes the element from its store in `UIRegistry` and detaches all
+    references to it from every registered `UIElementTree`, publishing parent
+    tree updates automatically.
 -   `UIElementTree.unregister(*, recursive=False, force=False)` removes the tree
-    from `_store`, prunes it from `_mapping_store` (deleting empty page
+    from `UIRegistry`, prunes it from page mappings (deleting empty page
     entries), and detaches it from any parent tree:
     -   `recursive=False` (default): unregisters only the tree itself, leaving
         all children registered.
@@ -131,22 +135,22 @@ This is intentional for two reasons:
         mappings.
 -   `UIElementTree.unmap_from_page(page)` removes a route mapping without
     unregistering the tree.
--   `UIElementTree.set_page_mapping_order(page, ordered_trees)` reorders root
+-   `ctx.ui_registry.set_page_mapping_order(page, ordered_trees)` reorders root
     trees mapped to `page` (preserving any additional mapped trees after
     `ordered_trees`) and publishes a single `UIETreeMappingUpdate` when the
     order changes. Built-in static page keys (`"admin"`, `"timers"`) are
-    pre-registered in `UIPage._default_names` so root trees can map to them
-    without emitting duplicate dynamic routes from `GET /api/ui-pages`.
+    pre-registered in `UIRegistry` (`_DEFAULT_PAGE_NAMES`) so root trees can map
+    to them without emitting duplicate dynamic routes from `GET /api/ui-pages`.
 
 ## Schema Projection Modes (`projection.py`)
 
 The projection layer separates two distinct UI lifecycles so transient forms
-never leak into global stores:
+never leak into `ctx.ui_registry`:
 
 | Aspect | `LiveSchemaBinding[T]` (Live Controls) | `SchemaFormProjection[T]` (Atomic Forms) |
 | :--- | :--- | :--- |
 | Use cases | Active timer/node settings, live subsystem panels | "Add Timer" (`TimerConfig`), `RaceFormat` (`RulesetCustomFields`) |
-| Global `_store` | Registers `UIElementTree`, `UIValueField`s, and `UIButtonField`s | **Never registers** into any `UIElement._store` |
+| `UIRegistry` | Registers `UIElementTree`, `UIValueField`s, and `UIButtonField`s | **Never registers** into `ctx.ui_registry` |
 | Wire contract | `UIData` snapshots + `UIElementUpdate` pushes | `UIFormSchema` (ordered `(name, UIValueField)` entries) |
 | Hierarchy fit | Owns a `UIElementTree` usable at depth `0` (`<section>`) or nested at depth `1` (`<fieldset>`) matching `MAX_TREE_DEPTH = 1` | Standalone list of `UIValueField` controls rendered directly |
 | Writeback | Per-field `apply_update()` → `on_field_change(name, value)` | Atomic synchronous `validate_submission(values) -> T` |
@@ -275,8 +279,8 @@ Key lifecycle operations once bound:
 
 Use `SchemaFormProjection` for request/response creation or editing forms (such
 as **"Add Timer"** with `TimerConfig`, or **"Create / Edit Race Format"** with
-`RulesetCustomFields`) where controls must never enter global `UIElement._store`
-registries or emit WebSocket updates:
+`RulesetCustomFields`) where controls must never enter `ctx.ui_registry` or emit
+WebSocket updates:
 
 ```python
 from pulsarity._core.fields import has_dynamic_choices, resolve_schema_choices
@@ -325,10 +329,9 @@ Key behaviors to rely on when wiring forms:
 
 -   **Zero global side effects:** `SchemaFormProjection.create(...)` builds
     lightweight, immutable `FormFieldState` records directly without
-    instantiating `UIElement` / `UIValueField` objects, consuming
-    `UIElement._counter` UIDs, or touching `UIValueField._store`,
-    `UIElementTree._store`, or `EventBroker`. No teardown call is needed when
-    the request finishes.
+    instantiating `UIElement` / `UIValueField` objects, allocating `UIRegistry`
+    UIDs, or touching `ctx.ui_registry` or `EventBroker`. No teardown call is
+    needed when the request finishes.
 -   **Silent choice refresh:** Calling `await form.refresh_choices("port")`
     re-runs dynamic `ChoiceProvider`s silently before re-serializing
     `form.to_message()`.

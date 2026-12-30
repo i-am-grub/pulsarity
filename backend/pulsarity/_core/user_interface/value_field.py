@@ -1,6 +1,6 @@
 """Schema-backed UI value field controls and reactive state management.
 
-`UIValueField` is the shared abstract base and element store, paired with five
+`UIValueField` is the shared abstract base class, paired with five
 wire-aligned subclasses matching the `oneof value` payloads in `protobuf/ui.proto`:
 
 - `UIBoolField`: `BoolFieldSpec` (`boolean`)
@@ -62,12 +62,11 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
 
     All value and constraint validation delegates to `pulsarity._core.fields`
     via `spec`, while protobuf wire encoding and decoding delegate to
-    `pulsarity._core.user_interface._codec`. All subclasses share
-    `UIValueField._store`.
+    `pulsarity._core.user_interface._codec`. Registration and lookup are
+    managed by `ctx.ui_registry`.
     """
 
     element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_VALUE
-    _store: ClassVar[dict[int, UIElement[Any]]] = {}
     _spec_types: ClassVar[tuple[type[Any], ...]]
 
     spec: Final[TSpec]
@@ -234,12 +233,6 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
         return ui_pb2.UIElementUpdate(
             element_type=self.element_type_id, element_id=self.uid, value=value
         )
-
-    @override
-    @classmethod
-    def store_to_message(cls) -> ui_pb2.UIValueFields:
-        """Convert all stored value fields to a protobuf message."""
-        return ui_pb2.UIValueFields(fields=cls.store_element_message())
 
 
 @dataclass(eq=False, slots=True, kw_only=True)

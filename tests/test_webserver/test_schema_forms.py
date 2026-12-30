@@ -31,8 +31,6 @@ from pulsarity._core.timing_interface.timer_interface import (
     TimerMeta,
 )
 from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
-from pulsarity._core.user_interface.elements import UIButtonField, UIElementTree
-from pulsarity._core.user_interface.value_field import UIValueField
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
 if TYPE_CHECKING:
@@ -213,9 +211,9 @@ async def test_timer_schema_form_and_lifecycle_routes(
         assert form_resp.status_code == HTTPStatusCodes.OK
         form_msg = ui_pb2.UIFormSchema.FromString(form_resp.content)
         assert [entry.name for entry in form_msg.fields] == ["port", "baud_rate"]
-        assert len(UIValueField._store) == 0
-        assert len(UIElementTree._store) == 0
-        assert len(UIButtonField._store) == 0
+        assert len(ctx.ui_registry.value_fields) == 0
+        assert len(ctx.ui_registry.trees) == 0
+        assert len(ctx.ui_registry.button_fields) == 0
 
         missing_form = await authed_client.get("/timers/registered/unknown/config-form")
         assert missing_form.status_code == HTTPStatusCodes.NOT_FOUND
@@ -296,8 +294,8 @@ async def test_timer_schema_form_and_lifecycle_routes(
 
         del_resp_2 = await authed_client.delete(f"/timers/{timer_id_2}")
         assert del_resp_2.status_code == HTTPStatusCodes.NO_CONTENT
-        assert len(UIElementTree._store) == 0
-        assert len(UIValueField._store) == 0
+        assert len(ctx.ui_registry.trees) == 0
+        assert len(ctx.ui_registry.value_fields) == 0
     finally:
         await ctx.timer_manager.shutdown()
 
@@ -335,8 +333,8 @@ async def test_create_timer_validation_and_unknown_uid(
         assert invalid_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
         assert "Baud Rate" in invalid_resp.text
         assert ctx.timer_manager.list_active() == ()
-        assert len(UIValueField._store) == 0
-        assert len(UIElementTree._store) == 0
+        assert len(ctx.ui_registry.value_fields) == 0
+        assert len(ctx.ui_registry.trees) == 0
     finally:
         await ctx.timer_manager.shutdown()
 
@@ -385,7 +383,7 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
     assert ruleset_form_resp.status_code == HTTPStatusCodes.OK
     ruleset_form = ui_pb2.UIFormSchema.FromString(ruleset_form_resp.content)
     assert [e.name for e in ruleset_form.fields] == ["holeshot", "goal_laps", "tag"]
-    assert len(UIValueField._store) == 0
+    assert len(ctx.ui_registry.value_fields) == 0
 
     assert (
         await authed_client.get("/rulesets/missing_ruleset/form")
@@ -432,7 +430,7 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
     assert by_name["holeshot"].boolean is False
     assert by_name["goal_laps"].number.value == 5.0
     assert by_name["tag"].text.value == "sprint"
-    assert len(UIValueField._store) == 0
+    assert len(ctx.ui_registry.value_fields) == 0
 
     update_req = http_pb2.RaceFormatRequest(
         name="5-Lap Main",
@@ -480,7 +478,7 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
             headers=_PB_HEADER,
         )
     ).status_code == HTTPStatusCodes.NOT_FOUND
-    assert len(UIValueField._store) == 0
+    assert len(ctx.ui_registry.value_fields) == 0
 
 
 async def test_raceformat_validation_errors_are_atomic(

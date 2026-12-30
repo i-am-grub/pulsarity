@@ -3,14 +3,14 @@
 Explicitly separates two UI usage modes:
 
 - `LiveSchemaBinding`: Registers a `UIElementTree`, schema-backed
-  `UIValueField`s, and `UIButtonField`s in global `UIElement` stores for live,
+  `UIValueField`s, and `UIButtonField`s in `ctx.ui_registry` for live,
   bidirectional single-field controls (such as active timer/node settings) with
   clean teardown.
 - `SchemaFormProjection`: Projects `@field_schema` definitions into lightweight,
   immutable `FormFieldState` records and delegates directly to
   `pulsarity._core.user_interface._codec` for atomic multi-field forms (such as
   timer creation or race format editing) without instantiating `UIElement`s,
-  consuming `UIElement._counter` UIDs, or touching global `UIElement` stores.
+  allocating `UIRegistry` UIDs, or mutating `ctx.ui_registry`.
 """
 
 from dataclasses import MISSING, dataclass, field, replace
@@ -521,7 +521,7 @@ class SchemaFormProjection[T: FieldSchema]:
     Designed for modal or creation forms (such as "Add Timer" `TimerConfig` or
     `RaceFormat` `RulesetCustomFields`) that serialize `UIValueField` layouts
     and constraints to `UIFormSchema` via `pulsarity._core.user_interface._codec`
-    without instantiating `UIElement`s, consuming `UIElement._counter` UIDs, or
+    without instantiating `UIElement`s, allocating `UIRegistry` UIDs, or
     publishing `UIElementUpdate` events.
     """
 
