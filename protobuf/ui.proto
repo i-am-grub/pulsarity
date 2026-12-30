@@ -121,6 +121,7 @@ message UIValueField {
     optional string description = 4;
     string label = 5;
     bool disabled = 6;
+    bool nullable = 7;
 
     oneof value {
         TextFieldData text = 9;
@@ -156,6 +157,7 @@ message UIFormValue {
         google.protobuf.Timestamp datetime = 4;
         uint32 option_id = 5;
         string custom_value = 6;
+        bool clear = 7;
     }
 }
 
@@ -179,6 +181,7 @@ message UIValueUpdateRequest {
         google.protobuf.Timestamp datetime = 4;
         uint32 option_id = 5;
         string custom_value = 6;
+        bool clear = 7;
     }
 }
 

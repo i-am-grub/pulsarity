@@ -70,12 +70,19 @@
 
 	function onCustomChange(event: Event): void {
 		const target = event.target as HTMLInputElement;
+		if (field.nullable && target.value === "") {
+			emit("update", { kind: "clear" });
+			return;
+		}
 		emit("update", { kind: "customValue", value: target.value });
 	}
 
 	function onSelectChange(event: Event): void {
 		const raw = (event.target as HTMLSelectElement).value;
 		if (raw === "") {
+			if (field.nullable) {
+				emit("update", { kind: "clear" });
+			}
 			return;
 		}
 		const parsed = Number(raw);
@@ -123,7 +130,8 @@
 				:aria-invalid="invalid || undefined"
 				@change="onSelectChange"
 			>
-				<option v-if="selectedKey === ''" value="" disabled hidden />
+				<option v-if="field.nullable" value="">—</option>
+				<option v-else-if="selectedKey === ''" value="" disabled hidden />
 				<option v-for="[key, label] in options" :key="key" :value="key">
 					{{ label }}
 				</option>

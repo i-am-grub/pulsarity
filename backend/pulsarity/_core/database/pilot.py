@@ -5,45 +5,54 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Self, override
 
 from tortoise import fields
-from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
-from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
-from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
+from pulsarity._core.database._base import (
+    EntityAttributeBase,
+    PulsarityMessageBase,
+    PulsarityRaceBase,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
 
-class PilotAttribute[T: ProtobufValue](_PulsarityMessageBase):
-    """Unique and stored individually stored values for each pilot."""
+class PilotAttribute(EntityAttributeBase, PulsarityMessageBase):
+    """Typed, namespaced attribute values stored for each pilot."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "pilot_attr"
-        unique_together = (("pilot", "name"),)
+        unique_together = (
+            ("pilot", "namespace", "name"),
+            ("namespace", "name", "unique_key"),
+        )
+        indexes = (
+            ("namespace", "name", "val_int"),
+            ("namespace", "name", "val_str"),
+        )
 
-    name = fields.CharField(max_length=80)
     pilot: fields.ForeignKeyRelation[Pilot] = fields.ForeignKeyField(
         "event.Pilot",
         related_name="attributes",
     )
-    value = ProtobufValueField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:
-        return database_pb2.Attribute(name=self.name)
+        attr_name = f"{self.namespace}:{self.name}" if self.namespace else self.name
+        return database_pb2.Attribute(name=attr_name)
 
 
-class Pilot(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
+class Pilot(PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """Database content for event participants."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "pilot"
 
@@ -56,7 +65,7 @@ class Pilot(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     used_frequencies = fields.CharField(max_length=80, null=True)
     """Serialized list of frequencies this pilot has been assigned when
     starting a race ordered by recency"""
-    attributes: fields.ReverseRelation[PilotAttribute[ProtobufValue]]
+    attributes: fields.ReverseRelation[PilotAttribute]
     """PilotAttributes for this pilot. Access through awaitable attributes."""
 
     @override

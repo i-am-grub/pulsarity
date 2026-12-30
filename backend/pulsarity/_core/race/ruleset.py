@@ -125,7 +125,7 @@ class SafeRaceFormat[T: RulesetCustomFields = RulesetCustomFields](NamedTuple):
             KeyError: If `format_.ruleset_id` is not registered.
         """
         ruleset = ctx.ruleset_registry.get(format_.ruleset_id)
-        raw_fields = {field.name: field.value for field in format_.ruleset_fields}
+        raw_fields = {field.name: field.get_value() for field in format_.ruleset_fields}
 
         deserialized = deserialize_schema_values(
             ruleset.__meta__.fields,

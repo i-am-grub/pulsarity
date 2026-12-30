@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING
 from tortoise import fields
 from tortoise.models import Model
 
-from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
+from pulsarity._core.database._base import PulsarityBase
 from pulsarity._core.database.permission import Permission, SystemDefaultPerms
 
 if TYPE_CHECKING:
     from pulsarity._core.database.user import User
 
 
-class Role(_PulsarityBase):
+class Role(PulsarityBase):
     """Role for the application."""
 
     class Meta(Model.Meta):

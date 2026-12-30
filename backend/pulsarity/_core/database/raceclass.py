@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING, Self, override
 
 from tortoise import fields
 from tortoise.functions import Max
-from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
-from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
-from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
+from pulsarity._core.database._base import (
+    EntityAttributeBase,
+    PulsarityMessageBase,
+    PulsarityRaceBase,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -22,34 +23,42 @@ if TYPE_CHECKING:
     from pulsarity._core.database.round import Round
 
 
-class RaceClassAttribute[T: ProtobufValue](_PulsarityMessageBase):
-    """Unique and stored individually stored values for each race class."""
+class RaceClassAttribute(EntityAttributeBase, PulsarityMessageBase):
+    """Typed, namespaced attribute values stored for each race class."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "raceclass_attr"
-        unique_together = (("raceclass", "name"),)
+        unique_together = (
+            ("raceclass", "namespace", "name"),
+            ("namespace", "name", "unique_key"),
+        )
+        indexes = (
+            ("namespace", "name", "val_int"),
+            ("namespace", "name", "val_str"),
+        )
 
-    name = fields.CharField(max_length=80)
     raceclass: fields.ForeignKeyRelation[RaceClass] = fields.ForeignKeyField(
         "event.RaceClass",
         related_name="attributes",
     )
-    value = ProtobufValueField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:
-        return database_pb2.Attribute(name=self.name)
+        attr_name = f"{self.namespace}:{self.name}" if self.namespace else self.name
+        return database_pb2.Attribute(name=attr_name)
 
 
-class RaceClass(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
+class RaceClass(PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """Database content for raceclasses."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "raceclass"
         unique_together = (("event", "raceclass_num"),)
@@ -71,7 +80,7 @@ class RaceClass(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     raceformat: fields.ForeignKeyRelation[RaceFormat] = fields.ForeignKeyField(
         "event.RaceFormat",
     )
-    attributes: fields.ReverseRelation[RaceClassAttribute[ProtobufValue]]
+    attributes: fields.ReverseRelation[RaceClassAttribute]
     """The attributes assigned to the race class"""
 
     @property

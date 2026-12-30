@@ -5,10 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tortoise import fields
-from tortoise.models import Model
 
-from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
-from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
+from pulsarity._core.database._base import EntityAttributeBase, PulsarityBase
 
 if TYPE_CHECKING:
     from pulsarity._core.database.heat import Heat
@@ -17,30 +15,33 @@ if TYPE_CHECKING:
     from pulsarity._core.database.signal import SignalHistory
 
 
-class SlotAttribute[T: ProtobufValue](_PulsarityBase):
-    """Unique and stored individually stored values for each round."""
+class SlotAttribute(EntityAttributeBase):
+    """Typed, namespaced attribute values stored for each slot."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "slot_attr"
-        unique_together = (("slot", "name"),)
+        unique_together = (
+            ("slot", "namespace", "name"),
+            ("namespace", "name", "unique_key"),
+        )
 
-    name = fields.CharField(max_length=80)
     slot: fields.ForeignKeyRelation[Slot] = fields.ForeignKeyField(
         "event.Slot",
         related_name="attributes",
     )
-    value = ProtobufValueField[T]()
 
 
-class Slot(_PulsarityBase):
+class Slot(PulsarityBase):
     """Database content for slots."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "slot"
         unique_together = (("heat", "index"), ("heat", "pilot"))
@@ -58,5 +59,5 @@ class Slot(_PulsarityBase):
     """The laps assigned to the slot"""
     history: fields.ReverseRelation[SignalHistory]
     """The slot's time series values for the race"""
-    attributes: fields.ReverseRelation[SlotAttribute[ProtobufValue]]
+    attributes: fields.ReverseRelation[SlotAttribute]
     """The custom attributes of the slot"""

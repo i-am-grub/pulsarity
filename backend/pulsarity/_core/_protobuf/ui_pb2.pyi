@@ -184,13 +184,14 @@ class SelectFieldData(_message.Message):
     def __init__(self, mapping: _Optional[_Mapping[int, str]] = ..., selected: _Optional[int] = ..., allow_custom: _Optional[bool] = ..., custom_value: _Optional[str] = ..., option_values: _Optional[_Mapping[int, str]] = ...) -> None: ...
 
 class UIValueField(_message.Message):
-    __slots__ = ("element_id", "visible", "field_type", "description", "label", "disabled", "text", "boolean", "number", "datetime", "select")
+    __slots__ = ("element_id", "visible", "field_type", "description", "label", "disabled", "nullable", "text", "boolean", "number", "datetime", "select")
     ELEMENT_ID_FIELD_NUMBER: _ClassVar[int]
     VISIBLE_FIELD_NUMBER: _ClassVar[int]
     FIELD_TYPE_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
     LABEL_FIELD_NUMBER: _ClassVar[int]
     DISABLED_FIELD_NUMBER: _ClassVar[int]
+    NULLABLE_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
     BOOLEAN_FIELD_NUMBER: _ClassVar[int]
     NUMBER_FIELD_NUMBER: _ClassVar[int]
@@ -202,12 +203,13 @@ class UIValueField(_message.Message):
     description: str
     label: str
     disabled: bool
+    nullable: bool
     text: TextFieldData
     boolean: bool
     number: NumberFieldData
     datetime: _timestamp_pb2.Timestamp
     select: SelectFieldData
-    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., field_type: _Optional[_Union[FieldType, str]] = ..., description: _Optional[str] = ..., label: _Optional[str] = ..., disabled: _Optional[bool] = ..., text: _Optional[_Union[TextFieldData, _Mapping]] = ..., boolean: _Optional[bool] = ..., number: _Optional[_Union[NumberFieldData, _Mapping]] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., select: _Optional[_Union[SelectFieldData, _Mapping]] = ...) -> None: ...
+    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., field_type: _Optional[_Union[FieldType, str]] = ..., description: _Optional[str] = ..., label: _Optional[str] = ..., disabled: _Optional[bool] = ..., nullable: _Optional[bool] = ..., text: _Optional[_Union[TextFieldData, _Mapping]] = ..., boolean: _Optional[bool] = ..., number: _Optional[_Union[NumberFieldData, _Mapping]] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., select: _Optional[_Union[SelectFieldData, _Mapping]] = ...) -> None: ...
 
 class UIValueFields(_message.Message):
     __slots__ = ("fields",)
@@ -230,20 +232,22 @@ class UIFormSchema(_message.Message):
     def __init__(self, fields: _Optional[_Iterable[_Union[UIFormField, _Mapping]]] = ...) -> None: ...
 
 class UIFormValue(_message.Message):
-    __slots__ = ("text", "boolean", "number", "datetime", "option_id", "custom_value")
+    __slots__ = ("text", "boolean", "number", "datetime", "option_id", "custom_value", "clear")
     TEXT_FIELD_NUMBER: _ClassVar[int]
     BOOLEAN_FIELD_NUMBER: _ClassVar[int]
     NUMBER_FIELD_NUMBER: _ClassVar[int]
     DATETIME_FIELD_NUMBER: _ClassVar[int]
     OPTION_ID_FIELD_NUMBER: _ClassVar[int]
     CUSTOM_VALUE_FIELD_NUMBER: _ClassVar[int]
+    CLEAR_FIELD_NUMBER: _ClassVar[int]
     text: str
     boolean: bool
     number: float
     datetime: _timestamp_pb2.Timestamp
     option_id: int
     custom_value: str
-    def __init__(self, text: _Optional[str] = ..., boolean: _Optional[bool] = ..., number: _Optional[float] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., option_id: _Optional[int] = ..., custom_value: _Optional[str] = ...) -> None: ...
+    clear: bool
+    def __init__(self, text: _Optional[str] = ..., boolean: _Optional[bool] = ..., number: _Optional[float] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., option_id: _Optional[int] = ..., custom_value: _Optional[str] = ..., clear: _Optional[bool] = ...) -> None: ...
 
 class UIFormEntry(_message.Message):
     __slots__ = ("name", "value")
@@ -260,20 +264,22 @@ class UIFormSubmission(_message.Message):
     def __init__(self, entries: _Optional[_Iterable[_Union[UIFormEntry, _Mapping]]] = ...) -> None: ...
 
 class UIValueUpdateRequest(_message.Message):
-    __slots__ = ("text", "boolean", "number", "datetime", "option_id", "custom_value")
+    __slots__ = ("text", "boolean", "number", "datetime", "option_id", "custom_value", "clear")
     TEXT_FIELD_NUMBER: _ClassVar[int]
     BOOLEAN_FIELD_NUMBER: _ClassVar[int]
     NUMBER_FIELD_NUMBER: _ClassVar[int]
     DATETIME_FIELD_NUMBER: _ClassVar[int]
     OPTION_ID_FIELD_NUMBER: _ClassVar[int]
     CUSTOM_VALUE_FIELD_NUMBER: _ClassVar[int]
+    CLEAR_FIELD_NUMBER: _ClassVar[int]
     text: str
     boolean: bool
     number: float
     datetime: _timestamp_pb2.Timestamp
     option_id: int
     custom_value: str
-    def __init__(self, text: _Optional[str] = ..., boolean: _Optional[bool] = ..., number: _Optional[float] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., option_id: _Optional[int] = ..., custom_value: _Optional[str] = ...) -> None: ...
+    clear: bool
+    def __init__(self, text: _Optional[str] = ..., boolean: _Optional[bool] = ..., number: _Optional[float] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., option_id: _Optional[int] = ..., custom_value: _Optional[str] = ..., clear: _Optional[bool] = ...) -> None: ...
 
 class UIElementUpdate(_message.Message):
     __slots__ = ("element_type", "element_id", "etree", "markdown", "button", "value", "removed")

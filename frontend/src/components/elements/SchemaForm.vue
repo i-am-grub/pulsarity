@@ -53,15 +53,17 @@
 	function extractInitialValue(field: UIValueField): UIValueUpdate | undefined {
 		switch (field.value.case) {
 			case "text":
-				return field.value.value.value !== undefined
-					? { kind: "text", value: field.value.value.value }
-					: undefined;
+				if (field.value.value.value !== undefined) {
+					return { kind: "text", value: field.value.value.value };
+				}
+				return field.nullable ? { kind: "clear" } : undefined;
 			case "boolean":
 				return { kind: "boolean", value: field.value.value };
 			case "number":
-				return field.value.value.value !== undefined
-					? { kind: "number", value: field.value.value.value }
-					: undefined;
+				if (field.value.value.value !== undefined) {
+					return { kind: "number", value: field.value.value.value };
+				}
+				return field.nullable ? { kind: "clear" } : undefined;
 			case "datetime":
 				return { kind: "datetime", value: field.value.value };
 			case "select": {
@@ -78,14 +80,15 @@
 							return { kind: "customValue", value: mapped };
 						}
 					}
-					return undefined;
+					return field.nullable ? { kind: "clear" } : undefined;
 				}
-				return select.selected !== undefined
-					? { kind: "optionId", value: select.selected }
-					: undefined;
+				if (select.selected !== undefined) {
+					return { kind: "optionId", value: select.selected };
+				}
+				return field.nullable ? { kind: "clear" } : undefined;
 			}
 			default:
-				return undefined;
+				return field.nullable ? { kind: "clear" } : undefined;
 		}
 	}
 
@@ -183,6 +186,51 @@
 						}),
 					},
 				});
+			case "clear":
+				switch (field.value.case) {
+					case "text":
+						return create(UIValueFieldSchema, {
+							...field,
+							value: {
+								case: "text",
+								value: create(TextFieldDataSchema, {
+									...field.value.value,
+									value: undefined,
+								}),
+							},
+						});
+					case "number":
+						return create(UIValueFieldSchema, {
+							...field,
+							value: {
+								case: "number",
+								value: create(NumberFieldDataSchema, {
+									...field.value.value,
+									value: undefined,
+								}),
+							},
+						});
+					case "select":
+						return create(UIValueFieldSchema, {
+							...field,
+							value: {
+								case: "select",
+								value: create(SelectFieldDataSchema, {
+									...field.value.value,
+									selected: undefined,
+									customValue: undefined,
+								}),
+							},
+						});
+					case "boolean":
+					case "datetime":
+						return create(UIValueFieldSchema, {
+							...field,
+							value: { case: undefined, value: undefined },
+						});
+					default:
+						return field;
+				}
 		}
 	}
 
@@ -200,6 +248,8 @@
 				return { case: "optionId" as const, value: update.value };
 			case "customValue":
 				return { case: "customValue" as const, value: update.value };
+			case "clear":
+				return { case: "clear" as const, value: true };
 		}
 	}
 

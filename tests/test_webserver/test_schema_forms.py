@@ -4,20 +4,24 @@ import uuid
 from enum import Enum, IntEnum
 from typing import TYPE_CHECKING, Any, ClassVar, final
 
+import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2, ui_pb2
 from pulsarity._core.database import Permission, RaceFormat, Role, RulesetField, User
 from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.fields import (
     FieldChoice,
+    FieldSchema,
     bool_field,
     choice_field,
     enum_field,
     field_schema,
+    get_field_specs,
     int_field,
     str_field,
     validate_schema_values,
 )
+from pulsarity._core.fields.specs import BoolFieldSpec
 from pulsarity._core.race.ruleset import (
     RulesetCustomFields,
     RulesetMeta,
@@ -34,6 +38,11 @@ from pulsarity._core.timing_interface.timer_interface import (
     TimerMeta,
 )
 from pulsarity._core.user_interface import projection as proj_mod
+from pulsarity._core.user_interface.projection import SchemaFormProjection
+from pulsarity._core.user_interface.value_field import (
+    UIBoolField,
+    apply_value_update_message,
+)
 from pulsarity._core.utils import config
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from starsessions import CookieStore, JsonSerializer
@@ -41,9 +50,8 @@ from starsessions import CookieStore, JsonSerializer
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    import pytest
     from httpx2 import AsyncClient
-    from pulsarity._core.fields import FieldSchema, FieldValue
+    from pulsarity._core.fields import FieldValue
     from pulsarity._core.timing_interface.timer_interface import FullLapData
 
 _PB_HEADER = {"Content-Type": "application/x-protobuf"}
@@ -562,7 +570,7 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
     assert updated.unlimited_time is True
 
     stored_fields = {
-        row.name: row.value
+        row.name: row.get_value()
         for row in await RulesetField.filter(raceformat_id=created.id)
     }
     assert stored_fields == {
@@ -583,6 +591,67 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
             headers=_PB_HEADER,
         )
     ).status_code == HTTPStatusCodes.NOT_FOUND
+
+
+async def test_nullable_ui_value_field_and_schema_form_clear() -> None:
+    """Nullable UIValueField and SchemaFormProjection round-trip None and clear=True."""
+
+    @field_schema
+    class _NullableForm(FieldSchema):
+        enabled: bool | None = bool_field(
+            default=None, display_name="Enabled", nullable=True
+        )
+        limit: int | None = int_field(
+            default=5, display_name="Limit", min=1, nullable=True
+        )
+        required: int = int_field(default=1, display_name="Required", min=1)
+
+    specs = get_field_specs(_NullableForm)
+    enabled_spec = specs["enabled"]
+    assert isinstance(enabled_spec, BoolFieldSpec)
+    bool_ui = UIBoolField(spec=enabled_spec, default=None, auto_register=False)
+    assert bool_ui.value is None
+    wire_bool = bool_ui.element_to_message()
+    assert wire_bool.nullable is True
+    assert wire_bool.WhichOneof("value") is None
+
+    await bool_ui.apply_update(True)
+    assert bool_ui.value is True
+    await apply_value_update_message(bool_ui, ui_pb2.UIValueUpdateRequest(clear=True))
+    assert bool_ui.value is None
+
+    form = SchemaFormProjection.create(_NullableForm)
+    submission = ui_pb2.UIFormSubmission(
+        entries=[
+            ui_pb2.UIFormEntry(name="enabled", value=ui_pb2.UIFormValue(clear=True)),
+            ui_pb2.UIFormEntry(name="limit", value=ui_pb2.UIFormValue(clear=True)),
+            ui_pb2.UIFormEntry(name="required", value=ui_pb2.UIFormValue(number=2.0)),
+        ]
+    )
+    validated = form.validate_protobuf_submission(submission)
+    assert validated == _NullableForm(enabled=None, limit=None, required=2)
+
+    with pytest.raises(ValueError, match="not nullable"):
+        form.decode_submission(
+            ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="required", value=ui_pb2.UIFormValue(clear=True)
+                    )
+                ]
+            )
+        )
+
+    with pytest.raises(ValueError, match="Clear update must be True"):
+        form.decode_submission(
+            ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="limit", value=ui_pb2.UIFormValue(clear=False)
+                    )
+                ]
+            )
+        )
     assert len(ctx.ui_registry.value_fields) == 0
 
 
@@ -804,7 +873,7 @@ async def test_create_timer_validates_config_once_and_rejects_missing_required(
         values: Mapping[str, object],
         *,
         resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
-    ) -> dict[str, FieldValue]:
+    ) -> dict[str, FieldValue | None]:
         nonlocal validate_calls
         validate_calls += 1
         return validate_schema_values(schema, values, resolved_choices=resolved_choices)

@@ -18,6 +18,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 import pulsarity
 from pulsarity._core import ctx
+from pulsarity._core.database.attributes import AttributeRegistry
 from pulsarity._core.events import EventBroker
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RulesetRegistry
@@ -120,6 +121,7 @@ def main() -> None:
     """Run the default Pulsarity server."""
     Path("logs").mkdir(exist_ok=True)
 
+    ctx.attribute_registry = AttributeRegistry()
     ctx.event_broker = EventBroker()
     ctx.race_manager = RaceManager()
     ctx.ruleset_registry = RulesetRegistry()

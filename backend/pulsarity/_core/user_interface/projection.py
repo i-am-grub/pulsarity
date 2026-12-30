@@ -305,7 +305,9 @@ def _build_form_field_state(
         options = MappingProxyType({})
 
     value: FieldValue | None = (
-        False if isinstance(spec, BoolFieldSpec) and default is None else default
+        False
+        if isinstance(spec, BoolFieldSpec) and default is None and not spec.nullable
+        else default
     )
 
     if value is not None:

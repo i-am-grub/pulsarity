@@ -28,7 +28,12 @@
 	const isDisabled = computed(() => disabled || field.disabled);
 
 	function onChange(event: Event): void {
-		const ts = parseUtcTime((event.target as HTMLInputElement).value);
+		const raw = (event.target as HTMLInputElement).value;
+		if (raw === "" && field.nullable) {
+			emit("update", { kind: "clear" });
+			return;
+		}
+		const ts = parseUtcTime(raw);
 		if (ts !== undefined) {
 			emit("update", { kind: "datetime", value: ts });
 		}

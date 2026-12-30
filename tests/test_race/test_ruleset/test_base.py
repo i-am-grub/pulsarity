@@ -173,10 +173,18 @@ async def test_safe_race_format_from_format_filters_and_applies_fields() -> None
         overtime_sec=10,
         ruleset_id="foo",
     )
-    await RulesetField.create(raceformat=db_format, name="goal", value=5)
-    await RulesetField.create(raceformat=db_format, name="label", value=123)
-    await RulesetField.create(raceformat=db_format, name="mode", value="pro")
-    await RulesetField.create(raceformat=db_format, name="obsolete", value=99)
+    await RulesetField.create(
+        raceformat=db_format, name="goal", **RulesetField.encode_value_columns(5)
+    )
+    await RulesetField.create(
+        raceformat=db_format, name="label", **RulesetField.encode_value_columns(123)
+    )
+    await RulesetField.create(
+        raceformat=db_format, name="mode", **RulesetField.encode_value_columns("pro")
+    )
+    await RulesetField.create(
+        raceformat=db_format, name="obsolete", **RulesetField.encode_value_columns(99)
+    )
     await db_format.fetch_related("ruleset_fields")
 
     safe_fmt = SafeRaceFormat.from_format(db_format)
@@ -205,7 +213,11 @@ async def test_safe_race_format_from_format_ignores_invalid_enum_value() -> None
         overtime_sec=10,
         ruleset_id="foo",
     )
-    await RulesetField.create(raceformat=db_format, name="mode", value="nonexistent")
+    await RulesetField.create(
+        raceformat=db_format,
+        name="mode",
+        **RulesetField.encode_value_columns("nonexistent"),
+    )
     await db_format.fetch_related("ruleset_fields")
 
     safe_fmt = SafeRaceFormat.from_format(db_format)
@@ -229,8 +241,16 @@ async def test_safe_race_format_from_format_rejects_bool_as_int_and_out_of_bound
         overtime_sec=0,
         ruleset_id="foo",
     )
-    await RulesetField.create(raceformat=bool_as_int_format, name="goal", value=True)
-    await RulesetField.create(raceformat=bool_as_int_format, name="enabled", value=1)
+    await RulesetField.create(
+        raceformat=bool_as_int_format,
+        name="goal",
+        **RulesetField.encode_value_columns(True),
+    )
+    await RulesetField.create(
+        raceformat=bool_as_int_format,
+        name="enabled",
+        **RulesetField.encode_value_columns(1),
+    )
     await bool_as_int_format.fetch_related("ruleset_fields")
 
     safe_fmt = SafeRaceFormat.from_format(bool_as_int_format)
@@ -245,8 +265,16 @@ async def test_safe_race_format_from_format_rejects_bool_as_int_and_out_of_bound
         overtime_sec=0,
         ruleset_id="foo",
     )
-    await RulesetField.create(raceformat=below_min_format, name="goal", value=0)
-    await RulesetField.create(raceformat=below_min_format, name="enabled", value=True)
+    await RulesetField.create(
+        raceformat=below_min_format,
+        name="goal",
+        **RulesetField.encode_value_columns(0),
+    )
+    await RulesetField.create(
+        raceformat=below_min_format,
+        name="enabled",
+        **RulesetField.encode_value_columns(True),
+    )
     await below_min_format.fetch_related("ruleset_fields")
 
     safe_below_min = SafeRaceFormat.from_format(below_min_format)
@@ -488,7 +516,9 @@ async def test_structural_ruleset_schedules_via_race_manager() -> None:
         overtime_sec=0,
         ruleset_id="foo",
     )
-    await RulesetField.create(raceformat=db_format, name="goal", value=7)
+    await RulesetField.create(
+        raceformat=db_format, name="goal", **RulesetField.encode_value_columns(7)
+    )
     await db_format.fetch_related("ruleset_fields")
 
     manager = RaceManager()

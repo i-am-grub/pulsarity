@@ -3,10 +3,8 @@
 Pulsarity allows for the ability to add features through plugins. The detailed
 documentation of the submodules forming the API can be found here:
 
-> [!NOTE]
-> `pulsarity.api.async` and `pulsarity.api.sync` are currently reserved
-> placeholders. Import plugin APIs from `pulsarity.api.events`,
-> `pulsarity.api.fields`, `pulsarity.api.ruleset`, and `pulsarity.api.timing`.
+Import plugin APIs from `pulsarity.api.database`, `pulsarity.api.events`,
+`pulsarity.api.fields`, `pulsarity.api.ruleset`, and `pulsarity.api.timing`.
 
 ```{eval-rst}
 .. autosummary::

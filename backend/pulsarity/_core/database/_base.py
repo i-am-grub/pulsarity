@@ -3,97 +3,29 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 from abc import abstractmethod
+from enum import Enum
 from typing import TYPE_CHECKING, Any, Self, final, override
 
-from google.protobuf import timestamp_pb2
 from google.protobuf.message import Message
 from tortoise import fields
 from tortoise.models import Model
 
-from pulsarity._core._protobuf import database_pb2
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-type ProtobufValue = (
-    bool | int | float | str | bytes | dt.date | dt.time | dt.datetime | None
+type AttributeScalar = bool | int | float | str | dt.date | dt.time | dt.datetime | None
+
+_VALUE_COLUMNS: tuple[str, ...] = (
+    "val_bool",
+    "val_int",
+    "val_float",
+    "val_str",
+    "val_date",
+    "val_time",
+    "val_datetime",
 )
-
-
-def _encode_datetime(value: dt.datetime) -> database_pb2.AttributeValue:
-    """Encode a `datetime` into a protobuf `AttributeValue` timestamp."""
-    ts = timestamp_pb2.Timestamp()
-    ts.FromDatetime(value)
-    return database_pb2.AttributeValue(datetime_value=ts)
-
-
-_ATTRIBUTE_ENCODERS: dict[type, Callable[[Any], database_pb2.AttributeValue]] = {
-    type(None): lambda _: database_pb2.AttributeValue(),
-    bool: lambda v: database_pb2.AttributeValue(bool_value=v),
-    int: lambda v: database_pb2.AttributeValue(int_value=int(v)),
-    float: lambda v: database_pb2.AttributeValue(float_value=v),
-    str: lambda v: database_pb2.AttributeValue(string_value=str(v)),
-    bytes: lambda v: database_pb2.AttributeValue(bytes_value=v),
-    dt.datetime: _encode_datetime,
-    dt.date: lambda v: database_pb2.AttributeValue(date_value=v.isoformat()),
-    dt.time: lambda v: database_pb2.AttributeValue(time_value=v.isoformat()),
-}
-
-_ATTRIBUTE_DECODERS: dict[
-    str, Callable[[database_pb2.AttributeValue], ProtobufValue]
-] = {
-    "bool_value": lambda m: m.bool_value,
-    "int_value": lambda m: m.int_value,
-    "float_value": lambda m: m.float_value,
-    "string_value": lambda m: m.string_value,
-    "bytes_value": lambda m: m.bytes_value,
-    "datetime_value": lambda m: m.datetime_value.ToDatetime(tzinfo=dt.UTC),
-    "date_value": lambda m: dt.date.fromisoformat(m.date_value),
-    "time_value": lambda m: dt.time.fromisoformat(m.time_value),
-}
-
-
-def encode_attribute_value(value: object) -> database_pb2.AttributeValue:
-    """Encode a supported Python scalar or temporal value into `AttributeValue`.
-
-    Supports `None`, `bool`, `int` (including `IntEnum` and `IntFlag`), `float`,
-    `str` (including `StrEnum`), `bytes`, `datetime`, `date`, and `time`.
-
-    Args:
-        value: Python value to encode.
-
-    Returns:
-        Populated `database_pb2.AttributeValue` message.
-
-    Raises:
-        TypeError: If `value` is not a supported `ProtobufValue` type.
-    """
-    for cls in type(value).__mro__:
-        encoder = _ATTRIBUTE_ENCODERS.get(cls)
-
-        if encoder is not None:
-            return encoder(value)
-
-    msg = f"Unsupported protobuf attribute value type: {type(value).__name__}"
-    raise TypeError(msg)
-
-
-def decode_attribute_value(msg: database_pb2.AttributeValue) -> ProtobufValue:
-    """Decode a `database_pb2.AttributeValue` message into a Python value.
-
-    Args:
-        msg: Protobuf `AttributeValue` message.
-
-    Returns:
-        The decoded native Python value, or `None` when the `oneof` is unset.
-    """
-    kind = msg.WhichOneof("value")
-
-    if kind is None:
-        return None
-
-    return _ATTRIBUTE_DECODERS[kind](msg)
 
 
 class _ProtobufBinaryField[T](fields.Field[T]):
@@ -176,56 +108,6 @@ class ProtobufField[T: Message](_ProtobufBinaryField[T]):
         raise TypeError(msg)
 
 
-@final
-class ProtobufValueField[T: ProtobufValue = ProtobufValue](_ProtobufBinaryField[T]):
-    """Protocol buffer field storing a typed scalar or temporal `ProtobufValue`.
-
-    Values are serialized as `database_pb2.AttributeValue` bytes and decoded
-    back into their native Python types when loaded from the database. Note
-    that filter or queryset-update operations are not supported.
-    """
-
-    def to_python_value_for_input(self, value: T) -> T:
-        """Validate user-supplied Python values on model construction.
-
-        Tortoise invokes this hook instead of `to_python_value` for constructor
-        kwargs, keeping user-supplied `bytes` values distinct from serialized
-        protobuf bytes loaded from the database.
-        """
-        encode_attribute_value(value)
-        return value
-
-    @override
-    def to_db_value(
-        self,
-        value: T | None,
-        instance: type[Model] | Model,
-    ) -> bytes | None:
-        """Serialize a Python `ProtobufValue` to `AttributeValue` bytes."""
-        self.validate(value)
-
-        if value is None:
-            return None
-
-        return encode_attribute_value(value).SerializeToString()
-
-    @override
-    def to_python_value(
-        self,
-        value: T | bytes | bytearray | memoryview | None,
-    ) -> Any:
-        """Deserialize stored `AttributeValue` bytes back to a Python value."""
-        if value is None:
-            return None
-
-        if isinstance(value, (bytes, bytearray, memoryview)):
-            return decode_attribute_value(
-                database_pb2.AttributeValue.FromString(bytes(value))
-            )
-
-        return value
-
-
 class PulsarityBase(Model):
     """Base ORM Class for all database objects."""
 
@@ -243,6 +125,193 @@ class PulsarityBase(Model):
             The object from the database
         """
         return await cls.get_or_none(id=id_)
+
+
+def _unwrap_scalar(value: object) -> AttributeScalar:
+    """Unwrap `Enum` values and validate supported scalar/temporal types."""
+    current = value
+
+    while isinstance(current, Enum):
+        current = current.value
+
+    if current is None or isinstance(
+        current, (bool, int, float, str, dt.datetime, dt.date, dt.time)
+    ):
+        if isinstance(current, float) and not math.isfinite(current):
+            msg = "Attribute float value must be finite"
+            raise ValueError(msg)
+
+        return current
+
+    msg = f"Unsupported attribute value type: {type(current).__name__}"
+    raise TypeError(msg)
+
+
+def _normalize_datetime_utc(value: dt.datetime) -> dt.datetime:
+    """Normalize a `datetime` to timezone-aware UTC."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=dt.UTC)
+
+    return value.astimezone(dt.UTC)
+
+
+_TYPE_CLASSIFIERS: tuple[tuple[type, str, str], ...] = (
+    (bool, "bool", "val_bool"),
+    (int, "int", "val_int"),
+    (float, "float", "val_float"),
+    (str, "str", "val_str"),
+    (dt.datetime, "datetime", "val_datetime"),
+    (dt.date, "date", "val_date"),
+    (dt.time, "time", "val_time"),
+)
+
+
+def _classify_scalar(value: AttributeScalar) -> tuple[str, str | None, Any]:
+    """Map a scalar value to `(value_type, column_name, normalized_db_value)`."""
+    if value is None:
+        return ("null", None, None)
+
+    for py_type, type_name, col_name in _TYPE_CLASSIFIERS:
+        if isinstance(value, py_type):
+            if isinstance(value, dt.datetime):
+                normalized: Any = _normalize_datetime_utc(value)
+            elif isinstance(value, dt.time):
+                normalized = value.isoformat()
+            else:
+                normalized = value
+
+            return (type_name, col_name, normalized)
+
+    msg = f"Unsupported attribute value type: {type(value).__name__}"
+    raise TypeError(msg)
+
+
+def _decode_time(raw: object) -> dt.time | None:
+    """Decode an ISO-8601 time string from `val_time`."""
+    return dt.time.fromisoformat(raw) if isinstance(raw, str) else None
+
+
+def _decode_datetime(raw: object) -> dt.datetime | None:
+    """Decode and UTC-normalize a `datetime` from `val_datetime`."""
+    return _normalize_datetime_utc(raw) if isinstance(raw, dt.datetime) else None
+
+
+_VALUE_DECODERS: dict[str, tuple[str, Callable[[Any], AttributeScalar]]] = {
+    "bool": ("val_bool", lambda v: v),
+    "int": ("val_int", lambda v: int(v) if v is not None else None),
+    "float": ("val_float", lambda v: v),
+    "str": ("val_str", lambda v: v),
+    "date": ("val_date", lambda v: v),
+    "time": ("val_time", _decode_time),
+    "datetime": ("val_datetime", _decode_datetime),
+}
+
+
+class TypedValueModel(PulsarityBase):
+    """Abstract ORM base storing typed scalar/temporal values in queryable columns."""
+
+    class Meta(Model.Meta):
+        """Tortoise ORM metadata."""
+
+        abstract = True
+
+    value_type = fields.CharField(max_length=16)
+    """Active value discriminator (`null`, `bool`, `int`, `float`, etc.)"""
+    val_bool = fields.BooleanField(null=True)
+    """Stored boolean value"""
+    val_int = fields.BigIntField(null=True)
+    """Stored 64-bit integer value"""
+    val_float = fields.FloatField(null=True)
+    """Stored floating-point value"""
+    val_str = fields.TextField(null=True)
+    """Stored text value"""
+    val_date = fields.DateField(null=True)
+    """Stored calendar date value"""
+    val_time = fields.CharField(max_length=32, null=True)
+    """Stored ISO-8601 time-of-day value"""
+    val_datetime = fields.DatetimeField(null=True)
+    """Stored UTC datetime value"""
+
+    @classmethod
+    def encode_value_columns(cls, value: object) -> dict[str, Any]:
+        """Build column kwargs for persisting `value` on a `TypedValueModel` row."""
+        scalar = _unwrap_scalar(value)
+        value_type, active_col, db_val = _classify_scalar(scalar)
+        columns: dict[str, Any] = dict.fromkeys(_VALUE_COLUMNS)
+        columns["value_type"] = value_type
+
+        if active_col is not None:
+            columns[active_col] = db_val
+
+        return columns
+
+    @classmethod
+    def filter_kwargs_for_value(cls, value: object) -> dict[str, Any]:
+        """Build Tortoise `.filter()` kwargs matching `value`."""
+        scalar = _unwrap_scalar(value)
+        value_type, active_col, db_val = _classify_scalar(scalar)
+
+        if active_col is None:
+            return {"value_type": value_type}
+
+        return {"value_type": value_type, active_col: db_val}
+
+    def get_value(self) -> AttributeScalar:
+        """Decode and return the native Python value stored in this row."""
+        if self.value_type == "null":
+            return None
+
+        entry = _VALUE_DECODERS.get(self.value_type)
+
+        if entry is None:
+            msg = f"Unknown stored attribute value_type: {self.value_type!r}"
+            raise ValueError(msg)
+
+        col_name, decoder = entry
+        return decoder(getattr(self, col_name))
+
+    def set_value(self, value: object) -> None:
+        """Assign all typed value columns from `value` without saving."""
+        for col, col_val in self.encode_value_columns(value).items():
+            setattr(self, col, col_val)
+
+
+_UNIQUE_KEY_FORMATTERS: dict[str, Callable[[Any], str]] = {
+    "bool": lambda v: "b:1" if v else "b:0",
+    "int": lambda v: f"i:{v}",
+    "float": lambda v: f"f:{0.0 if v == 0 else v!r}",
+    "str": lambda v: f"s:{v}",
+    "datetime": lambda v: f"dt:{v.isoformat()}",
+    "date": lambda v: f"d:{v.isoformat()}",
+    "time": lambda v: f"t:{v}",
+}
+
+
+class EntityAttributeBase(TypedValueModel):
+    """Abstract ORM base for namespaced, indexable, unique-capable attributes."""
+
+    class Meta(TypedValueModel.Meta):
+        """Tortoise ORM metadata."""
+
+        abstract = True
+
+    namespace = fields.CharField(max_length=64)
+    """Owning plugin or subsystem namespace"""
+    name = fields.CharField(max_length=80)
+    """Field name within the namespace"""
+    unique_key = fields.CharField(max_length=512, null=True)
+    """Canonical uniqueness token populated only when `unique=True` and non-null"""
+
+    @classmethod
+    def compute_unique_key(cls, value: object) -> str | None:
+        """Compute canonical uniqueness key for non-null values, or `None`."""
+        scalar = _unwrap_scalar(value)
+        value_type, _, db_val = _classify_scalar(scalar)
+
+        if value_type == "null":
+            return None
+
+        return _UNIQUE_KEY_FORMATTERS[value_type](db_val)
 
 
 class PulsarityMessageBase(PulsarityBase):

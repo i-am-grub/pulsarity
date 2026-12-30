@@ -27,6 +27,9 @@ specifiers:
 | {py:func}`~pulsarity.api.fields.enum_field` | `Enum` subclass | Options derived from enum members |
 | {py:func}`~pulsarity.api.fields.choice_field` | `str \| int \| float` | Static `Sequence[FieldChoice[T]]` or sync/async `ChoiceProvider[T]`, `allow_custom` |
 
+All specifiers also accept `nullable=True` (with a `T | None` type annotation)
+to allow `None` values.
+
 ## Example
 
 ```python

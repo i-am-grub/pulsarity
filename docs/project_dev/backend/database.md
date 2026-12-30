@@ -4,8 +4,9 @@ Pulsarity uses **Tortoise ORM** with models defined in
 `backend/pulsarity/_core/database/` and re-exported from
 `pulsarity._core.database`. Models are partitioned into two Tortoise ORM apps:
 
--   **`system`**: Authentication, users, roles, and permissions (`user`, `role`,
-    `permission`). None of the `system` models map to `database.proto` messages.
+-   **`system`**: Authentication, users, roles, permissions, and persistent
+    global system attributes (`user`, `role`, `permission`, `system_attr`). None
+    of the `system` models map to `database.proto` messages.
 -   **`event`**: Race structure, participants, timing data, and extensible
     key-value attributes. Entities with Protobuf serialization implement
     `to_message()` (and `iterable_to_message()` on `PulsarityRaceBase`
@@ -22,9 +23,10 @@ initialized at startup via `pulsarity._core.database.setup_default_objects()`.
 | `PulsarityBase` | `_base.py` | Root `Model` with `id` (`IntField`, primary key) and `get_by_id(id_)`. |
 | `PulsarityMessageBase` | `_base.py` | Abstract `PulsarityBase` subclass requiring `to_message() -> Message` for Protobuf serialization. |
 | `PulsarityRaceBase[T, U]` | `_base.py` | Abstract `PulsarityMessageBase` subclass with `attributes` reverse relation, `get_by_id_with_attributes(id_)`, and `iterable_to_message(iterable)`. |
-| `ProtobufValue` | `_base.py` | Type alias: `bool \| int \| float \| str \| bytes \| date \| time \| datetime \| None` (also accepts `IntEnum`, `IntFlag`, and `StrEnum`). |
+| `AttributeScalar` | `_base.py` | Type alias: `bool \| int \| float \| str \| date \| time \| datetime \| None`. |
+| `TypedValueModel` | `_base.py` | Abstract `PulsarityBase` subclass storing scalar/temporal values in typed nullable columns (`value_type`, `val_bool`, `val_int`, `val_float`, `val_str`, `val_date`, `val_time`, `val_datetime`) for SQL querying and indexing. |
+| `EntityAttributeBase` | `_base.py` | Abstract `TypedValueModel` subclass adding `namespace`, `name`, and `unique_key` for plugin-extensible entity attributes. |
 | `ProtobufField[T]` | `_base.py` | Custom Tortoise `Field` storing serialized Protobuf messages (`BLOB` / `BYTEA` / `LONGBLOB` / `VARBINARY(MAX)`). Filter and queryset-update operations are not supported. |
-| `ProtobufValueField[T]` | `_base.py` | Custom Tortoise `Field` storing typed `ProtobufValue` values as serialized `database_pb2.AttributeValue` bytes, decoding back to native Python types on load. Filter and queryset-update operations are not supported. |
 
 > **Note:** Tortoise's metaclass shadows `__class_getitem__`, so subclasses of
 > `PulsarityRaceBase` cannot specify concrete generic type arguments in the
@@ -76,6 +78,7 @@ erDiagram
 | `User` | `user` | `PulsarityBase` | Argon2 password hashing via executor; `get_authentication_by_uuid()` caches prefetched `roles__permissions` (`alru_cache`, TTL 300s, jitter 60s); `verify_persistant()` ensures default admin user with `SYSTEM_ADMIN` role. | `user.py` |
 | `Role` | `role` | `PulsarityBase` | M2M to `User` (through `user_role`) and `Permission` (through `role_permission`). `verify_persistant()` ensures `SYSTEM_ADMIN` (all permissions) and `UNAUTHENTICATED` (default read permissions). | `role.py` |
 | `Permission` | `permission` | `PulsarityBase` | Populated in `verify_persistant()` from all `UserPermission(StrEnum)` subclasses (built-in `SystemDefaultPerms` has `persistent=True`; plugins can subclass `UserPermission`). | `permission.py` |
+| `SystemAttribute` | `system_attr` | `TypedValueModel` | Stores persistent global plugin/subsystem settings keyed by `(namespace, name)`. | `system_attr.py` |
 
 ---
 
@@ -116,7 +119,7 @@ erDiagram
         int id PK
         int raceformat_id FK
         string name "max 80"
-        blob value "ProtobufValueField"
+        string value_type "TypedValueModel"
     }
 
     RaceClass {
@@ -177,7 +180,7 @@ erDiagram
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `RaceEvent` | `raceevent` | `PulsarityRaceBase` | `RaceEvent` / `RaceEvents` | — | `name` property falls back to `RaceEvent {id}`; sortable by `date`. | `raceevent.py` |
 | `RaceFormat` | `raceformat` | `PulsarityBase` | — | — | Defines timing parameters (`stage_time_sec`, `race_time_sec`, `overtime_sec`, etc.) and `ruleset_id`. | `raceformat.py` |
-| `RulesetField` | `ruleset_field` | `PulsarityMessageBase` | `Attribute` | `(raceformat, name)` | Stores ruleset-specific settings for a `RaceFormat` via `ProtobufValueField`. | `raceformat.py` |
+| `RulesetField` | `ruleset_field` | `TypedValueModel`, `PulsarityMessageBase` | `Attribute` | `(raceformat, name)` | Stores ruleset-specific settings for a `RaceFormat` via typed nullable columns. | `raceformat.py` |
 | `RaceClass` | `raceclass` | `PulsarityRaceBase` | `RaceClass` / `RaceClasses` | `(event, raceclass_num)` | Class-level `asyncio.Lock()` for claiming `raceclass_num`. | `raceclass.py` |
 | `Round` | `round` | `PulsarityRaceBase` | `Round` / `Rounds` | `(raceclass, round_num)` | Class-level `asyncio.Lock()` for claiming `round_num`. | `round.py` |
 | `Heat` | `heat` | `PulsarityRaceBase` | `Heat` / `Heats` | `(round, heat_num)` | Class-level `asyncio.Lock()` for claiming `heat_num`. | `heat.py` |
@@ -188,27 +191,38 @@ erDiagram
 
 ---
 
-## Extensible Attribute Tables (EAV Pattern)
+## Extensible Attribute Tables & Plugin Registry
 
 Most `event` entities support arbitrary per-record typed metadata via a paired
-`*_attr` table. Every attribute model has:
+`*_attr` table inheriting `EntityAttributeBase`, while global persistent
+settings live in `SystemAttribute` (`system` app). Every entity attribute model
+has:
 
+-   `namespace`: `CharField(max_length=64)` (plugin or subsystem namespace)
 -   `name`: `CharField(max_length=80)`
--   `value`: `ProtobufValueField[T]()` (`T: ProtobufValue`)
+-   `unique_key`: `CharField(max_length=512, null=True)` (populated only when
+    `unique=True` and the value is non-`None`)
+-   Typed nullable columns from `TypedValueModel` (`value_type`, `val_bool`,
+    `val_int`, `val_float`, `val_str`, `val_date`, `val_time`, `val_datetime`)
 -   A `ForeignKeyField` to its parent entity with `related_name="attributes"`
--   `unique_together = ((parent_fk, "name"),)`
+-   `unique_together = ((parent_fk, "namespace", "name"), ("namespace", "name", "unique_key"))`
+-   Composite indexes on `("namespace", "name", "val_int")` and
+    `("namespace", "name", "val_str")` on `RaceEventAttribute`,
+    `RaceClassAttribute`, and `PilotAttribute` for SQL lookups
+
+Runtime schemas, validation rules, visibility (`FieldVisibility`), and RBAC
+permissions are managed in memory by `ctx.attribute_registry`
+(`AttributeRegistry` in `backend/pulsarity/_core/database/attributes.py`),
+exposed to plugins through `pulsarity.api.database` (`EntityAttributeStore` /
+`SystemAttributeStore` with sync methods by default and `.aio` async views).
 
 | Attribute Model | Table | Parent Model | FK Field | Base Class | Protobuf Mapping (`database_pb2`) | Source |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `RaceEventAttribute` | `raceevent_attr` | `RaceEvent` | `event` | `PulsarityMessageBase` | `Attribute` | `raceevent.py` |
-| `RaceClassAttribute` | `raceclass_attr` | `RaceClass` | `raceclass` | `PulsarityMessageBase` | `Attribute` | `raceclass.py` |
-| `RoundAttribute` | `round_attr` | `Round` | `round` | `PulsarityMessageBase` | `Attribute` | `round.py` |
-| `HeatAttribute` | `heat_attr` | `Heat` | `heat` | `PulsarityMessageBase` | `Attribute` | `heat.py` |
-| `PilotAttribute` | `pilot_attr` | `Pilot` | `pilot` | `PulsarityMessageBase` | `Attribute` | `pilot.py` |
-| `SlotAttribute` | `slot_attr` | `Slot` | `slot` | `PulsarityBase` | — | `slot.py` |
-| `LapAttribute` | `lap_attr` | `Lap` | `lap` | `PulsarityMessageBase` | — (no `to_message()` implemented) | `lap.py` |
-
-> **Note:** `LapAttribute` is defined in `lap.py` with
-> `related_name="attributes"` on its FK to `Lap`, but `Lap` does not currently
-> declare an `attributes` reverse-relation annotation and `LapAttribute` is not
-> in `pulsarity._core.database.__all__`.
+| `RaceEventAttribute` | `raceevent_attr` | `RaceEvent` | `event` | `EntityAttributeBase`, `PulsarityMessageBase` | `Attribute` | `raceevent.py` |
+| `RaceClassAttribute` | `raceclass_attr` | `RaceClass` | `raceclass` | `EntityAttributeBase`, `PulsarityMessageBase` | `Attribute` | `raceclass.py` |
+| `RoundAttribute` | `round_attr` | `Round` | `round` | `EntityAttributeBase`, `PulsarityMessageBase` | `Attribute` | `round.py` |
+| `HeatAttribute` | `heat_attr` | `Heat` | `heat` | `EntityAttributeBase`, `PulsarityMessageBase` | `Attribute` | `heat.py` |
+| `PilotAttribute` | `pilot_attr` | `Pilot` | `pilot` | `EntityAttributeBase`, `PulsarityMessageBase` | `Attribute` | `pilot.py` |
+| `SlotAttribute` | `slot_attr` | `Slot` | `slot` | `EntityAttributeBase` | — | `slot.py` |
+| `LapAttribute` | `lap_attr` | `Lap` | `lap` | `EntityAttributeBase` | — | `lap.py` |
+| `SystemAttribute` | `system_attr` | — (`system` DB) | — | `TypedValueModel` | — | `system_attr.py` |

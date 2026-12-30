@@ -232,7 +232,8 @@ function toValueUpdateOneof(update: UIValueUpdate):
 			readonly value: Extract<UIValueUpdate, { kind: "datetime" }>["value"];
 	  }
 	| { readonly case: "optionId"; readonly value: number }
-	| { readonly case: "customValue"; readonly value: string } {
+	| { readonly case: "customValue"; readonly value: string }
+	| { readonly case: "clear"; readonly value: boolean } {
 	switch (update.kind) {
 		case "text":
 			return { case: "text", value: update.value };
@@ -246,6 +247,8 @@ function toValueUpdateOneof(update: UIValueUpdate):
 			return { case: "optionId", value: update.value };
 		case "customValue":
 			return { case: "customValue", value: update.value };
+		case "clear":
+			return { case: "clear", value: true };
 	}
 }
 

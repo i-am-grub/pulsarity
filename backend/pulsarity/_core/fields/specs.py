@@ -131,9 +131,11 @@ class BoolFieldSpec:
 
     display_name: str
     description: str | None = None
+    nullable: bool = False
 
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
+        validate_bool_value(self.nullable, name="nullable")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -146,11 +148,13 @@ class IntFieldSpec:
     max: int | None = None
     step: int | None = None
     use_slider: bool = False
+    nullable: bool = False
 
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
         validate_int_constraints(min=self.min, max=self.max, step=self.step)
         validate_bool_value(self.use_slider, name="use_slider")
+        validate_bool_value(self.nullable, name="nullable")
 
         if self.use_slider and (self.min is None or self.max is None):
             msg = "use_slider requires both min and max"
@@ -167,11 +171,13 @@ class FloatFieldSpec:
     max: float | None = None
     step: float | None = None
     use_slider: bool = False
+    nullable: bool = False
 
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
         validate_float_constraints(min=self.min, max=self.max, step=self.step)
         validate_bool_value(self.use_slider, name="use_slider")
+        validate_bool_value(self.nullable, name="nullable")
 
         if self.use_slider and (self.min is None or self.max is None):
             msg = "use_slider requires both min and max"
@@ -186,10 +192,12 @@ class StrFieldSpec:
     description: str | None = None
     max_length: int | None = None
     text_format: TextFormat = TextFormat.PLAIN
+    nullable: bool = False
 
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
         validate_str_constraints(max_length=self.max_length)
+        validate_bool_value(self.nullable, name="nullable")
 
         if not isinstance(self.text_format, TextFormat):
             msg = "text_format must be a TextFormat member"
@@ -202,9 +210,11 @@ class DateFieldSpec:
 
     display_name: str
     description: str | None = None
+    nullable: bool = False
 
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
+        validate_bool_value(self.nullable, name="nullable")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -213,9 +223,11 @@ class TimeFieldSpec:
 
     display_name: str
     description: str | None = None
+    nullable: bool = False
 
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
+        validate_bool_value(self.nullable, name="nullable")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -224,9 +236,11 @@ class DatetimeFieldSpec:
 
     display_name: str
     description: str | None = None
+    nullable: bool = False
 
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
+        validate_bool_value(self.nullable, name="nullable")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -236,9 +250,11 @@ class EnumFieldSpec:
     display_name: str
     enum_type: type[Enum] | None = None
     description: str | None = None
+    nullable: bool = False
 
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
+        validate_bool_value(self.nullable, name="nullable")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -250,10 +266,12 @@ class ChoiceFieldSpec[T: ChoiceValue]:
     value_type: type[Any] | None = None
     description: str | None = None
     allow_custom: bool = False
+    nullable: bool = False
 
     def __post_init__(self) -> None:
         validate_display_name(self.display_name)
         validate_bool_value(self.allow_custom, name="allow_custom")
+        validate_bool_value(self.nullable, name="nullable")
 
         if callable(self.choices):
             return
@@ -397,7 +415,7 @@ _FIELD_VALIDATORS: dict[type[FieldSpec], Callable[[Any, object], FieldValue]] = 
 }
 
 
-def validate_field_value(spec: FieldSpec, value: object) -> FieldValue:
+def validate_field_value(spec: FieldSpec, value: object) -> FieldValue | None:
     """Validate and normalize a single field value against its specification.
 
     Note:
@@ -408,13 +426,22 @@ def validate_field_value(spec: FieldSpec, value: object) -> FieldValue:
 
     Args:
         spec: The field specification.
-        value: The candidate value.
+        value: The candidate value (or `None` when `spec.nullable` is `True`).
 
     Returns:
-        The validated (and normalized, for float/int) value.
+        The validated (and normalized, for float/int) value, or `None` when
+        `value is None` and `spec.nullable` is `True`.
 
     Raises:
-        TypeError: If the value has an incompatible type.
+        TypeError: If the value has an incompatible type or is `None` for a
+            non-nullable field.
         ValueError: If the value violates bounds, length, or choice constraints.
     """
+    if value is None:
+        if spec.nullable:
+            return None
+
+        msg = f"{spec.display_name} cannot be None"
+        raise TypeError(msg)
+
     return _FIELD_VALIDATORS[type(spec)](spec, value)
