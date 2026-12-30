@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 type SerializedFieldValue = (
-    bool | int | float | str | bytes | dt.date | dt.time | dt.datetime
+    bool | int | float | str | bytes | dt.date | dt.time | dt.datetime | None
 )
 
 
@@ -102,7 +102,7 @@ def validate_schema_values(
     values: Mapping[str, object],
     *,
     resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
-) -> dict[str, FieldValue]:
+) -> dict[str, FieldValue | None]:
     """Validate a mapping of field values synchronously.
 
     Args:
@@ -121,7 +121,7 @@ def validate_schema_values(
             `allow_custom=False` was not pre-resolved in `resolved_choices`.
     """
     specs = get_field_specs(schema)
-    validated: dict[str, FieldValue] = {}
+    validated: dict[str, FieldValue | None] = {}
 
     for key, raw_val in values.items():
         if key not in specs:
@@ -132,7 +132,8 @@ def validate_schema_values(
         val = validate_field_value(spec, raw_val)
 
         if (
-            isinstance(spec, ChoiceFieldSpec)
+            val is not None
+            and isinstance(spec, ChoiceFieldSpec)
             and is_choice_provider(spec.choices)
             and not spec.allow_custom
         ):
@@ -178,7 +179,7 @@ def build_schema_instance[T: FieldSchema](
         TypeError: If a value has the wrong type or a required field is missing.
     """
     specs = get_field_specs(schema)
-    validated: dict[str, FieldValue] = {}
+    validated: dict[str, FieldValue | None] = {}
 
     for key, raw_val in values.items():
         spec = specs.get(key)
@@ -220,7 +221,7 @@ def apply_schema_updates[T: FieldSchema](
         TypeError: If a value has an incompatible type.
     """
     specs = get_field_specs(current)
-    validated: dict[str, FieldValue] = {}
+    validated: dict[str, FieldValue | None] = {}
 
     for key, raw_val in updates.items():
         spec = specs.get(key)
@@ -258,6 +259,9 @@ def serialize_field_value(value: object) -> SerializedFieldValue:
         TypeError: If `value` (or an unwrapped `Enum` value) has an unsupported
             type.
     """
+    if value is None:
+        return None
+
     current = value
 
     while isinstance(current, Enum):
@@ -293,7 +297,7 @@ def serialize_schema_values(schema: FieldSchema) -> dict[str, SerializedFieldVal
     return {name: serialize_field_value(getattr(schema, name)) for name in specs}
 
 
-def deserialize_field_value(spec: FieldSpec, raw: object) -> FieldValue:
+def deserialize_field_value(spec: FieldSpec, raw: object) -> FieldValue | None:
     """Coerce and validate a stored primitive value against a `FieldSpec`.
 
     For `EnumFieldSpec`, converts raw stored enum values back into members of
@@ -305,14 +309,19 @@ def deserialize_field_value(spec: FieldSpec, raw: object) -> FieldValue:
         raw: Raw stored value (or already-typed domain value).
 
     Returns:
-        The coerced and validated domain value.
+        The coerced and validated domain value, or `None` when `raw is None`
+        and `spec.nullable` is `True`.
 
     Raises:
         TypeError: If `spec` is an unbound `EnumFieldSpec` or `ChoiceFieldSpec`,
-            or if `raw` has an incompatible or unhashable type.
+            if `raw` is `None` for a non-nullable field, or if `raw` has an
+            incompatible or unhashable type.
         ValueError: If `raw` is not a valid enum member or violates spec
             constraints.
     """
+    if raw is None:
+        return validate_field_value(spec, None)
+
     candidate = raw
 
     if isinstance(spec, EnumFieldSpec):
@@ -340,7 +349,7 @@ def deserialize_schema_values(
     values: Mapping[str, object],
     *,
     ignore_invalid: bool = False,
-) -> dict[str, FieldValue]:
+) -> dict[str, FieldValue | None]:
     """Coerce and validate stored field values for a `@field_schema`.
 
     Args:
@@ -359,7 +368,7 @@ def deserialize_schema_values(
             `ignore_invalid=False`.
     """
     specs = get_field_specs(schema)
-    deserialized: dict[str, FieldValue] = {}
+    deserialized: dict[str, FieldValue | None] = {}
 
     for key, raw_val in values.items():
         spec = specs.get(key)

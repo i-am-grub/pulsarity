@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING
 from tortoise import fields
 from tortoise.models import Model
 
-from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
+from pulsarity._core.database._base import PulsarityBase
 
 if TYPE_CHECKING:
     from pulsarity._core.database.role import Role
 
 
-class Permission(_PulsarityBase):
+class Permission(PulsarityBase):
     """Role for the application."""
 
     class Meta(Model.Meta):

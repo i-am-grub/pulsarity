@@ -20,6 +20,7 @@ from pulsarity._core.database import (
     setup_default_objects,
 )
 from pulsarity._core.database import user as user_mod
+from pulsarity._core.database.attributes import AttributeRegistry
 from pulsarity._core.events import EventBroker
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RulesetRegistry
@@ -57,6 +58,7 @@ async def authenticate_client(client: AsyncClient, auth_id_hex: str) -> None:
 
 # Populate registries prior to test collection so top-level plugin/native imports
 # that run @register_ruleset / @register_timer succeed before fixtures execute.
+ctx.attribute_registry = AttributeRegistry()
 ctx.ruleset_registry = RulesetRegistry()
 ctx.timer_registry = TimerRegistry()
 
@@ -66,6 +68,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     """Set up and tear down the application context."""
     ctx.evt_loop = asyncio.get_running_loop()
     auth_routes.auth_rate_limiter = AuthRateLimiter()
+    ctx.attribute_registry = AttributeRegistry()
     ctx.event_broker = EventBroker()
     ctx.race_manager = RaceManager()
     ctx.ruleset_registry = RulesetRegistry()
@@ -79,6 +82,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
 
     await background.shutdown(5)
     User.get_authentication_by_uuid.cache_clear()
+    ctx.attribute_registry.clear()
     ctx.ruleset_registry.clear()
     ctx.timer_registry.clear()
     ctx.ui_registry.clear()

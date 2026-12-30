@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Self, override
 
-from tortoise import Model, fields
+from tortoise import fields
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
-from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
-from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
+from pulsarity._core.database._base import (
+    EntityAttributeBase,
+    PulsarityMessageBase,
+    PulsarityRaceBase,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -19,34 +21,38 @@ if TYPE_CHECKING:
     from pulsarity._core.database.slot import Slot
 
 
-class HeatAttribute[T: ProtobufValue](_PulsarityMessageBase):
-    """Unique and stored individually stored values for each heat."""
+class HeatAttribute(EntityAttributeBase, PulsarityMessageBase):
+    """Typed, namespaced attribute values stored for each heat."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "heat_attr"
-        unique_together = (("heat", "name"),)
+        unique_together = (
+            ("heat", "namespace", "name"),
+            ("namespace", "name", "unique_key"),
+        )
 
-    name = fields.CharField(max_length=80)
     heat: fields.ForeignKeyRelation[Heat] = fields.ForeignKeyField(
         "event.Heat",
         related_name="attributes",
     )
-    value = ProtobufValueField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:
-        return database_pb2.Attribute(name=self.name)
+        attr_name = f"{self.namespace}:{self.name}" if self.namespace else self.name
+        return database_pb2.Attribute(name=attr_name)
 
 
-class Heat(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
+class Heat(PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """Database content for race heats."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "heat"
         unique_together = (("round", "heat_num"),)
@@ -65,7 +71,7 @@ class Heat(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """The slots assigned to the heat"""
     completed = fields.BooleanField(default=False)
     """Whether the heat has been completed or not"""
-    attributes: fields.ReverseRelation[HeatAttribute[ProtobufValue]]
+    attributes: fields.ReverseRelation[HeatAttribute]
     """The attributes assigned to the heat"""
 
     @override

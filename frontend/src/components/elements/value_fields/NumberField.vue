@@ -42,6 +42,9 @@
 	function onChange(event: Event): void {
 		const raw = (event.target as HTMLInputElement).value.trim();
 		if (raw === "") {
+			if (field.nullable) {
+				emit("update", { kind: "clear" });
+			}
 			return;
 		}
 		const parsed = Number(raw);

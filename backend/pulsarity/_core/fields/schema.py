@@ -1,10 +1,21 @@
 """Schema base class, `@field_schema` decorator, and spec introspection."""
 
 import datetime as dt
+import types
 from dataclasses import MISSING, dataclass, fields, is_dataclass, replace
 from enum import Enum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, dataclass_transform, get_type_hints
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    ClassVar,
+    Union,
+    dataclass_transform,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 from pulsarity._core.fields.specifiers import (
     FIELD_SPEC_KEY,
@@ -61,6 +72,50 @@ _SIMPLE_SPEC_TYPES: dict[type[FieldSpec], type[Any]] = {
 }
 
 
+def _unwrap_field_annotation(field_name: str, ann: Any, *, nullable: bool) -> Any:
+    """Unwrap `Annotated[...]` and validate `T | None` against `nullable`.
+
+    Args:
+        field_name: Name of the schema field being validated.
+        ann: Resolved type annotation for `field_name`.
+        nullable: Whether the field spec allows `None`.
+
+    Returns:
+        The underlying non-`None` type annotation.
+
+    Raises:
+        TypeError: If the annotation's nullability does not match `nullable`.
+    """
+    while get_origin(ann) is Annotated:
+        ann = get_args(ann)[0]
+
+    origin = get_origin(ann)
+
+    if origin in (Union, types.UnionType):
+        args = get_args(ann)
+        has_none = type(None) in args
+        non_none = [arg for arg in args if arg is not type(None)]
+
+        if nullable and has_none and len(non_none) == 1:
+            return non_none[0]
+
+        if not nullable and has_none:
+            msg = (
+                f"Field '{field_name}' has nullable=False and cannot be "
+                "annotated with None"
+            )
+            raise TypeError(msg)
+
+    if nullable:
+        msg = (
+            f"Field '{field_name}' has nullable=True and must be annotated "
+            "as '<type> | None'"
+        )
+        raise TypeError(msg)
+
+    return ann
+
+
 def _bind_and_validate_spec(
     field_name: str, raw_spec: FieldSpec, ann: Any
 ) -> FieldSpec:
@@ -79,18 +134,20 @@ def _bind_and_validate_spec(
             choices have incompatible types.
         ValueError: If static choices contain duplicates or empty labels.
     """
+    base_ann = _unwrap_field_annotation(field_name, ann, nullable=raw_spec.nullable)
+
     if isinstance(raw_spec, EnumFieldSpec):
-        if not (isinstance(ann, type) and issubclass(ann, Enum)):
+        if not (isinstance(base_ann, type) and issubclass(base_ann, Enum)):
             msg = (
                 f"Field '{field_name}' uses enum_field() and must be annotated "
                 "with an Enum subclass"
             )
             raise TypeError(msg)
 
-        return replace(raw_spec, enum_type=ann)
+        return replace(raw_spec, enum_type=base_ann)
 
     if isinstance(raw_spec, ChoiceFieldSpec):
-        if ann not in (str, int, float):
+        if base_ann not in (str, int, float):
             msg = (
                 f"Field '{field_name}' uses choice_field() and must be annotated as "
                 "str, int, or float"
@@ -98,13 +155,13 @@ def _bind_and_validate_spec(
             raise TypeError(msg)
 
         if not is_choice_provider(raw_spec.choices):
-            validate_static_choices(raw_spec.choices, ann)
+            validate_static_choices(raw_spec.choices, base_ann)
 
-        return replace(raw_spec, value_type=ann)
+        return replace(raw_spec, value_type=base_ann)
 
     expected = _SIMPLE_SPEC_TYPES[type(raw_spec)]
 
-    if ann is not expected:
+    if base_ann is not expected:
         msg = f"Field '{field_name}' must be annotated as {expected.__name__}"
         raise TypeError(msg)
 
@@ -144,7 +201,7 @@ def field_schema[T](cls: type[T]) -> type[T]:
         ValueError: If any field default violates its specification constraints.
     """
     dc = dataclass(frozen=True, slots=True, kw_only=True)(cls)
-    annotations = get_type_hints(dc)
+    annotations = get_type_hints(dc, include_extras=True)
     specs: dict[str, FieldSpec] = {}
 
     for f in fields(dc):

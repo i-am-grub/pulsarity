@@ -2,7 +2,13 @@ import { create } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
-import { FieldType, UIValueFieldSchema } from "@/protobuf/ui_pb";
+import {
+	FieldType,
+	NumberFieldDataSchema,
+	SelectFieldDataSchema,
+	TextFieldDataSchema,
+	UIValueFieldSchema,
+} from "@/protobuf/ui_pb";
 import ValueField from "./ValueField.vue";
 
 const FIELD_TYPE_CONTROLS = [
@@ -641,5 +647,104 @@ describe("ValueField.vue", () => {
 		expect(input.attributes("aria-describedby")).toContain(
 			alert.attributes("id"),
 		);
+	});
+
+	it("emits clear updates for nullable controls across field types", async () => {
+		const numField = create(UIValueFieldSchema, {
+			elementId: 1,
+			visible: true,
+			fieldType: FieldType.NUMBER,
+			label: "Limit",
+			nullable: true,
+			value: {
+				case: "number",
+				value: create(NumberFieldDataSchema, { value: 5, integerOnly: true }),
+			},
+		});
+		const numWrapper = mount(ValueField, { props: { field: numField } });
+		await numWrapper.get("input").setValue("");
+		expect(numWrapper.emitted("update")?.[0]).toEqual([{ kind: "clear" }]);
+
+		const dateField = create(UIValueFieldSchema, {
+			elementId: 2,
+			visible: true,
+			fieldType: FieldType.DATE,
+			label: "Joined",
+			nullable: true,
+			value: { case: undefined, value: undefined },
+		});
+		const dateWrapper = mount(ValueField, { props: { field: dateField } });
+		await dateWrapper.get("input").setValue("");
+		expect(dateWrapper.emitted("update")?.[0]).toEqual([{ kind: "clear" }]);
+
+		const selectField = create(UIValueFieldSchema, {
+			elementId: 3,
+			visible: true,
+			fieldType: FieldType.SELECT,
+			label: "Tier",
+			nullable: true,
+			value: {
+				case: "select",
+				value: create(SelectFieldDataSchema, {
+					mapping: { 0: "Pro" },
+					selected: 0,
+				}),
+			},
+		});
+		const selectWrapper = mount(ValueField, { props: { field: selectField } });
+		await selectWrapper.get("select").setValue("");
+		expect(selectWrapper.emitted("update")?.[0]).toEqual([{ kind: "clear" }]);
+
+		const boolField = create(UIValueFieldSchema, {
+			elementId: 4,
+			visible: true,
+			fieldType: FieldType.CHECKBOX,
+			label: "Opt-in",
+			nullable: true,
+			value: { case: "boolean", value: true },
+		});
+		const boolWrapper = mount(ValueField, { props: { field: boolField } });
+		const boolSelect = boolWrapper.get("select");
+		await boolSelect.setValue("false");
+		await boolSelect.setValue("");
+		expect(boolWrapper.emitted("update")).toEqual([
+			[{ kind: "boolean", value: false }],
+			[{ kind: "clear" }],
+		]);
+
+		const textField = create(UIValueFieldSchema, {
+			elementId: 5,
+			visible: true,
+			fieldType: FieldType.TEXT,
+			label: "Nickname",
+			nullable: true,
+			value: {
+				case: "text",
+				value: create(TextFieldDataSchema, { value: "Ace" }),
+			},
+		});
+		const textWrapper = mount(ValueField, { props: { field: textField } });
+		await textWrapper.get('button[type="button"]').trigger("click");
+		expect(textWrapper.emitted("update")?.[0]).toEqual([{ kind: "clear" }]);
+
+		const rangeField = create(UIValueFieldSchema, {
+			elementId: 6,
+			visible: true,
+			fieldType: FieldType.RANGE,
+			label: "Power",
+			nullable: true,
+			value: {
+				case: "number",
+				value: create(NumberFieldDataSchema, {
+					value: 50,
+					min: 0,
+					max: 100,
+					integerOnly: true,
+				}),
+			},
+		});
+		const rangeWrapper = mount(ValueField, { props: { field: rangeField } });
+		await rangeWrapper.get('button[type="button"]').trigger("click");
+		expect(rangeWrapper.emitted("update")?.[0]).toEqual([{ kind: "clear" }]);
 	});
 });

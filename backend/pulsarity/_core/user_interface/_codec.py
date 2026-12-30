@@ -83,7 +83,7 @@ type _ValueDecoder = Callable[
         ui_pb2.UIValueUpdateRequest | ui_pb2.UIFormValue,
         Mapping[int, SelectOption],
     ],
-    FieldValue,
+    FieldValue | None,
 ]
 
 
@@ -142,6 +142,10 @@ def validate_choice_options(
             raise TypeError(msg)
 
         validated_val = validate_field_value(spec, item.value)
+
+        if validated_val is None:
+            msg = "Choice option value cannot be None"
+            raise TypeError(msg)
 
         if any(values_equal(opt.value, validated_val) for opt in staged):
             msg = f"Duplicate choice value: {validated_val!r}"
@@ -335,11 +339,14 @@ def _coerce_custom_choice_value(
 
 def _encode_bool(
     message: ui_pb2.UIValueField,
-    _spec: BoolFieldSpec,
+    spec: BoolFieldSpec,
     value: FieldValue | None,
     _options: Mapping[int, SelectOption],
 ) -> None:
-    """Populate `message.boolean` from `value`."""
+    """Populate `message.boolean` from `value`, leaving unset when nullable `None`."""
+    if spec.nullable and value is None:
+        return
+
     message.boolean = bool(value)
 
 
@@ -466,6 +473,7 @@ def encode_value_field(
         label=spec.display_name,
         description=spec.description,
         disabled=meta.disabled,
+        nullable=spec.nullable,
         field_type=field_type,
     )
     encoder(message, spec, value, options if options is not None else {})
@@ -586,25 +594,36 @@ def decode_protobuf_value(
     message: ui_pb2.UIValueUpdateRequest | ui_pb2.UIFormValue,
     *,
     options: Mapping[int, SelectOption] | None = None,
-) -> FieldValue:
+) -> FieldValue | None:
     """Decode a protobuf `oneof` payload into a Python domain value for `spec`.
 
     Args:
         spec: Bound `FieldSpec` describing expected wire variant and type.
         which: Active oneof field name (`"text"`, `"boolean"`, `"number"`,
-            `"datetime"`, `"option_id"`, or `"custom_value"`).
+            `"datetime"`, `"option_id"`, `"custom_value"`, or `"clear"`).
         message: Source `UIValueUpdateRequest` or `UIFormValue` message.
         options: Select option mapping for `EnumFieldSpec` / `ChoiceFieldSpec`.
 
     Returns:
-        Decoded Python domain value (not yet range/constraint-validated by
-        `validate_field_value`).
+        Decoded Python domain value (or `None` for `"clear"`), not yet
+        range/constraint-validated by `validate_field_value`.
 
     Raises:
         TypeError: If `spec` is unsupported or `which` does not match `spec`.
-        ValueError: If numeric, temporal, option ID, or custom choice values
-            are invalid.
+        ValueError: If numeric, temporal, option ID, custom choice, or clear
+            values are invalid.
     """
+    if which == "clear":
+        if not message.clear:
+            msg = "Clear update must be True"
+            raise ValueError(msg)
+
+        if not spec.nullable:
+            msg = f"{spec.display_name} is not nullable"
+            raise ValueError(msg)
+
+        return None
+
     decoder = _VALUE_DECODERS.get(type(spec))
 
     if decoder is None:

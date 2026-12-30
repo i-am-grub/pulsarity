@@ -27,10 +27,17 @@
 		field.value.case === "text" ? field.value.value : undefined,
 	);
 	const isDisabled = computed(() => disabled || field.disabled);
+	const canClear = computed(
+		() => field.nullable && textData.value?.value !== undefined,
+	);
 
 	function onChange(event: Event): void {
 		const target = event.target as HTMLInputElement;
 		emit("update", { kind: "text", value: target.value });
+	}
+
+	function onClear(): void {
+		emit("update", { kind: "clear" });
 	}
 </script>
 
@@ -52,6 +59,16 @@
 				:aria-invalid="invalid || undefined"
 				@change="onChange"
 			/>
+		</template>
+		<template v-if="canClear" #suffix>
+			<button
+				type="button"
+				:disabled="isDisabled"
+				:aria-label="`Clear ${field.label}`"
+				@click="onClear"
+			>
+				Clear
+			</button>
 		</template>
 	</FieldWrapper>
 </template>

@@ -12,6 +12,7 @@ from pulsarity._core.utils.env import EnvironmentType
 if TYPE_CHECKING:
     from asyncio import AbstractEventLoop
 
+    from pulsarity._core.database.attributes import AttributeRegistry
     from pulsarity._core.events import EventBroker
     from pulsarity._core.race.manager import RaceManager
     from pulsarity._core.race.ruleset import RulesetRegistry
@@ -31,6 +32,7 @@ race_manager: RaceManager
 timer_manager: TimerInterfaceManager
 
 # Registries
+attribute_registry: AttributeRegistry
 ruleset_registry: RulesetRegistry
 timer_registry: TimerRegistry
 ui_registry: UIRegistry

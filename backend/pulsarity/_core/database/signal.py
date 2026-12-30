@@ -7,14 +7,13 @@ from typing import TYPE_CHECKING, Self
 from tortoise import Model, fields
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import ProtobufField
-from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
+from pulsarity._core.database._base import ProtobufField, PulsarityBase
 
 if TYPE_CHECKING:
     from pulsarity._core.database.slot import Slot
 
 
-class SignalHistory(_PulsarityBase):
+class SignalHistory(PulsarityBase):
     """Time series context for slot."""
 
     class Meta(Model.Meta):

@@ -69,6 +69,15 @@
 			emit("update", { kind: "number", value: parsed });
 		}
 	}
+
+	const canClear = computed(
+		() => field.nullable && numberData.value?.value !== undefined,
+	);
+
+	function onClear(): void {
+		draftValue.value = undefined;
+		emit("update", { kind: "clear" });
+	}
 </script>
 
 <template>
@@ -95,6 +104,15 @@
 		</template>
 		<template #suffix>
 			<output :for="inputId">{{ displayValue }}</output>
+			<button
+				v-if="canClear"
+				type="button"
+				:disabled="isDisabled"
+				:aria-label="`Clear ${field.label}`"
+				@click="onClear"
+			>
+				Clear
+			</button>
 		</template>
 	</FieldWrapper>
 </template>

@@ -75,6 +75,11 @@ inheritance and immutable updates via `dataclasses.replace()`.
 | `enum_field(...)` | `EnumFieldSpec` | `Enum` subclass | Exact `Enum` subclass bound from annotation |
 | `choice_field(...)` | `ChoiceFieldSpec[T]` | `str \| int \| float` | Static `Sequence[FieldChoice[T]]` or sync/async `ChoiceProvider[T]`, `allow_custom` |
 
+-   **Nullable fields (`nullable=True`):** All nine `*_field()` specifiers
+    accept `nullable: bool = False`. When `nullable=True`, the field must be
+    annotated as `T | None` (optionally wrapped in `typing.Annotated[...]`),
+    `validate_field_value()` accepts `None`, and UI/form projections encode and
+    decode `clear=True` updates cleanly.
 -   **Eager definition-time validation:** Constructors reject blank
     `display_name` values, `min > max`, `step <= 0`, `use_slider=True` without
     both `min` and `max`, negative `max_length`, invalid `text_format`,

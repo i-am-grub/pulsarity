@@ -132,10 +132,10 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
         return self._value
 
     @value.setter
-    def value(self, val: FieldValue) -> None:
+    def value(self, val: FieldValue | None) -> None:
         self.set_value(val)
 
-    def _validate_value(self, value: object) -> FieldValue:
+    def _validate_value(self, value: object) -> FieldValue | None:
         """Validate and normalize `value` against `self.spec`."""
         return validate_field_value(self.spec, value)
 
@@ -153,7 +153,7 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
             if publish:
                 self.publish_update_event()
 
-    def set_value(self, val: object, *, publish: bool = True) -> FieldValue:
+    def set_value(self, val: object, *, publish: bool = True) -> FieldValue | None:
         """Validate against `spec` and set the field value on the server.
 
         Args:
@@ -225,7 +225,7 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
         self,
         which: str,
         message: ui_pb2.UIValueUpdateRequest | ui_pb2.UIFormValue,
-    ) -> FieldValue:
+    ) -> FieldValue | None:
         """Decode a protobuf value oneof payload into a Python domain value."""
         return codec_decode_protobuf_value(
             self.spec,
@@ -278,17 +278,21 @@ class UIBoolField(UIValueField[BoolFieldSpec]):
         auto_register: bool,
         default: FieldValue | None,
     ) -> None:
-        super().__post_init__(auto_register, False if default is None else default)
+        initial = False if default is None and not self.spec.nullable else default
+        super().__post_init__(auto_register, initial)
 
     @property
     @override
-    def value(self) -> bool:
-        """Current boolean value (always `True` or `False`)."""
+    def value(self) -> bool | None:
+        """Current boolean value (`None` when nullable and unset)."""
+        if self._value is None:
+            return None
+
         return bool(self._value)
 
     @value.setter
     @override
-    def value(self, val: FieldValue) -> None:
+    def value(self, val: FieldValue | None) -> None:
         self.set_value(val)
 
 
@@ -366,9 +370,12 @@ class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
         )
 
     @override
-    def _validate_value(self, value: object) -> FieldValue:
+    def _validate_value(self, value: object) -> FieldValue | None:
         """Validate `value` against `self.spec` and active static options."""
         validated = super()._validate_value(value)
+
+        if validated is None:
+            return None
 
         if (
             isinstance(self.spec, ChoiceFieldSpec)

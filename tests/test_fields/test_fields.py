@@ -3,7 +3,7 @@
 import datetime as dt
 from dataclasses import FrozenInstanceError, replace
 from enum import Enum, IntEnum, StrEnum, auto
-from typing import Any
+from typing import Annotated, Any
 
 import pytest
 from pulsarity._core.fields import (
@@ -873,8 +873,10 @@ def test_serialize_and_deserialize_field_and_schema_values() -> None:
     assert type(serialize_field_value(_IntMode.TWO)) is int
     assert serialize_field_value(_NestedOuter.OUTER) == "inner_val"
 
+    assert serialize_field_value(None) is None
+
     with pytest.raises(TypeError, match="Unsupported serialized field value type"):
-        serialize_field_value(None)
+        serialize_field_value(object())
 
     with pytest.raises(TypeError, match="Unsupported serialized field value type"):
         serialize_field_value(_BadEnum.BAD)
@@ -943,3 +945,84 @@ def test_serialize_and_deserialize_field_and_schema_values() -> None:
         ignore_invalid=True,
     )
     assert tolerant == {"label": "kept"}
+
+
+def test_nullable_fields_across_specifiers_and_runtime() -> None:
+    """nullable=True supports None across specifiers, annotations, and codecs."""
+
+    @field_schema
+    class _NullableSchema(FieldSchema):
+        flag: Annotated[bool | None, "meta"] = bool_field(
+            default=None, display_name="Flag", nullable=True
+        )
+        count: int | None = int_field(
+            default=None, display_name="Count", min=1, nullable=True
+        )
+        gain: float | None = float_field(
+            default=None, display_name="Gain", min=0.0, nullable=True
+        )
+        label: str | None = str_field(
+            default=None, display_name="Label", max_length=10, nullable=True
+        )
+        day: dt.date | None = date_field(
+            default=None, display_name="Day", nullable=True
+        )
+        at: dt.time | None = time_field(default=None, display_name="At", nullable=True)
+        stamp: dt.datetime | None = datetime_field(
+            default=None, display_name="Stamp", nullable=True
+        )
+        band: _Band | None = enum_field(
+            default=None, display_name="Band", nullable=True
+        )
+        choice: str | None = choice_field(
+            default=None,
+            display_name="Choice",
+            choices=(FieldChoice("A", "a"),),
+            nullable=True,
+        )
+
+    inst = _NullableSchema()
+    assert serialize_schema_values(inst) == {
+        "flag": None,
+        "count": None,
+        "gain": None,
+        "label": None,
+        "day": None,
+        "at": None,
+        "stamp": None,
+        "band": None,
+        "choice": None,
+    }
+
+    specs = get_field_specs(_NullableSchema)
+    assert deserialize_field_value(specs["band"], None) is None
+    assert validate_field_value(specs["count"], None) is None
+    assert validate_field_value(specs["count"], 5) == 5
+
+    updated, changed = apply_schema_updates(inst, {"count": 3, "band": _Band.RACE})
+    assert changed == frozenset({"count", "band"})
+    assert updated.count == 3
+    assert updated.band is _Band.RACE
+
+    cleared, changed2 = apply_schema_updates(updated, {"count": None})
+    assert changed2 == frozenset({"count"})
+    assert cleared.count is None
+
+    rebuilt = build_schema_instance(_NullableSchema, {"count": None, "flag": True})
+    assert rebuilt.count is None
+    assert rebuilt.flag is True
+
+    with pytest.raises(TypeError, match="cannot be None"):
+        validate_field_value(IntFieldSpec(display_name="Strict"), None)
+
+    with pytest.raises(TypeError, match=r"must be annotated as '<type> \| None'"):
+
+        @field_schema
+        class _BadNullableAnn(FieldSchema):
+            x: int = int_field(default=None, display_name="X", nullable=True)  # ty: ignore[invalid-assignment]
+
+    with pytest.raises(TypeError, match="nullable=False and cannot be annotated"):
+
+        @field_schema
+        class _BadNonNullableAnn(FieldSchema):
+            x: int | None = int_field(default=1, display_name="X")

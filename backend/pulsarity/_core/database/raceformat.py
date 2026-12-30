@@ -5,20 +5,22 @@ from __future__ import annotations
 from typing import override
 
 from tortoise import fields
-from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
-from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
-from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
+from pulsarity._core.database._base import (
+    PulsarityBase,
+    PulsarityMessageBase,
+    TypedValueModel,
+)
 
 
-class RulesetField[T: ProtobufValue](_PulsarityMessageBase):
+class RulesetField(TypedValueModel, PulsarityMessageBase):
     """Unique fields for a race ruleset."""
 
-    class Meta(Model.Meta):
+    class Meta(TypedValueModel.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "ruleset_field"
         unique_together = (("raceformat", "name"),)
@@ -28,19 +30,19 @@ class RulesetField[T: ProtobufValue](_PulsarityMessageBase):
         related_name="ruleset_fields",
     )
     name = fields.CharField(max_length=80)
-    value = ProtobufValueField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:
         return database_pb2.Attribute(name=self.name)
 
 
-class RaceFormat(_PulsarityBase):
+class RaceFormat(PulsarityBase):
     """The properties that govern how a race is conducted."""
 
-    class Meta(Model.Meta):
+    class Meta(TypedValueModel.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "raceformat"
 
@@ -58,5 +60,5 @@ class RaceFormat(_PulsarityBase):
     """Overtime duration in seconds, -1 for unlimited, unused if unlimited_time==True"""
     ruleset_id = fields.CharField(max_length=32)
     """The identifer for the format's ruleset"""
-    ruleset_fields: fields.ReverseRelation[RulesetField[ProtobufValue]]
+    ruleset_fields: fields.ReverseRelation[RulesetField]
     """The fields assigned to the format's ruleset"""

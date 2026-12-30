@@ -22,7 +22,7 @@ from argon2.exceptions import (
 from tortoise import fields
 from tortoise.models import Model
 
-from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
+from pulsarity._core.database._base import PulsarityBase
 from pulsarity._core.database.role import Role
 from pulsarity._core.utils import config
 
@@ -127,7 +127,7 @@ async def _check_password_rehash(pw_hash: str) -> bool:
     )
 
 
-class User(_PulsarityBase):
+class User(PulsarityBase):
     """User for the application."""
 
     class Meta(Model.Meta):

@@ -153,7 +153,7 @@ async def get_raceformat_form(path: LookupParams) -> Response:
 
     initial_values = deserialize_schema_values(
         ruleset.__meta__.fields,
-        {row.name: row.value for row in raceformat.ruleset_fields},
+        {row.name: row.get_value() for row in raceformat.ruleset_fields},
         ignore_invalid=True,
     )
     resolved_choices = (
@@ -188,10 +188,14 @@ async def create_raceformat(request: RaceFormatRequest) -> Response:
 
         if serialized_fields:
             await RulesetField.bulk_create(
-                [
-                    RulesetField(raceformat=raceformat, name=name, value=value)
+                (
+                    RulesetField(
+                        raceformat=raceformat,
+                        name=name,
+                        **RulesetField.encode_value_columns(value),
+                    )
                     for name, value in serialized_fields.items()
-                ]
+                )
             )
 
     return ProtobufResponse(
@@ -231,10 +235,14 @@ async def update_raceformat(
 
         if serialized_fields:
             await RulesetField.bulk_create(
-                [
-                    RulesetField(raceformat=raceformat, name=name, value=value)
+                (
+                    RulesetField(
+                        raceformat=raceformat,
+                        name=name,
+                        **RulesetField.encode_value_columns(value),
+                    )
                     for name, value in serialized_fields.items()
-                ]
+                )
             )
 
     return ProtobufResponse(_raceformat_to_message(raceformat))

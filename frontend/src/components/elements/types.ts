@@ -10,4 +10,5 @@ export type UIValueUpdate =
 	| { readonly kind: "number"; readonly value: number }
 	| { readonly kind: "datetime"; readonly value: Timestamp }
 	| { readonly kind: "optionId"; readonly value: number }
-	| { readonly kind: "customValue"; readonly value: string };
+	| { readonly kind: "customValue"; readonly value: string }
+	| { readonly kind: "clear" };

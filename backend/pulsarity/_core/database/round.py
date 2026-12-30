@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING, Self, override
 
 from tortoise import fields
 from tortoise.functions import Max
-from tortoise.models import Model
 
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
-from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
-from pulsarity._core.database._base import PulsarityRaceBase as _PulsarityRaceBase
+from pulsarity._core.database._base import (
+    EntityAttributeBase,
+    PulsarityMessageBase,
+    PulsarityRaceBase,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -21,34 +22,38 @@ if TYPE_CHECKING:
     from pulsarity._core.database.raceclass import RaceClass
 
 
-class RoundAttribute[T: ProtobufValue](_PulsarityMessageBase):
-    """Unique and stored individually stored values for each round."""
+class RoundAttribute(EntityAttributeBase, PulsarityMessageBase):
+    """Typed, namespaced attribute values stored for each round."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "round_attr"
-        unique_together = (("round", "name"),)
+        unique_together = (
+            ("round", "namespace", "name"),
+            ("namespace", "name", "unique_key"),
+        )
 
-    name = fields.CharField(max_length=80)
     round: fields.ForeignKeyRelation[Round] = fields.ForeignKeyField(
         "event.Round",
         related_name="attributes",
     )
-    value = ProtobufValueField[T]()
 
     @override
     def to_message(self) -> database_pb2.Attribute:
-        return database_pb2.Attribute(name=self.name)
+        attr_name = f"{self.namespace}:{self.name}" if self.namespace else self.name
+        return database_pb2.Attribute(name=attr_name)
 
 
-class Round(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
+class Round(PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """Database content for rounds within a raceclass."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "round"
         unique_together = (("raceclass", "round_num"),)
@@ -65,7 +70,7 @@ class Round(_PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     """The numerical identifier of the round in the raceclass"""
     heats: fields.ReverseRelation[Heat]
     """The heats assigned to the round"""
-    attributes: fields.ReverseRelation[RoundAttribute[ProtobufValue]]
+    attributes: fields.ReverseRelation[RoundAttribute]
     """The attributes assigned to the round"""
 
     @property

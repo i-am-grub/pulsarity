@@ -256,4 +256,54 @@ describe("SchemaForm.vue", () => {
 			value: "Fresh",
 		});
 	});
+
+	it("submits clear=true for nullable fields cleared or initially unset", async () => {
+		const schema = create(UIFormSchemaSchema, {
+			fields: [
+				create(UIFormFieldSchema, {
+					name: "mgp_id",
+					field: create(UIValueFieldSchema, {
+						elementId: 1,
+						visible: true,
+						label: "MultiGP ID",
+						fieldType: FieldType.NUMBER,
+						nullable: true,
+						value: {
+							case: "number",
+							value: create(NumberFieldDataSchema, {
+								value: 42,
+								integerOnly: true,
+							}),
+						},
+					}),
+				}),
+				create(UIFormFieldSchema, {
+					name: "opt_in",
+					field: create(UIValueFieldSchema, {
+						elementId: 2,
+						visible: true,
+						label: "Opt-in",
+						fieldType: FieldType.CHECKBOX,
+						nullable: true,
+						value: { case: undefined, value: undefined },
+					}),
+				}),
+			],
+		});
+
+		wrapper = mount(SchemaForm, { props: { schema } });
+		await wrapper.get('input[type="number"]').setValue("");
+		await wrapper.get("form").trigger("submit");
+
+		const submitted = wrapper.emitted("submit")?.[0]?.[0] as UIFormSubmission;
+		expect(submitted.entries).toHaveLength(2);
+		expect(submitted.entries[0]?.value?.value).toEqual({
+			case: "clear",
+			value: true,
+		});
+		expect(submitted.entries[1]?.value?.value).toEqual({
+			case: "clear",
+			value: true,
+		});
+	});
 });

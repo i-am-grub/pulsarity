@@ -4,40 +4,41 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tortoise import Model, fields
+from tortoise import fields
 
-from pulsarity._core.database._base import ProtobufValue, ProtobufValueField
-from pulsarity._core.database._base import PulsarityBase as _PulsarityBase
-from pulsarity._core.database._base import PulsarityMessageBase as _PulsarityMessageBase
+from pulsarity._core.database._base import EntityAttributeBase, PulsarityBase
 
 if TYPE_CHECKING:
     from pulsarity._core.database.slot import Slot
 
 
-class LapAttribute[T: ProtobufValue](_PulsarityMessageBase):
-    """Unique and stored individually stored values for each event."""
+class LapAttribute(EntityAttributeBase):
+    """Typed, namespaced attribute values stored for each lap."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "lap_attr"
-        unique_together = (("lap", "name"),)
+        unique_together = (
+            ("lap", "namespace", "name"),
+            ("namespace", "name", "unique_key"),
+        )
 
-    name = fields.CharField(max_length=80)
     lap: fields.ForeignKeyRelation[Lap] = fields.ForeignKeyField(
         "event.Lap",
         related_name="attributes",
     )
-    value = ProtobufValueField[T]()
 
 
-class Lap(_PulsarityBase):
+class Lap(PulsarityBase):
     """Database content for race laps."""
 
-    class Meta(Model.Meta):
+    class Meta(EntityAttributeBase.Meta):
         """Tortoise ORM metadata."""
 
+        abstract = False
         app = "event"
         table = "lap"
         unique_together = (("slot", "millis", "timer_index"),)
@@ -48,3 +49,5 @@ class Lap(_PulsarityBase):
     """The time delta from race start"""
     timer_index = fields.IntField()
     """The index of the timer the lap was recorded from"""
+    attributes: fields.ReverseRelation[LapAttribute]
+    """The custom attributes of the lap"""
