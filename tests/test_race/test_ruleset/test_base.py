@@ -159,6 +159,7 @@ def test_safe_race_format_overtime_enabled(
     assert fmt.overtime_enabled is expected
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_safe_race_format_from_format_filters_and_applies_fields() -> None:
     """SafeRaceFormat.from_format keeps valid typed fields and ignores others."""
     ctx.ruleset_registry.register(_StructuralRuleset)
@@ -190,6 +191,7 @@ async def test_safe_race_format_from_format_filters_and_applies_fields() -> None
     )
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_safe_race_format_from_format_ignores_invalid_enum_value() -> None:
     """SafeRaceFormat.from_format falls back to default for invalid stored enums."""
     ctx.ruleset_registry.register(_StructuralRuleset)
@@ -211,6 +213,7 @@ async def test_safe_race_format_from_format_ignores_invalid_enum_value() -> None
     assert safe_fmt.fields == _CustomFields(mode=_SampleRuleMode.STANDARD)
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_safe_race_format_from_format_rejects_bool_as_int_and_out_of_bounds() -> (
     None
 ):
@@ -250,6 +253,7 @@ async def test_safe_race_format_from_format_rejects_bool_as_int_and_out_of_bound
     assert safe_below_min.fields == _CustomFields(goal=3, enabled=True, label="default")
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_safe_race_format_from_format_defaults_when_no_fields() -> None:
     """SafeRaceFormat.from_format uses field defaults when ruleset_fields is empty."""
     ctx.ruleset_registry.register(_StructuralRuleset)
@@ -269,6 +273,7 @@ async def test_safe_race_format_from_format_defaults_when_no_fields() -> None:
     assert safe_fmt.fields == _CustomFields(goal=3, label="default")
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_safe_race_format_from_format_unregistered_ruleset_raises() -> None:
     """SafeRaceFormat.from_format raises KeyError for an unregistered ruleset_id."""
     db_format = await RaceFormat.create(
@@ -470,6 +475,7 @@ def test_ruleset_meta_defaults_to_empty_ruleset_custom_fields() -> None:
     assert ctx.ruleset_registry.get("default_fields") is _DefaultFieldsRuleset
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_structural_ruleset_schedules_via_race_manager() -> None:
     """A structural Protocol ruleset instantiates and runs through RaceManager."""
     register_ruleset(_StructuralRuleset)

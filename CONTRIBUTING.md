@@ -243,19 +243,19 @@ contract between the frontend and backend.
 -   **Quality gates:**
     -   Before committing: run formatting (`uv run ruff format .`).
     -   During development: you may run targeted `pytest` subsets
-        (`uv run pytest tests/...`) for faster feedback, as tests for the race
-        state machine and authentication requests (which include artificial
-        security delays) can take longer to run.
+        (`uv run pytest tests/...`) for faster feedback.
     -   **Test coverage:** Pure functions and deterministic logic must maintain
         100% statement and branch coverage, while impure functions should be
         tested within reason. Check coverage locally with `uv run pytest --cov`.
     -   Before opening a PR: ensure formatting check, linting
         (`uv run ruff check`), type checking (`uv run ty check`), and the full
         unit test suite (`uv run pytest`) pass.
--   **Testing & fixtures:** Reuse the shared `autouse` and domain fixtures in
-    [tests/conftest.py](tests/conftest.py) (database/context lifecycle, HTTP
-    clients, and race domain objects) instead of re-creating app or database
-    state in individual tests.
+-   **Testing & fixtures:** Reuse the shared context, database, HTTP client, and
+    domain fixtures in [tests/conftest.py](tests/conftest.py)
+    (`context_and_cleanup` is `autouse`; `database_init` is opt-in via
+    `@pytest.mark.usefixtures("database_init")` or transitively through
+    `client` and domain fixtures) instead of re-creating app or database state
+    in individual tests.
 
 ### Frontend
 

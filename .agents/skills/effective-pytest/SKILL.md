@@ -70,19 +70,21 @@ def test_best_lap(laps: list[float], expected: float | None) -> None:
 
 Check `tests/conftest.py` before constructing app, database, or domain state:
 
--   **`autouse` setup/teardown:** `context_and_cleanup` populates `ctx`
-    (`evt_loop`, `event_broker`, `race_manager`, `timer_manager`), calls
-    `clear_register()` before and after each test, awaits
-    `background.shutdown(5)`, and clears `User.get_authentication_by_uuid`.
-    `database_init` sets up in-memory SQLite for both `system` and `event`
-    Tortoise apps and seeds default records via `setup_default_objects()`.
+-   **Context & DB setup:** `context_and_cleanup` (`autouse`) populates `ctx`
+    (`evt_loop`, `event_broker`, `race_manager`, `timer_manager`, registries),
+    resets `auth_rate_limiter`, awaits `background.shutdown(5)`, and clears
+    `User.get_authentication_by_uuid`. `database_init` is opt-in (requested via
+    `@pytest.mark.usefixtures("database_init")` or transitively through
+    `client`, `authed_client`, and domain fixtures); it sets up in-memory
+    SQLite for both `system` and `event` Tortoise apps and seeds default records
+    via `setup_default_objects()` using a session-cached Argon2 hash.
 -   **HTTP client base mount:** `client` mounts `generate_api_application()` at
     `/` (not `/api`), so test HTTP paths hit `/login`, `/pilots`, etc., with
     `headers={"Content-Type": "application/x-protobuf"}`.
--   **Auth delay awareness:** `authed_client` executes real Argon2 login
-    (including artificial security delays). Use `client` when testing
-    unauthenticated routes, and run targeted `uv run pytest tests/...` subsets
-    during iteration.
+-   **Authenticated client:** `authed_client` attaches a signed StarSessions
+    cookie for the default admin user (exercising `SessionMiddleware`,
+    `PulsarityAuthBackend`, and RBAC without repeating `POST /login`). Use
+    `client` when testing unauthenticated routes or `/login` itself.
 -   **Domain fixtures:** Reuse `basic_event`, `basic_raceclass`, `basic_round`,
     `basic_heat`, `basic_slot`, and `*_schedule` (`RaceFormat`) fixtures.
 

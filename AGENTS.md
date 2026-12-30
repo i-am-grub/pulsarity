@@ -126,10 +126,8 @@ bun run type-check
 bun run build
 ```
 
-For tests, run targeted `uv run pytest <path>` subsets during development for
-speed (tests for the race state machine and authentication requests—which
-include artificial security delays—can take a while). Run the full test suite
-before opening a pull request:
+For fast iteration, you can run targeted `uv run pytest <path>` subsets during
+development, and run the full test suite before opening a pull request:
 
 ```bash
 uv run pytest

@@ -34,7 +34,9 @@ from pulsarity._core.timing_interface.timer_interface import (
     TimerMeta,
 )
 from pulsarity._core.user_interface import projection as proj_mod
+from pulsarity._core.utils import config
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
+from starsessions import CookieStore, JsonSerializer
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -205,16 +207,12 @@ async def _login_restricted_user(
         await role.permissions.add(perm)
 
     username = f"user_{uuid.uuid4().hex[:8]}"
-    password = "secret-password"
     user = await User.create(username=username, reset_required=False)
-    await User.update_user_password_and_status(user.auth_id, password)
     await user.roles.add(role)
 
-    login_msg = http_pb2.LoginRequest(username=username, password=password)
-    resp = await client.post(
-        "/login", content=login_msg.SerializeToString(), headers=_PB_HEADER
-    )
-    assert resp.status_code == HTTPStatusCodes.OK
+    store = CookieStore(secret_key=config.config_manager.secrets.secret_key)
+    payload = JsonSerializer().serialize({"auth_id": user.auth_id.hex})
+    client.cookies.set("session", await store.write("", payload, 60 * 30, 0))
 
 
 async def test_registered_timers_includes_docstring_description(

@@ -1,17 +1,109 @@
 """Tests for RaceStateManager state transitions, timing, and event emission."""
 
 import asyncio
+import heapq
+import itertools
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
+import pytest_asyncio
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
 from pulsarity._core.race._state import RaceStateManager, RaceStatus
 from pulsarity._core.race.ruleset import RulesetCustomFields, SafeRaceFormat
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
+
+
+class _FakeTimerHandle:
+    """Minimal asyncio.TimerHandle stand-in for deterministic state tests."""
+
+    def __init__(
+        self,
+        when: float,
+        callback: Callable[..., Any],
+        args: tuple[Any, ...],
+    ) -> None:
+        self._when = when
+        self._callback = callback
+        self._args = args
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        """Mark the scheduled callback as cancelled."""
+        self._cancelled = True
+
+    def cancelled(self) -> bool:
+        """Return whether this timer handle has been cancelled."""
+        return self._cancelled
+
+
+class _FakeEventLoop:
+    """Deterministic virtual clock delegating task/executor calls to asyncio."""
+
+    def __init__(
+        self, real_loop: asyncio.AbstractEventLoop, start: float = 100.0
+    ) -> None:
+        self._real_loop = real_loop
+        self._now = start
+        self._seq = itertools.count()
+        self._timers: list[tuple[float, int, _FakeTimerHandle]] = []
+
+    def time(self) -> float:
+        """Return the current virtual monotonic time."""
+        return self._now
+
+    def call_at(
+        self,
+        when: float,
+        callback: Callable[..., Any],
+        *args: Any,
+    ) -> _FakeTimerHandle:
+        """Schedule ``callback`` to fire at virtual timestamp ``when``."""
+        handle = _FakeTimerHandle(when, callback, args)
+        heapq.heappush(self._timers, (when, next(self._seq), handle))
+        return handle
+
+    def call_later(
+        self,
+        delay: float,
+        callback: Callable[..., Any],
+        *args: Any,
+    ) -> _FakeTimerHandle:
+        """Schedule ``callback`` to fire after ``delay`` virtual seconds."""
+        return self.call_at(self._now + delay, callback, *args)
+
+    def create_task(self, coro: Any, **kwargs: Any) -> asyncio.Task[Any]:
+        """Delegate background task creation to the real running event loop."""
+        return self._real_loop.create_task(coro, **kwargs)
+
+    def run_in_executor(
+        self, executor: Any, func: Any, *args: Any
+    ) -> asyncio.Future[Any]:
+        """Delegate executor calls to the real running event loop."""
+        return self._real_loop.run_in_executor(executor, func, *args)
+
+    async def advance_by(self, seconds: float) -> None:
+        """Advance virtual time by ``seconds`` and fire all due timers in order."""
+        target = self._now + seconds
+        while self._timers and self._timers[0][0] <= target:
+            when, _, handle = heapq.heappop(self._timers)
+            if handle.cancelled():
+                continue
+            self._now = max(self._now, when)
+            handle._callback(*handle._args)
+        self._now = target
+        await asyncio.sleep(0)
+
+
+@pytest_asyncio.fixture(name="fake_loop")
+async def _fake_loop(monkeypatch: pytest.MonkeyPatch) -> _FakeEventLoop:
+    """Install a deterministic virtual event loop clock on ``ctx.evt_loop``."""
+    loop = _FakeEventLoop(asyncio.get_running_loop())
+    monkeypatch.setattr(ctx, "evt_loop", loop)
+    return loop
 
 
 @pytest.fixture(name="state_manager")
@@ -45,7 +137,11 @@ def _make_format(
 def _event_waiter(event_id: EventID) -> asyncio.Event:
     """Register a callback on ctx.event_broker that sets an Event on emission."""
     flag = asyncio.Event()
-    ctx.event_broker.register_event_callback(lambda _data: flag.set(), event_id)
+
+    async def _set_flag(_data: object) -> None:
+        flag.set()
+
+    ctx.event_broker.register_event_callback(_set_flag, event_id)
     return flag
 
 
@@ -102,6 +198,7 @@ def test_reset_before_stopped_raises(state_manager: RaceStateManager) -> None:
 
 async def test_limited_race_full_lifecycle_emits_events_and_resets(
     state_manager: RaceStateManager,
+    fake_loop: _FakeEventLoop,
 ) -> None:
     """Limited schedule transitions from READY through OVERTIME to STOPPED."""
     staged = _event_waiter(EventID.EVENT_RACE_STAGE)
@@ -111,22 +208,26 @@ async def test_limited_race_full_lifecycle_emits_events_and_resets(
 
     state_manager.schedule_race(
         _make_format(stage_time_sec=1, race_time_sec=1, overtime_sec=1),
-        assigned_start=time.monotonic() + 0.02,
+        assigned_start=fake_loop.time() + 0.02,
     )
     assert state_manager.status is RaceStatus.SCHEDULED
 
-    await asyncio.wait_for(staged.wait(), timeout=2.0)
+    await fake_loop.advance_by(0.02)
+    await asyncio.wait_for(staged.wait(), timeout=1.0)
     assert state_manager.status is RaceStatus.STAGING
 
-    await asyncio.wait_for(started.wait(), timeout=2.0)
+    await fake_loop.advance_by(1.0)
+    await asyncio.wait_for(started.wait(), timeout=1.0)
     assert state_manager.status is RaceStatus.RACING
     assert state_manager.get_race_start_time() > 0.0
 
-    await asyncio.wait_for(finished.wait(), timeout=2.0)
+    await fake_loop.advance_by(1.0)
+    await asyncio.wait_for(finished.wait(), timeout=1.0)
     assert state_manager.status is RaceStatus.OVERTIME
     assert state_manager.get_race_finish_time() >= state_manager.get_race_start_time()
 
-    await asyncio.wait_for(stopped.wait(), timeout=2.0)
+    await fake_loop.advance_by(1.0)
+    await asyncio.wait_for(stopped.wait(), timeout=1.0)
     assert state_manager.status is RaceStatus.STOPPED
     assert state_manager.get_race_stop_time() >= state_manager.get_race_finish_time()
 
@@ -136,6 +237,7 @@ async def test_limited_race_full_lifecycle_emits_events_and_resets(
 
 async def test_limited_race_without_overtime_stops_directly_after_race_time(
     state_manager: RaceStateManager,
+    fake_loop: _FakeEventLoop,
 ) -> None:
     """With overtime_sec=0, the race transitions from RACING directly to STOPPED."""
     started = _event_waiter(EventID.EVENT_RACE_START)
@@ -143,13 +245,15 @@ async def test_limited_race_without_overtime_stops_directly_after_race_time(
 
     state_manager.schedule_race(
         _make_format(stage_time_sec=0, race_time_sec=1, overtime_sec=0),
-        assigned_start=time.monotonic() + 0.01,
+        assigned_start=fake_loop.time() + 0.01,
     )
 
-    await asyncio.wait_for(started.wait(), timeout=2.0)
+    await fake_loop.advance_by(0.01)
+    await asyncio.wait_for(started.wait(), timeout=1.0)
     assert state_manager.status is RaceStatus.RACING
 
-    await asyncio.wait_for(stopped.wait(), timeout=2.0)
+    await fake_loop.advance_by(1.0)
+    await asyncio.wait_for(stopped.wait(), timeout=1.0)
     assert state_manager.status is RaceStatus.STOPPED
 
 
@@ -331,6 +435,7 @@ async def test_stop_after_pause_enters_stopped(
 
 async def test_pause_noop_and_resume_error_in_non_paused_states(
     state_manager: RaceStateManager,
+    fake_loop: _FakeEventLoop,
 ) -> None:
     """pause_race is a no-op outside underway states and resume_race raises."""
     staged = _event_waiter(EventID.EVENT_RACE_STAGE)
@@ -339,7 +444,7 @@ async def test_pause_noop_and_resume_error_in_non_paused_states(
     # SCHEDULED
     state_manager.schedule_race(
         _make_format(stage_time_sec=1, race_time_sec=2, overtime_sec=1),
-        assigned_start=time.monotonic() + 0.05,
+        assigned_start=fake_loop.time() + 0.05,
     )
     state_manager.pause_race()
     assert state_manager.status is RaceStatus.SCHEDULED
@@ -347,14 +452,16 @@ async def test_pause_noop_and_resume_error_in_non_paused_states(
         state_manager.resume_race()
 
     # STAGING
-    await asyncio.wait_for(staged.wait(), timeout=2.0)
+    await fake_loop.advance_by(0.05)
+    await asyncio.wait_for(staged.wait(), timeout=1.0)
     state_manager.pause_race()
     assert state_manager.status is RaceStatus.STAGING
     with pytest.raises(RuntimeError, match="not paused"):
         state_manager.resume_race()
 
     # RACING
-    await asyncio.wait_for(started.wait(), timeout=2.0)
+    await fake_loop.advance_by(1.0)
+    await asyncio.wait_for(started.wait(), timeout=1.0)
     with pytest.raises(RuntimeError, match="not paused"):
         state_manager.resume_race()
 
@@ -368,6 +475,7 @@ async def test_pause_noop_and_resume_error_in_non_paused_states(
 
 async def test_get_race_start_time_raises_before_racing_and_returns_timestamp(
     state_manager: RaceStateManager,
+    fake_loop: _FakeEventLoop,
 ) -> None:
     """get_race_start_time raises before RACING and returns a timestamp in RACING."""
     staged = _event_waiter(EventID.EVENT_RACE_STAGE)
@@ -375,17 +483,19 @@ async def test_get_race_start_time_raises_before_racing_and_returns_timestamp(
 
     state_manager.schedule_race(
         _make_format(stage_time_sec=1, unlimited_time=True),
-        assigned_start=time.monotonic() + 0.05,
+        assigned_start=fake_loop.time() + 0.05,
     )
     assert state_manager.get_race_time() == 0.0
     with pytest.raises(RuntimeError, match="Race not underway"):
         state_manager.get_race_start_time()
 
-    await asyncio.wait_for(staged.wait(), timeout=2.0)
+    await fake_loop.advance_by(0.05)
+    await asyncio.wait_for(staged.wait(), timeout=1.0)
     assert state_manager.get_race_time() == 0.0
     with pytest.raises(RuntimeError, match="Race not underway"):
         state_manager.get_race_start_time()
 
-    await asyncio.wait_for(started.wait(), timeout=2.0)
+    await fake_loop.advance_by(1.0)
+    await asyncio.wait_for(started.wait(), timeout=1.0)
     assert state_manager.get_race_start_time() > 0.0
     assert state_manager.get_race_time() >= 0.0

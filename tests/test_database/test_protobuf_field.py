@@ -177,6 +177,7 @@ def test_protobuf_value_field_unit_conversions() -> None:
         field.to_python_value_for_input([1, 2])  # ty: ignore[invalid-argument-type]
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_pilot_attribute_persists_all_protobuf_value_types() -> None:
     """PilotAttribute persists and restores all supported ProtobufValue types."""
     pilot = await Pilot.create(callsign="Ace")
