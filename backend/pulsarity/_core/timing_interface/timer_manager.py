@@ -13,7 +13,9 @@ from pulsarity._core.fields import (
     FieldSchema,
     apply_schema_updates,
     build_schema_instance,
+    has_dynamic_choices,
     is_field_schema,
+    resolve_schema_choices,
     validate_schema_values,
 )
 from pulsarity._core.timing_interface._ui_bindings import (
@@ -38,6 +40,8 @@ from pulsarity._core.timing_interface.timer_interface import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+
+    from pulsarity._core.fields import FieldChoice
 
 logger = logging.getLogger(__name__)
 
@@ -341,6 +345,7 @@ class TimerInterfaceManager:
         *,
         uuid_: uuid.UUID | None = None,
         index: int | None = None,
+        resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
     ) -> uuid.UUID:
         """Instantiate, start, and register an active timer instance.
 
@@ -349,6 +354,8 @@ class TimerInterfaceManager:
             config_values: Configuration values matching `meta.config_fields`.
             uuid_: Optional explicit instance UUID (generates UUIDv7 if omitted).
             index: Optional zero-based insertion index (`0` is `PRIMARY`).
+            resolved_choices: Optional pre-resolved dynamic choices for
+                `meta.config_fields` when already resolved by the caller.
 
         Returns:
             The UUID assigned to the created timer instance.
@@ -378,7 +385,15 @@ class TimerInterfaceManager:
             raise ValueError(msg)
 
         raw_config = config_values if config_values is not None else {}
-        validated = await validate_schema_values(spec.meta.config_fields, raw_config)
+
+        if resolved_choices is None and has_dynamic_choices(spec.meta.config_fields):
+            resolved_choices = await resolve_schema_choices(spec.meta.config_fields)
+
+        validated = validate_schema_values(
+            spec.meta.config_fields,
+            raw_config,
+            resolved_choices=resolved_choices,
+        )
         config = build_schema_instance(spec.meta.config_fields, validated)
 
         sink = _TimerSink(self, self._loop_thread_id)
@@ -541,8 +556,15 @@ class TimerInterfaceManager:
             TypeError: If any value has an incompatible type.
         """
         entry = self._get_active(uuid_)
-        validated = await validate_schema_values(
-            entry.spec.meta.timer_settings, updates
+        resolved_choices = (
+            await resolve_schema_choices(entry.spec.meta.timer_settings)
+            if has_dynamic_choices(entry.spec.meta.timer_settings)
+            else None
+        )
+        validated = validate_schema_values(
+            entry.spec.meta.timer_settings,
+            updates,
+            resolved_choices=resolved_choices,
         )
         new_settings, changed = apply_schema_updates(
             entry.interface.timer_settings, validated
@@ -580,7 +602,16 @@ class TimerInterfaceManager:
             msg = f"Node index {node_index} out of range"
             raise IndexError(msg)
 
-        validated = await validate_schema_values(entry.spec.meta.node_settings, updates)
+        resolved_choices = (
+            await resolve_schema_choices(entry.spec.meta.node_settings)
+            if has_dynamic_choices(entry.spec.meta.node_settings)
+            else None
+        )
+        validated = validate_schema_values(
+            entry.spec.meta.node_settings,
+            updates,
+            resolved_choices=resolved_choices,
+        )
         new_settings, changed = apply_schema_updates(nodes[node_index], validated)
 
         if changed:

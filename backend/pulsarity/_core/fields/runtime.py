@@ -1,7 +1,8 @@
 """Runtime choice resolution, schema validation, and instance update helpers."""
 
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable
 from dataclasses import replace
+from typing import TYPE_CHECKING, Any
 
 from pulsarity._core.fields.schema import FieldSchema, get_field_specs
 from pulsarity._core.fields.specs import (
@@ -13,6 +14,24 @@ from pulsarity._core.fields.specs import (
     validate_field_value,
     validate_static_choices,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+
+def has_dynamic_choices(schema: type[FieldSchema] | FieldSchema) -> bool:
+    """Return whether `schema` declares any dynamic `ChoiceProvider` fields.
+
+    Args:
+        schema: The `@field_schema` class or instance.
+
+    Returns:
+        `True` if at least one `ChoiceFieldSpec` uses a callable provider.
+    """
+    return any(
+        isinstance(spec, ChoiceFieldSpec) and is_choice_provider(spec.choices)
+        for spec in get_field_specs(schema).values()
+    )
 
 
 async def resolve_field_choices[T: ChoiceValue](
@@ -31,10 +50,12 @@ async def resolve_field_choices[T: ChoiceValue](
         ValueError: If a provider returns duplicate choice values.
     """
     choices = spec.choices
+
     if not is_choice_provider(choices):
         return tuple(choices)
 
     provided = choices()
+
     if isinstance(provided, Awaitable):
         raw_choices = await provided
         return validate_static_choices(raw_choices, spec.value_type)
@@ -42,15 +63,45 @@ async def resolve_field_choices[T: ChoiceValue](
     return validate_static_choices(provided, spec.value_type)
 
 
-async def validate_schema_values(
+async def resolve_schema_choices(
+    schema: type[FieldSchema] | FieldSchema,
+) -> dict[str, tuple[FieldChoice[Any], ...]]:
+    """Resolve all dynamic `ChoiceProvider` fields on `schema` once.
+
+    Args:
+        schema: The `@field_schema` class or instance.
+
+    Returns:
+        Mapping from dynamic choice field names to validated `FieldChoice`
+        tuples. Static choice fields are omitted because their choices are
+        already materialized on the spec.
+
+    Raises:
+        TypeError: If a provider returns invalid choice objects or value types.
+        ValueError: If a provider returns duplicate choice values.
+    """
+    resolved: dict[str, tuple[FieldChoice[Any], ...]] = {}
+
+    for field_name, spec in get_field_specs(schema).items():
+        if isinstance(spec, ChoiceFieldSpec) and is_choice_provider(spec.choices):
+            resolved[field_name] = await resolve_field_choices(spec)
+
+    return resolved
+
+
+def validate_schema_values(
     schema: type[FieldSchema] | FieldSchema,
     values: Mapping[str, object],
+    *,
+    resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
 ) -> dict[str, FieldValue]:
-    """Validate a mapping of field values, resolving dynamic choice providers.
+    """Validate a mapping of field values synchronously.
 
     Args:
         schema: The `@field_schema` class or instance.
         values: Mapping of field names to candidate values.
+        resolved_choices: Optional pre-resolved choices for dynamic
+            `ChoiceProvider` fields (from `resolve_schema_choices()`).
 
     Returns:
         A new dictionary of validated field values.
@@ -58,6 +109,8 @@ async def validate_schema_values(
     Raises:
         ValueError: If an unknown field name or invalid value is provided.
         TypeError: If a value has an incompatible type.
+        RuntimeError: If a dynamic `ChoiceProvider` field with
+            `allow_custom=False` was not pre-resolved in `resolved_choices`.
     """
     specs = get_field_specs(schema)
     validated: dict[str, FieldValue] = {}
@@ -72,13 +125,24 @@ async def validate_schema_values(
 
         if (
             isinstance(spec, ChoiceFieldSpec)
-            and callable(spec.choices)
+            and is_choice_provider(spec.choices)
             and not spec.allow_custom
         ):
-            resolved = await resolve_field_choices(spec)
-            if val not in {c.value for c in resolved}:
+            choices = (
+                resolved_choices.get(key) if resolved_choices is not None else None
+            )
+
+            if choices is None:
+                msg = (
+                    f"Dynamic choices for field '{key}' ({spec.display_name}) "
+                    "must be pre-resolved before synchronous validation"
+                )
+                raise RuntimeError(msg)
+
+            if val not in {c.value for c in choices}:
                 msg = f"{val!r} is not a valid choice for {spec.display_name}"
                 raise ValueError(msg)
+
         validated[key] = val
 
     return validated

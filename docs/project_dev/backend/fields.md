@@ -43,7 +43,7 @@ inheritance and immutable updates via `dataclasses.replace()`.
 | `fields/specs.py` | `TextFormat`, `FieldChoice`, `*FieldSpec`, `FieldSpec`, `validate_field_value` | Immutable field metadata specs, choice types, and single-value dispatch |
 | `fields/specifiers.py` | `bool_field`, `int_field`, `float_field`, `str_field`, `date_field`, `time_field`, `datetime_field`, `enum_field`, `choice_field` | Typed `@overload` dataclass field specifiers |
 | `fields/schema.py` | `FieldSchema`, `@field_schema`, `is_field_schema`, `get_field_specs` | PEP 681 `@dataclass_transform` schema decorator and spec binding |
-| `fields/runtime.py` | `resolve_field_choices`, `validate_schema_values`, `build_schema_instance`, `apply_schema_updates` | Async choice resolution, multi-field validation, instantiation, and atomic updates |
+| `fields/runtime.py` | `has_dynamic_choices`, `resolve_field_choices`, `resolve_schema_choices`, `validate_schema_values`, `build_schema_instance`, `apply_schema_updates` | Async choice resolution at boundaries, synchronous multi-field validation, instantiation, and atomic updates |
 
 ## Field Specifiers & Metadata Specs
 
@@ -77,8 +77,10 @@ inheritance and immutable updates via `dataclasses.replace()`.
 | `is_field_schema(cls)` | Returns `True` if `cls` is a `@field_schema`-decorated dataclass |
 | `get_field_specs(schema)` | Returns an immutable `Mapping[str, FieldSpec]` for a schema class or instance |
 | `validate_field_value(spec, value)` | Synchronously validates and normalizes a single value (single validation rulebook shared with [UI Elements](ui_elements.md)) |
+| `has_dynamic_choices(schema)` | Returns `True` if `schema` declares any dynamic `ChoiceProvider` field |
 | `resolve_field_choices(spec)` | `async` helper resolving static sequences or sync/async `ChoiceProvider`s to `tuple[FieldChoice[T], ...]` |
-| `validate_schema_values(schema, values)` | `async` helper validating all keys/values, including resolving dynamic `ChoiceProvider`s when `allow_custom=False` |
+| `resolve_schema_choices(schema)` | `async` boundary helper resolving all dynamic `ChoiceProvider` fields on `schema` once into a `dict[str, tuple[FieldChoice[Any], ...]]` |
+| `validate_schema_values(schema, values, *, resolved_choices=None)` | Synchronously validates all keys/values, checking pre-resolved `resolved_choices` for dynamic `ChoiceProvider`s when `allow_custom=False` |
 | `build_schema_instance(schema, values, *, ignore_invalid=False)` | Builds a validated schema instance (with `ignore_invalid=True` skipping stale/invalid keys so defaults apply) |
 | `apply_schema_updates(current, updates)` | Atomically validates updates and returns `(updated_instance, changed_fields)` without mutating `current` |
 

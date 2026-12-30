@@ -30,6 +30,8 @@ from pulsarity._core.database.user import User
 from pulsarity._core.fields import (
     EnumFieldSpec,
     get_field_specs,
+    has_dynamic_choices,
+    resolve_schema_choices,
     validate_field_value,
 )
 from pulsarity._core.race.ruleset import RaceRulesetManager
@@ -548,7 +550,14 @@ async def get_timer_config_form(path: UidParams) -> Response:
     except KeyError:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 
-    form = await SchemaFormProjection.create(spec.meta.config_fields)
+    resolved_choices = (
+        await resolve_schema_choices(spec.meta.config_fields)
+        if has_dynamic_choices(spec.meta.config_fields)
+        else None
+    )
+    form = SchemaFormProjection.create(
+        spec.meta.config_fields, resolved_choices=resolved_choices
+    )
     return ProtobufResponse(form.to_message())
 
 
@@ -581,12 +590,21 @@ async def create_timer(request: CreateTimerRequest) -> Response:
     except KeyError:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 
-    form = await SchemaFormProjection.create(spec.meta.config_fields)
+    resolved_choices = (
+        await resolve_schema_choices(spec.meta.config_fields)
+        if has_dynamic_choices(spec.meta.config_fields)
+        else None
+    )
+    form = SchemaFormProjection.create(
+        spec.meta.config_fields, resolved_choices=resolved_choices
+    )
 
     try:
         decoded = form.decode_submission(request.config)
-        await form.validate_submission(decoded)
-        timer_id = await ctx.timer_manager.create_timer(request.uid, decoded)
+        form.validate_submission(decoded)
+        timer_id = await ctx.timer_manager.create_timer(
+            request.uid, decoded, resolved_choices=resolved_choices
+        )
     except (TypeError, ValueError) as exc:
         raise UserValidationError(str(exc)) from exc
 
@@ -636,7 +654,14 @@ async def get_ruleset_form(path: UidParams) -> Response:
     except KeyError:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 
-    form = await SchemaFormProjection.create(ruleset.__meta__.fields)
+    resolved_choices = (
+        await resolve_schema_choices(ruleset.__meta__.fields)
+        if has_dynamic_choices(ruleset.__meta__.fields)
+        else None
+    )
+    form = SchemaFormProjection.create(
+        ruleset.__meta__.fields, resolved_choices=resolved_choices
+    )
     return ProtobufResponse(form.to_message())
 
 
@@ -667,8 +692,15 @@ async def get_raceformat_form(path: LookupParams) -> Response:
     initial_values = _deserialize_ruleset_initial_values(
         ruleset.__meta__.fields, raceformat.ruleset_fields
     )
-    form = await SchemaFormProjection.create(
-        ruleset.__meta__.fields, initial_values=initial_values
+    resolved_choices = (
+        await resolve_schema_choices(ruleset.__meta__.fields)
+        if has_dynamic_choices(ruleset.__meta__.fields)
+        else None
+    )
+    form = SchemaFormProjection.create(
+        ruleset.__meta__.fields,
+        initial_values=initial_values,
+        resolved_choices=resolved_choices,
     )
     return ProtobufResponse(form.to_message())
 
@@ -683,10 +715,17 @@ async def _validate_raceformat_custom_fields(
         msg = f"Unknown ruleset '{request.ruleset_id}'"
         raise UserValidationError(msg) from exc
 
-    form = await SchemaFormProjection.create(ruleset.__meta__.fields)
+    resolved_choices = (
+        await resolve_schema_choices(ruleset.__meta__.fields)
+        if has_dynamic_choices(ruleset.__meta__.fields)
+        else None
+    )
+    form = SchemaFormProjection.create(
+        ruleset.__meta__.fields, resolved_choices=resolved_choices
+    )
 
     try:
-        validated = await form.validate_protobuf_submission(request.custom_fields)
+        validated = form.validate_protobuf_submission(request.custom_fields)
     except (TypeError, ValueError) as exc:
         raise UserValidationError(str(exc)) from exc
 

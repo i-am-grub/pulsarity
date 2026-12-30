@@ -38,7 +38,7 @@ flowchart LR
 | `user_interface/pages.py` | `UIPage` | Route/page registration (`admin` hierarchy), URL-safe naming, case-insensitive lookup, and RBAC filtering |
 | `user_interface/elements.py` | `UIElement`, `UIElementTree`, `UIMarkdownField`, `UIButtonField` | Mutable (`@dataclass(eq=False, slots=True)`), identity-hashable structural UI primitives, global class stores, tree lifecycle/teardown, and server-to-client update publishing |
 | `user_interface/value_field.py` | `UIValueField`, `UIBoolField`, `UINumberField`, `UITextField`, `UITemporalField`, `UISelectField` | Abstract `UIValueField` base + five wire-aligned subclasses matching `ui.proto`'s `oneof value` payloads, delegating validation to `fields/` |
-| `user_interface/projection.py` | `ActionDescriptor`, `BoundAction`, `LiveSchemaBinding`, `SchemaFormProjection`, `project_field_spec`, `project_action` | Internal projection boundary turning `@field_schema` specs and actions into live controls or transient forms |
+| `user_interface/projection.py` | `ActionDescriptor`, `BoundAction`, `UIProjectionOptions`, `LiveSchemaBinding`, `SchemaFormProjection`, `project_field_spec`, `project_action` | Internal projection boundary turning `@field_schema` specs and actions into live controls or transient forms |
 
 ## Single Validation Rulebook & Bidirectional Hooks
 
@@ -148,7 +148,7 @@ never leak into global stores:
 | Global `_store` | Registers `UIElementTree`, `UIValueField`s, and `UIButtonField`s | **Never registers** into any `UIElement._store` |
 | Wire contract | `UIData` snapshots + `UIElementUpdate` pushes | `UIFormSchema` (ordered `(name, UIValueField)` entries) |
 | Hierarchy fit | Owns a `UIElementTree` usable at depth `0` (`<section>`) or nested at depth `1` (`<fieldset>`) matching `MAX_TREE_DEPTH = 1` | Standalone list of `UIValueField` controls rendered directly |
-| Writeback | Per-field `apply_update()` → `on_field_change(name, value)` | Atomic `await validate_submission(values) -> T` |
+| Writeback | Per-field `apply_update()` → `on_field_change(name, value)` | Atomic synchronous `validate_submission(values) -> T` |
 | Dynamic choices | `await refresh_choices(...)` updates options and publishes updates | `await refresh_choices(...)` updates options silently (`publish=False`) |
 | Teardown | `unregister()` detaches tree & unregisters all owned children | Garbage-collected with zero global cleanup required |
 
@@ -167,7 +167,12 @@ as `<fieldset>` groups):
 from functools import partial
 
 from pulsarity._core.database.permission import SystemDefaultPerms
-from pulsarity._core.user_interface.projection import BoundAction, LiveSchemaBinding
+from pulsarity._core.fields import has_dynamic_choices, resolve_schema_choices
+from pulsarity._core.user_interface.projection import (
+    BoundAction,
+    LiveSchemaBinding,
+    UIProjectionOptions,
+)
 
 
 async def attach_timer_panel(manager, timer_id, page_name: str = "timers"):
@@ -185,31 +190,49 @@ async def attach_timer_panel(manager, timer_id, page_name: str = "timers"):
     async def on_timer_field_change(field_name: str, value: object) -> None:
         await manager.update_timer_settings(timer_id, {field_name: value})
 
+    # Resolve dynamic ChoiceProviders once at the outer async boundary.
+    timer_choices = (
+        await resolve_schema_choices(iface.timer_settings)
+        if has_dynamic_choices(iface.timer_settings)
+        else None
+    )
+    node_choices = (
+        await resolve_schema_choices(entry.spec.meta.node_settings)
+        if iface.nodes and has_dynamic_choices(entry.spec.meta.node_settings)
+        else None
+    )
+
     # Depth 0 (<section>): constructs all controls unregistered first so any
-    # validation or async ChoiceProvider failure leaves global stores untouched.
-    timer_binding = await LiveSchemaBinding.create(
+    # validation failure leaves global stores untouched.
+    timer_binding = LiveSchemaBinding.create(
         iface.timer_settings,
-        label=f"{entry.spec.meta.display_name} #{entry.index + 1}",
         on_field_change=on_timer_field_change,
         actions=timer_actions,
-        permission=SystemDefaultPerms.WRITE_TIMERS,
-        auto_register=True,
+        resolved_choices=timer_choices,
+        options=UIProjectionOptions(
+            label=f"{entry.spec.meta.display_name} #{entry.index + 1}",
+            permission=SystemDefaultPerms.WRITE_TIMERS,
+            auto_register=True,
+        ),
     )
 
     # Depth 1 (<fieldset>): nest one child binding per firmware node
     node_bindings = []
     for node_idx, node_settings in enumerate(iface.nodes):
-        node_binding = await LiveSchemaBinding.create(
+        node_binding = LiveSchemaBinding.create(
             node_settings,
-            label=f"Node {node_idx + 1}",
             on_field_change=partial(
                 lambda idx, name, val: manager.update_node_settings(
                     timer_id, idx, {name: val}
                 ),
                 node_idx,
             ),
-            permission=SystemDefaultPerms.WRITE_TIMERS,
-            auto_register=True,
+            resolved_choices=node_choices,
+            options=UIProjectionOptions(
+                label=f"Node {node_idx + 1}",
+                permission=SystemDefaultPerms.WRITE_TIMERS,
+                auto_register=True,
+            ),
         )
         timer_binding.tree.add_element(node_binding.tree, publish=False)
         node_bindings.append(node_binding)
@@ -255,30 +278,45 @@ as **"Add Timer"** with `TimerConfig`, or **"Create / Edit Race Format"** with
 registries or emit WebSocket updates:
 
 ```python
+from pulsarity._core.fields import has_dynamic_choices, resolve_schema_choices
 from pulsarity._core.user_interface.projection import SchemaFormProjection
 from pulsarity._core.webserver._wrapper import ProtobufResponse
 
 
-# 1. GET handler: project schema + live ChoiceProviders into UIFormSchema
+# 1. GET handler: resolve dynamic ChoiceProviders once, then project synchronously
 async def get_timer_config_form(timer_uid: str) -> ProtobufResponse:
     registered = ctx.timer_manager.get_registered(timer_uid)
-    form = await SchemaFormProjection.create(registered.meta.config_fields)
+    schema = registered.meta.config_fields
+    resolved = (
+        await resolve_schema_choices(schema) if has_dynamic_choices(schema) else None
+    )
+    form = SchemaFormProjection.create(schema, resolved_choices=resolved)
     return ProtobufResponse(form.to_message())  # pulsarity.ui.UIFormSchema
 
 
 # 2. Editing an existing record: pass an existing instance or initial_values
 async def get_race_format_form(ruleset_cls, existing_values: dict[str, object]):
-    form = await SchemaFormProjection.create(
-        ruleset_cls.__meta__.fields,
+    schema = ruleset_cls.__meta__.fields
+    resolved = (
+        await resolve_schema_choices(schema) if has_dynamic_choices(schema) else None
+    )
+    form = SchemaFormProjection.create(
+        schema,
         initial_values=existing_values,
+        resolved_choices=resolved,
     )
     return ProtobufResponse(form.to_message())
 
 
-# 3. POST handler: validate atomically into a frozen @field_schema instance
+# 3. POST handler: resolve once and validate synchronously into a frozen instance
 async def submit_form(schema_cls, submitted_values: dict[str, object]):
-    form = await SchemaFormProjection.create(schema_cls)
-    validated_instance = await form.validate_submission(submitted_values)
+    resolved = (
+        await resolve_schema_choices(schema_cls)
+        if has_dynamic_choices(schema_cls)
+        else None
+    )
+    form = SchemaFormProjection.create(schema_cls, resolved_choices=resolved)
+    validated_instance = form.validate_submission(submitted_values)
     return validated_instance
 ```
 
@@ -296,9 +334,9 @@ Key behaviors to rely on when wiring forms:
     `UIFormEntry` / `UIFormValue` payloads (sharing `UIValueField`'s
     `decode_protobuf_value` logic with live single-field updates) while
     rejecting duplicate, unknown, or empty entries.
-    `await form.validate_protobuf_submission(submission)` (or
-    `await form.validate_submission(values)`) validates all keys, types,
-    constraints, and live `ChoiceProvider` membership atomically before
+    `form.validate_protobuf_submission(submission)` (or
+    `form.validate_submission(values)`) synchronously validates all keys, types,
+    constraints, and pre-resolved `ChoiceProvider` membership atomically before
     constructing and returning the frozen `@field_schema` instance (or raising
     `TypeError` / `ValueError`, which REST handlers surface as `422` via
     `UserValidationError` without partial mutations).

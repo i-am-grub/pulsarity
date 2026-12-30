@@ -8,15 +8,21 @@ from typing import TYPE_CHECKING, Any, final
 
 from pulsarity._core import ctx
 from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.fields import has_dynamic_choices, resolve_schema_choices
 from pulsarity._core.timing_interface.timer_interface import ConnectionStatus
 from pulsarity._core.user_interface.elements import UIElementTree
-from pulsarity._core.user_interface.projection import BoundAction, LiveSchemaBinding
+from pulsarity._core.user_interface.projection import (
+    BoundAction,
+    LiveSchemaBinding,
+    UIProjectionOptions,
+)
 from pulsarity._core.utils import background
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
+    from pulsarity._core.fields import FieldChoice
     from pulsarity._core.timing_interface.timer_interface import (
         NodeSettings,
         TimerInterface,
@@ -65,12 +71,13 @@ def is_timer_offline(status: ConnectionStatus) -> bool:
     return status is not ConnectionStatus.CONNECTED
 
 
-async def _build_timer_binding(
+def _build_timer_binding(
     context: TimerBindingContext,
     *,
     index: int,
     timer_settings: TimerSettings,
     disabled: bool,
+    resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
 ) -> LiveSchemaBinding[Any]:
     """Construct an unregistered depth-0 `LiveSchemaBinding` for a timer.
 
@@ -79,6 +86,7 @@ async def _build_timer_binding(
         index: Zero-based track index used to format the section label.
         timer_settings: Current timer-level `@field_schema` instance.
         disabled: Whether projected controls start disabled.
+        resolved_choices: Optional pre-resolved dynamic choices for `timer_settings`.
 
     Returns:
         An unregistered depth-0 `LiveSchemaBinding`.
@@ -100,22 +108,26 @@ async def _build_timer_binding(
         for action_spec in context.spec.timer_actions.values()
     )
 
-    return await LiveSchemaBinding.create(
+    return LiveSchemaBinding.create(
         timer_settings,
-        label=timer_tree_label(context.spec.meta.display_name, index),
         on_field_change=_on_timer_field_change,
         actions=actions,
-        disabled=disabled,
-        permission=SystemDefaultPerms.WRITE_TIMERS,
-        auto_register=False,
+        resolved_choices=resolved_choices,
+        options=UIProjectionOptions(
+            label=timer_tree_label(context.spec.meta.display_name, index),
+            disabled=disabled,
+            permission=SystemDefaultPerms.WRITE_TIMERS,
+            auto_register=False,
+        ),
     )
 
 
-async def _build_node_bindings(
+def _build_node_bindings(
     context: TimerBindingContext,
     *,
     nodes: Sequence[NodeSettings],
     disabled: bool,
+    resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
 ) -> list[LiveSchemaBinding[Any]]:
     """Construct unregistered depth-1 `LiveSchemaBinding`s for each timer node.
 
@@ -123,6 +135,7 @@ async def _build_node_bindings(
         context: Static timer metadata and owning manager reference.
         nodes: Ordered per-node `@field_schema` instances from the timer.
         disabled: Whether projected controls start disabled.
+        resolved_choices: Optional pre-resolved dynamic choices for `node_settings`.
 
     Returns:
         Ordered list of unregistered depth-1 `LiveSchemaBinding`s.
@@ -152,14 +165,17 @@ async def _build_node_bindings(
             for action_spec in context.spec.node_actions.values()
         )
 
-        binding = await LiveSchemaBinding.create(
+        binding = LiveSchemaBinding.create(
             node_settings,
-            label=node_tree_label(node_idx),
             on_field_change=partial(_on_node_field_change, node_idx),
             actions=actions,
-            disabled=disabled,
-            permission=SystemDefaultPerms.WRITE_TIMERS,
-            auto_register=False,
+            resolved_choices=resolved_choices,
+            options=UIProjectionOptions(
+                label=node_tree_label(node_idx),
+                disabled=disabled,
+                permission=SystemDefaultPerms.WRITE_TIMERS,
+                auto_register=False,
+            ),
         )
         bindings.append(binding)
 
@@ -238,16 +254,29 @@ class TimerUIBinding:
         """
         initial_disabled = is_timer_offline(status_getter())
 
-        timer_binding = await _build_timer_binding(
+        timer_choices = (
+            await resolve_schema_choices(context.spec.meta.timer_settings)
+            if has_dynamic_choices(context.spec.meta.timer_settings)
+            else None
+        )
+        node_choices = (
+            await resolve_schema_choices(context.spec.meta.node_settings)
+            if interface.nodes and has_dynamic_choices(context.spec.meta.node_settings)
+            else None
+        )
+
+        timer_binding = _build_timer_binding(
             context,
             index=index,
             timer_settings=interface.timer_settings,
             disabled=initial_disabled,
+            resolved_choices=timer_choices,
         )
-        node_bindings = await _build_node_bindings(
+        node_bindings = _build_node_bindings(
             context,
             nodes=interface.nodes,
             disabled=initial_disabled,
+            resolved_choices=node_choices,
         )
 
         # Re-read status in case it changed while awaiting ChoiceProviders.
@@ -329,8 +358,11 @@ class TimerUIBinding:
         """Sync per-node bindings in place or schedule a coalesced async rebuild.
 
         When the node count is unchanged and no rebuild is already in flight,
-        existing node bindings are updated synchronously in place. Otherwise a
-        single coalesced task rebuilds the depth-1 node trees.
+        existing node bindings are updated synchronously in place. When the node
+        count changed and `NodeSettings` has no dynamic `ChoiceProvider`s, node
+        bindings are rebuilt synchronously in place without spawning a task.
+        Otherwise a single coalesced task resolves providers and rebuilds the
+        depth-1 node trees.
         """
         if self._detached:
             return
@@ -343,6 +375,20 @@ class TimerUIBinding:
             ):
                 node_binding.sync_from_schema(node_settings)
 
+            return
+
+        if not has_dynamic_choices(self._context.spec.meta.node_settings):
+            new_bindings = _build_node_bindings(
+                self._context,
+                nodes=nodes,
+                disabled=is_timer_offline(status_getter()),
+            )
+            _replace_node_bindings(
+                self._timer_binding,
+                self._nodes.bindings,
+                new_bindings,
+            )
+            self._nodes.bindings = new_bindings
             return
 
         self._nodes.rebuild_pending = True
@@ -389,6 +435,13 @@ class TimerUIBinding:
                 if not self._is_active():
                     return
 
+                resolved_choices = await resolve_schema_choices(
+                    self._context.spec.meta.node_settings
+                )
+
+                if not self._is_active():
+                    return
+
                 nodes = tuple(nodes_getter())
 
                 if len(nodes) == len(self._nodes.bindings):
@@ -399,19 +452,13 @@ class TimerUIBinding:
 
                     continue
 
-                new_bindings = await _build_node_bindings(
+                disabled = is_timer_offline(status_getter())
+                new_bindings = _build_node_bindings(
                     self._context,
                     nodes=nodes,
-                    disabled=is_timer_offline(status_getter()),
+                    disabled=disabled,
+                    resolved_choices=resolved_choices,
                 )
-
-                if not self._is_active():
-                    return
-
-                disabled = is_timer_offline(status_getter())
-
-                for node_binding in new_bindings:
-                    node_binding.set_disabled(disabled, publish=False)
 
                 _replace_node_bindings(
                     self._timer_binding,

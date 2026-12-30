@@ -560,3 +560,93 @@ async def test_raceformat_routes_enforce_rbac(client: AsyncClient) -> None:
     assert (
         await client.put("/raceformats/1", content=req_bytes, headers=_PB_HEADER)
     ).status_code == HTTPStatusCodes.FORBIDDEN
+
+
+async def test_create_timer_resolves_dynamic_choice_provider_once(
+    authed_client: AsyncClient,
+) -> None:
+    """POST /timers resolves dynamic ChoiceProviders once across form and manager."""
+    provider_calls = 0
+
+    async def _scan_ports() -> tuple[FieldChoice[str], ...]:
+        nonlocal provider_calls
+        provider_calls += 1
+        return (
+            FieldChoice("USB 0", "/dev/ttyUSB0"),
+            FieldChoice("USB 1", "/dev/ttyUSB1"),
+        )
+
+    @field_schema
+    class _DynamicTimerConfig(TimerConfig):
+        port: str = choice_field(
+            display_name="Serial Port",
+            choices=_scan_ports,
+            allow_custom=False,
+        )
+
+    @final
+    class _DynamicTimerInterface:
+        __meta__: ClassVar[TimerMeta] = TimerMeta(
+            uid="dynamic_choice_timer",
+            display_name="Dynamic Choice Timer",
+            config_fields=_DynamicTimerConfig,
+            timer_settings=EmptyTimerSettings,
+            node_settings=EmptyNodeSettings,
+        )
+
+        def __init__(self, config: _DynamicTimerConfig, emitter: TimerEmitter) -> None:
+            self.config = config
+            self._emitter = emitter
+            self._status = ConnectionStatus.DISCONNECTED
+            self._timer_settings = EmptyTimerSettings()
+            self._nodes: tuple[EmptyNodeSettings, ...] = ()
+
+        @property
+        def connection_status(self) -> ConnectionStatus:
+            return self._status
+
+        @property
+        def timer_settings(self) -> EmptyTimerSettings:
+            return self._timer_settings
+
+        @property
+        def nodes(self) -> tuple[EmptyNodeSettings, ...]:
+            return self._nodes
+
+        async def start(self) -> None:
+            self._status = ConnectionStatus.CONNECTED
+
+        async def shutdown(self) -> None:
+            self._status = ConnectionStatus.DISCONNECTED
+
+        async def apply_timer_settings(
+            self, settings: EmptyTimerSettings, changed: frozenset[str]
+        ) -> None:
+            _ = (settings, changed)
+
+        async def apply_node_settings(
+            self, node_index: int, settings: EmptyNodeSettings, changed: frozenset[str]
+        ) -> None:
+            _ = (node_index, settings, changed)
+
+    TimerInterfaceManager.register(_DynamicTimerInterface)
+    ctx.timer_manager.start()
+
+    try:
+        req = http_pb2.CreateTimerRequest(
+            uid="dynamic_choice_timer",
+            config=ui_pb2.UIFormSubmission(
+                entries=[
+                    ui_pb2.UIFormEntry(
+                        name="port", value=ui_pb2.UIFormValue(option_id=1)
+                    ),
+                ]
+            ),
+        )
+        resp = await authed_client.post(
+            "/timers", content=req.SerializeToString(), headers=_PB_HEADER
+        )
+        assert resp.status_code == HTTPStatusCodes.CREATED
+        assert provider_calls == 1
+    finally:
+        await ctx.timer_manager.shutdown()

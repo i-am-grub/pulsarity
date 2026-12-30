@@ -11,7 +11,7 @@ Explicitly separates two UI usage modes:
   without registering into or polluting global `UIElement` stores.
 """
 
-from dataclasses import MISSING, dataclass
+from dataclasses import MISSING, dataclass, replace
 from dataclasses import fields as dc_fields
 from functools import partial
 from types import MappingProxyType
@@ -24,6 +24,7 @@ from pulsarity._core.fields import (
     DateFieldSpec,
     DatetimeFieldSpec,
     EnumFieldSpec,
+    FieldChoice,
     FieldSchema,
     FloatFieldSpec,
     IntFieldSpec,
@@ -31,7 +32,6 @@ from pulsarity._core.fields import (
     TimeFieldSpec,
     build_schema_instance,
     get_field_specs,
-    resolve_field_choices,
     validate_schema_values,
 )
 from pulsarity._core.user_interface.elements import (
@@ -86,20 +86,37 @@ class BoundAction:
     disabled: bool = False
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UIProjectionOptions:
+    """Shared UI element registration and display options for projections."""
+
+    label: str | None = None
+    """Optional section or fieldset label for an owning `UIElementTree`."""
+
+    disabled: bool = False
+    """Whether projected UI controls start disabled."""
+
+    permission: SystemDefaultPerms | str | None = None
+    """Optional permission required to view or interact with projected elements."""
+
+    auto_register: bool | None = None
+    """Auto-register created elements (`False` for fields, `True` for bindings)."""
+
+
 def project_action(
     action: BoundAction,
     *,
-    permission: SystemDefaultPerms | str | None = None,
-    auto_register: bool = False,
+    options: UIProjectionOptions | None = None,
 ) -> UIButtonField:
     """Project a `BoundAction` into a `UIButtonField`."""
+    opts = options if options is not None else UIProjectionOptions()
     return UIButtonField(
         text=action.spec.display_name,
         callback=action.callback,
         description=action.spec.description,
-        disabled=action.disabled,
-        permission=permission,
-        auto_register=auto_register,
+        disabled=action.disabled or opts.disabled,
+        permission=opts.permission,
+        auto_register=bool(opts.auto_register),
     )
 
 
@@ -115,58 +132,63 @@ _SPEC_FIELD_CLASSES: dict[type[FieldSpec], type[UIValueField[Any]]] = {
 }
 
 
-async def project_field_spec(  # noqa: PLR0913
+def project_field_spec(
     spec: FieldSpec,
     *,
     default: FieldValue | None = None,
-    disabled: bool = False,
+    choices: Sequence[FieldChoice[Any]] | None = None,
     on_change: SyncOrAsyncCallback[[Any]] | None = None,
-    permission: SystemDefaultPerms | str | None = None,
-    auto_register: bool = False,
+    options: UIProjectionOptions | None = None,
 ) -> UIValueField:
     """Project a bound `FieldSpec` into a schema-backed `UIValueField`.
-
-    Resolves static or dynamic (sync/async) choices for `ChoiceFieldSpec`.
 
     Args:
         spec: Bound `FieldSpec` from a `@field_schema` definition.
         default: Optional initial value for the control.
-        disabled: Whether edits to the control start disabled.
+        choices: Optional pre-resolved `FieldChoice` sequence for
+            `ChoiceFieldSpec` (required for dynamic `ChoiceProvider`s).
         on_change: Optional sync or async callback invoked during writeback.
-        permission: Optional permission required to view the element.
-        auto_register: Whether to register the created field in `UIValueField._store`.
+        options: Optional UI display and registration options (`auto_register`
+            defaults to `False`).
 
     Returns:
         A `UIValueField` backed directly by `spec`.
 
     Raises:
-        TypeError: If an `EnumFieldSpec` or `ChoiceFieldSpec` is unbound, or if
-            `default` has an incompatible type.
+        TypeError: If an `EnumFieldSpec` or `ChoiceFieldSpec` is unbound, if
+            `choices` is provided for a non-`ChoiceFieldSpec`, or if `default`
+            has an incompatible type.
         ValueError: If `default` violates `spec` constraints.
     """
+    opts = options if options is not None else UIProjectionOptions()
+    auto_register = bool(opts.auto_register)
+
     if isinstance(spec, ChoiceFieldSpec):
         if spec.value_type is None:
             msg = f"{spec.display_name} choice field is not bound to a schema"
             raise TypeError(msg)
 
-        resolved_choices = await resolve_field_choices(spec)
         return UISelectField(
             spec=spec,
             default=default,
-            choices=resolved_choices,
-            disabled=disabled,
+            choices=choices,
+            disabled=opts.disabled,
             on_change=on_change,
-            permission=permission,
+            permission=opts.permission,
             auto_register=auto_register,
         )
+
+    if choices is not None:
+        msg = "choices may only be provided for ChoiceFieldSpec"
+        raise TypeError(msg)
 
     field_cls = _SPEC_FIELD_CLASSES[type(spec)]
     return field_cls(
         spec=spec,
         default=default,
-        disabled=disabled,
+        disabled=opts.disabled,
         on_change=on_change,
-        permission=permission,
+        permission=opts.permission,
         auto_register=auto_register,
     )
 
@@ -232,32 +254,29 @@ class LiveSchemaBinding[T: FieldSchema]:
         self._actions = MappingProxyType(dict(actions))
 
     @classmethod
-    async def create(  # noqa: PLR0913
+    def create(
         cls,
         instance: T,
         *,
-        label: str | None = None,
         on_field_change: FieldChangeCallback | None = None,
         actions: Sequence[BoundAction] = (),
-        disabled: bool = False,
-        permission: SystemDefaultPerms | str | None = None,
-        auto_register: bool = True,
+        resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
+        options: UIProjectionOptions | None = None,
     ) -> LiveSchemaBinding[T]:
         """Project a live `@field_schema` instance and actions into UI elements.
 
-        Constructs all elements unregistered first so that any validation or
-        async `ChoiceProvider` failure leaves global UI stores untouched.
+        Constructs all elements unregistered first so that any validation
+        failure leaves global UI stores untouched.
 
         Args:
             instance: Current `@field_schema` instance owned by a subsystem.
-            label: Optional section/fieldset label for the owning `UIElementTree`.
             on_field_change: Optional sync or async `(field_name, value)` callback
                 invoked when a field's `apply_update()` runs.
             actions: Optional sequence of `BoundAction`s rendered as buttons.
-            disabled: Whether all projected controls start disabled.
-            permission: Optional permission applied to the tree and all children.
-            auto_register: When `True` (default), registers the tree, fields,
-                and buttons immediately after construction succeeds.
+            resolved_choices: Optional pre-resolved choices for dynamic
+                `ChoiceProvider` fields (from `resolve_schema_choices()`).
+            options: Optional UI display and registration options
+                (`auto_register` defaults to `True`).
 
         Returns:
             A bound `LiveSchemaBinding` ready for live synchronization.
@@ -270,6 +289,8 @@ class LiveSchemaBinding[T: FieldSchema]:
             msg = "LiveSchemaBinding requires a @field_schema instance, not a class"
             raise TypeError(msg)
 
+        opts = options if options is not None else UIProjectionOptions()
+        child_opts = replace(opts, auto_register=False)
         specs = get_field_specs(instance)
         schema_type = type(instance)
 
@@ -281,15 +302,7 @@ class LiveSchemaBinding[T: FieldSchema]:
                 msg = f"Duplicate action uid '{uid}'"
                 raise ValueError(msg)
 
-            action_map[uid] = project_action(
-                BoundAction(
-                    spec=bound_action.spec,
-                    callback=bound_action.callback,
-                    disabled=bound_action.disabled or disabled,
-                ),
-                permission=permission,
-                auto_register=False,
-            )
+            action_map[uid] = project_action(bound_action, options=child_opts)
 
         field_map: dict[str, UIValueField] = {}
         for field_name, spec in specs.items():
@@ -298,17 +311,23 @@ class LiveSchemaBinding[T: FieldSchema]:
                 if on_field_change is not None
                 else None
             )
-
-            field_map[field_name] = await project_field_spec(
-                spec,
-                default=getattr(instance, field_name),
-                disabled=disabled,
-                on_change=field_cb,
-                permission=permission,
-                auto_register=False,
+            choices = (
+                resolved_choices.get(field_name)
+                if resolved_choices is not None
+                else None
             )
 
-        tree = UIElementTree(label=label, permission=permission, auto_register=False)
+            field_map[field_name] = project_field_spec(
+                spec,
+                default=getattr(instance, field_name),
+                choices=choices,
+                on_change=field_cb,
+                options=child_opts,
+            )
+
+        tree = UIElementTree(
+            label=opts.label, permission=opts.permission, auto_register=False
+        )
         tree._add_elements_quiet(field_map.values())
         tree._add_elements_quiet(action_map.values())
 
@@ -320,7 +339,8 @@ class LiveSchemaBinding[T: FieldSchema]:
             actions=action_map,
         )
 
-        if auto_register:
+        should_register = True if opts.auto_register is None else opts.auto_register
+        if should_register:
             binding.register()
         return binding
 
@@ -440,7 +460,7 @@ class SchemaFormProjection[T: FieldSchema]:
     `UIElement` stores or publishing `UIElementUpdate` events.
     """
 
-    __slots__ = ("_fields", "_schema_type", "_specs")
+    __slots__ = ("_fields", "_resolved_choices", "_schema_type", "_specs")
 
     def __init__(
         self,
@@ -448,17 +468,24 @@ class SchemaFormProjection[T: FieldSchema]:
         schema_type: type[T],
         specs: Mapping[str, FieldSpec],
         fields: Mapping[str, UIValueField],
+        resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
     ) -> None:
         self._schema_type = schema_type
         self._specs = specs
         self._fields = MappingProxyType(dict(fields))
+        self._resolved_choices: dict[str, tuple[FieldChoice[Any], ...]] = (
+            {name: tuple(choices) for name, choices in resolved_choices.items()}
+            if resolved_choices is not None
+            else {}
+        )
 
     @classmethod
-    async def create(
+    def create(
         cls,
         schema: type[T] | T,
         *,
         initial_values: Mapping[str, object] | None = None,
+        resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
         disabled: bool = False,
     ) -> SchemaFormProjection[T]:
         """Create an unregistered form projection from a `@field_schema` type or value.
@@ -468,6 +495,8 @@ class SchemaFormProjection[T: FieldSchema]:
                 (uses instance values).
             initial_values: Optional mapping overriding initial values for one
                 or more fields.
+            resolved_choices: Optional pre-resolved choices for dynamic
+                `ChoiceProvider` fields (from `resolve_schema_choices()`).
             disabled: Whether projected form controls start disabled.
 
         Returns:
@@ -501,16 +530,27 @@ class SchemaFormProjection[T: FieldSchema]:
 
                 defaults[key] = value
 
+        child_opts = UIProjectionOptions(disabled=disabled, auto_register=False)
         field_map: dict[str, UIValueField] = {}
         for field_name, spec in specs.items():
-            field_map[field_name] = await project_field_spec(
+            choices = (
+                resolved_choices.get(field_name)
+                if resolved_choices is not None
+                else None
+            )
+            field_map[field_name] = project_field_spec(
                 spec,
                 default=defaults.get(field_name),
-                disabled=disabled,
-                auto_register=False,
+                choices=choices,
+                options=child_opts,
             )
 
-        return cls(schema_type=schema_cls, specs=specs, fields=field_map)
+        return cls(
+            schema_type=schema_cls,
+            specs=specs,
+            fields=field_map,
+            resolved_choices=resolved_choices,
+        )
 
     @property
     def schema_type(self) -> type[T]:
@@ -536,6 +576,20 @@ class SchemaFormProjection[T: FieldSchema]:
         await _refresh_choice_fields(
             self._specs, self._fields, field_name, publish=False
         )
+
+        for name, spec in self._specs.items():
+            if not isinstance(spec, ChoiceFieldSpec):
+                continue
+
+            if field_name is not None and name != field_name:
+                continue
+
+            ui_field = self._fields[name]
+            if isinstance(ui_field, UISelectField):
+                self._resolved_choices[name] = tuple(
+                    FieldChoice(label, value)
+                    for label, value in ui_field.get_options().values()
+                )
 
     def decode_submission(
         self, submission: ui_pb2.UIFormSubmission
@@ -579,11 +633,18 @@ class SchemaFormProjection[T: FieldSchema]:
 
         return decoded
 
-    async def validate_submission(self, values: Mapping[str, object]) -> T:
+    def validate_submission(
+        self,
+        values: Mapping[str, object],
+        *,
+        resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
+    ) -> T:
         """Validate an atomic form submission and return a frozen schema instance.
 
         Args:
             values: Mapping of submitted field names to candidate values.
+            resolved_choices: Optional pre-resolved choices overriding those
+                cached on this projection.
 
         Returns:
             A validated, frozen instance of `self.schema_type`.
@@ -591,13 +652,23 @@ class SchemaFormProjection[T: FieldSchema]:
         Raises:
             ValueError: If unknown fields or constraint violations occur.
             TypeError: If required fields are missing or types are incompatible.
+            RuntimeError: If a dynamic `ChoiceProvider` field with
+                `allow_custom=False` was not pre-resolved.
         """
-        validated = await validate_schema_values(self._schema_type, values)
+        choices = (
+            resolved_choices if resolved_choices is not None else self._resolved_choices
+        )
+        validated = validate_schema_values(
+            self._schema_type, values, resolved_choices=choices
+        )
         return build_schema_instance(self._schema_type, validated)
 
-    async def validate_protobuf_submission(
-        self, submission: ui_pb2.UIFormSubmission
+    def validate_protobuf_submission(
+        self,
+        submission: ui_pb2.UIFormSubmission,
+        *,
+        resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
     ) -> T:
         """Decode and atomically validate a `UIFormSubmission` protobuf."""
         decoded = self.decode_submission(submission)
-        return await self.validate_submission(decoded)
+        return self.validate_submission(decoded, resolved_choices=resolved_choices)

@@ -3,7 +3,9 @@
 from pulsarity._core.fields.runtime import (
     apply_schema_updates,
     build_schema_instance,
+    has_dynamic_choices,
     resolve_field_choices,
+    resolve_schema_choices,
     validate_schema_values,
 )
 from pulsarity._core.fields.schema import (
@@ -81,9 +83,11 @@ __all__ = (
     "field_schema",
     "float_field",
     "get_field_specs",
+    "has_dynamic_choices",
     "int_field",
     "is_field_schema",
     "resolve_field_choices",
+    "resolve_schema_choices",
     "str_field",
     "time_field",
     "validate_bool_value",

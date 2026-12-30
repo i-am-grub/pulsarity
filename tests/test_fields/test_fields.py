@@ -29,9 +29,11 @@ from pulsarity._core.fields import (
     field_schema,
     float_field,
     get_field_specs,
+    has_dynamic_choices,
     int_field,
     is_field_schema,
     resolve_field_choices,
+    resolve_schema_choices,
     str_field,
     time_field,
     validate_field_value,
@@ -622,13 +624,33 @@ async def test_resolve_and_validate_dynamic_choices() -> None:
         FieldChoice("115200", 115200),
     )
 
-    valid = await validate_schema_values(
+    assert has_dynamic_choices(_FullSchema) is False
+    assert has_dynamic_choices(_PortSchema) is True
+    assert await resolve_schema_choices(_FullSchema) == {}
+
+    resolved_ports = await resolve_schema_choices(_PortSchema)
+    assert resolved_ports == {
+        "sync_port": _sync_ports(),
+        "async_port": await _async_ports(),
+        "custom_port": await _async_ports(),
+    }
+
+    with pytest.raises(RuntimeError, match="must be pre-resolved"):
+        validate_schema_values(_PortSchema, {"async_port": "/dev/ttyACM1"})
+
+    # allow_custom=True dynamic fields validate synchronously without pre-resolution.
+    assert validate_schema_values(_PortSchema, {"custom_port": "/dev/my-symlink"}) == {
+        "custom_port": "/dev/my-symlink"
+    }
+
+    valid = validate_schema_values(
         _PortSchema,
         {
             "sync_port": "/dev/ttyUSB0",
             "async_port": "/dev/ttyACM1",
             "custom_port": "/dev/my-symlink",
         },
+        resolved_choices=resolved_ports,
     )
     assert valid == {
         "sync_port": "/dev/ttyUSB0",
@@ -637,10 +659,14 @@ async def test_resolve_and_validate_dynamic_choices() -> None:
     }
 
     with pytest.raises(ValueError, match="not a valid choice"):
-        await validate_schema_values(_PortSchema, {"async_port": "/dev/ttyUSB9"})
+        validate_schema_values(
+            _PortSchema,
+            {"async_port": "/dev/ttyUSB9"},
+            resolved_choices=resolved_ports,
+        )
 
     with pytest.raises(ValueError, match="Unknown field"):
-        await validate_schema_values(_PortSchema, {"unknown": "x"})
+        validate_schema_values(_PortSchema, {"unknown": "x"})
 
 
 def test_build_schema_instance_strict_and_ignore_invalid() -> None:

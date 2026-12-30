@@ -332,8 +332,13 @@ async def test_timer_ui_binding_rebuilds_nodes_on_count_change_including_async_c
         assert root_tree is not None
         assert [e for e in root_tree if isinstance(e, UIElementTree)] == []
 
-        # 0 -> 3 nodes
+        # 0 -> 3 nodes (rebuilds synchronously in place without a background task)
+        entry = ctx.timer_manager._get_active(
+            ctx.timer_manager.list_active()[0].instance_id
+        )
         timer.push_node_count(3)
+        assert entry.ui_binding is not None
+        assert entry.ui_binding._nodes.rebuild_task is None
         node_trees = [e for e in root_tree if isinstance(e, UIElementTree)]
         assert [t.label for t in node_trees] == ["Node 1", "Node 2", "Node 3"]
         old_uids = {t.uid for t in node_trees}

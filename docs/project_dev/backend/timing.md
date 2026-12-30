@@ -92,10 +92,12 @@ flowchart LR
         mapped to the `"timers"` page. Binding failures roll back cleanly and
         shut down the timer with zero UI store leaks.
     -   `_on_settings_changed` syncs updated `timer_settings` into live fields,
-        `_on_nodes_changed` syncs in place when the node count is unchanged or
-        rebuilds child node trees with a single parent tree update when the
-        node count changes, and `_on_connection_status_changed` disables or
-        re-enables timer and node controls based on `ConnectionStatus.CONNECTED`.
+        `_on_nodes_changed` syncs in place when the node count is unchanged,
+        rebuilds child node trees synchronously in place when `NodeSettings` has
+        no dynamic `ChoiceProvider`s, or schedules a coalesced async rebuild
+        when dynamic providers are present, and `_on_connection_status_changed`
+        disables or re-enables timer and node controls based on
+        `ConnectionStatus.CONNECTED`.
     -   `reorder_timers()` updates `#N` section labels and reorders mapped root
         trees on `"timers"` with a single `UIETreeMappingUpdate`; `remove_timer()`
         and `shutdown()` call `ui_binding.detach()` (canceling pending node

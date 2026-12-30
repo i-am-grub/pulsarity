@@ -26,6 +26,7 @@ from pulsarity._core.fields import (
     float_field,
     get_field_specs,
     int_field,
+    resolve_schema_choices,
     str_field,
     time_field,
 )
@@ -39,6 +40,7 @@ from pulsarity._core.user_interface.projection import (
     BoundAction,
     LiveSchemaBinding,
     SchemaFormProjection,
+    UIProjectionOptions,
     project_action,
     project_field_spec,
 )
@@ -135,20 +137,23 @@ async def test_project_field_spec_maps_all_spec_variants() -> None:
     schema_cls = _make_schema_with_provider(ports, allow_custom=True)
     instance = schema_cls(port="/dev/ttyUSB0")
     specs = get_field_specs(instance)
+    resolved = await resolve_schema_choices(schema_cls)
 
-    bool_ui = await project_field_spec(specs["enabled"], default=True)
-    int_ui = await project_field_spec(specs["channel"], default=4)
-    slider_ui = await project_field_spec(specs["gain"], default=2.5)
-    str_ui = await project_field_spec(specs["label"], default="RX1")
-    email_ui = await project_field_spec(specs["contact"], default="a@b.c")
-    date_ui = await project_field_spec(specs["race_day"], default=dt.date(2026, 7, 4))
-    time_ui = await project_field_spec(specs["start_time"], default=dt.time(9, 0, 0))
-    dt_ui = await project_field_spec(
+    bool_ui = project_field_spec(specs["enabled"], default=True)
+    int_ui = project_field_spec(specs["channel"], default=4)
+    slider_ui = project_field_spec(specs["gain"], default=2.5)
+    str_ui = project_field_spec(specs["label"], default="RX1")
+    email_ui = project_field_spec(specs["contact"], default="a@b.c")
+    date_ui = project_field_spec(specs["race_day"], default=dt.date(2026, 7, 4))
+    time_ui = project_field_spec(specs["start_time"], default=dt.time(9, 0, 0))
+    dt_ui = project_field_spec(
         specs["scheduled_at"],
         default=dt.datetime(2026, 7, 4, 9, 0, tzinfo=dt.UTC),
     )
-    enum_ui = await project_field_spec(specs["band"], default=_RadioBand.FATSHARK)
-    choice_ui = await project_field_spec(specs["port"], default="/dev/ttyACM9")
+    enum_ui = project_field_spec(specs["band"], default=_RadioBand.FATSHARK)
+    choice_ui = project_field_spec(
+        specs["port"], default="/dev/ttyACM9", choices=resolved["port"]
+    )
 
     assert isinstance(bool_ui, UIBoolField)
     assert bool_ui.field_type == FieldType.FIELD_TYPE_CHECKBOX
@@ -193,13 +198,16 @@ async def test_project_field_spec_maps_all_spec_variants() -> None:
     assert choice_ui.selected_option_id is None
 
 
-async def test_project_field_spec_rejects_unbound_specs() -> None:
-    """project_field_spec rejects unbound EnumFieldSpec and ChoiceFieldSpec."""
+def test_project_field_spec_rejects_unbound_specs_and_invalid_choices() -> None:
+    """project_field_spec rejects unbound specs and choices on non-choice specs."""
     with pytest.raises(TypeError, match="not bound"):
-        await project_field_spec(EnumFieldSpec(display_name="Unbound Enum"))
+        project_field_spec(EnumFieldSpec(display_name="Unbound Enum"))
     with pytest.raises(TypeError, match="not bound"):
-        await project_field_spec(
-            ChoiceFieldSpec(display_name="Unbound Choice", choices=())
+        project_field_spec(ChoiceFieldSpec(display_name="Unbound Choice", choices=()))
+    with pytest.raises(TypeError, match="ChoiceFieldSpec"):
+        project_field_spec(
+            get_field_specs(_make_schema_with_provider([]))["channel"],
+            choices=(FieldChoice("A", "a"),),
         )
 
 
@@ -250,16 +258,20 @@ async def test_live_schema_binding_bidirectional_writeback_and_sync() -> None:
         description="Runs calibration",
     )
 
-    binding = await LiveSchemaBinding.create(
+    resolved_choices = await resolve_schema_choices(current)
+    binding = LiveSchemaBinding.create(
         current,
-        label="Node 1",
         on_field_change=on_field_change,
         actions=(
             BoundAction(
                 spec=calibrate_spec, callback=lambda: action_calls.append("calibrated")
             ),
         ),
-        permission=SystemDefaultPerms.SYSTEM_CONTROL,
+        resolved_choices=resolved_choices,
+        options=UIProjectionOptions(
+            label="Node 1",
+            permission=SystemDefaultPerms.SYSTEM_CONTROL,
+        ),
     )
 
     assert binding.registered is True
@@ -313,10 +325,12 @@ async def test_live_schema_binding_choice_refresh_disable_and_teardown() -> None
     calibrate_spec = ActionSpec(
         uid="calibrate", display_name="Calibrate", attr_name="calibrate"
     )
-    binding = await LiveSchemaBinding.create(
+    resolved_choices = await resolve_schema_choices(current)
+    binding = LiveSchemaBinding.create(
         current,
-        label="Node 1",
         actions=(BoundAction(spec=calibrate_spec, callback=lambda: None),),
+        resolved_choices=resolved_choices,
+        options=UIProjectionOptions(label="Node 1"),
     )
     section_tree.add_element(binding.tree)
 
@@ -361,29 +375,35 @@ async def test_live_schema_binding_error_handling_and_atomic_creation() -> None:
     instance = failing_schema(port="/dev/ttyUSB0")
 
     with pytest.raises(RuntimeError, match="serial scan failed"):
-        await LiveSchemaBinding.create(instance)
+        await resolve_schema_choices(instance)
 
     assert len(UIValueField._store) == 0
     assert len(UIButtonField._store) == 0
     assert len(UIElementTree._store) == 0
 
     with pytest.raises(TypeError, match="instance, not a class"):
-        await LiveSchemaBinding.create(failing_schema)
+        LiveSchemaBinding.create(failing_schema)
 
     working_schema = _make_schema_with_provider([FieldChoice("USB 0", "/dev/ttyUSB0")])
     ok_instance = working_schema(port="/dev/ttyUSB0")
     dup_spec = ActionSpec(uid="reset", display_name="Reset", attr_name="reset")
+    ok_choices = await resolve_schema_choices(ok_instance)
 
     with pytest.raises(ValueError, match="Duplicate action uid"):
-        await LiveSchemaBinding.create(
+        LiveSchemaBinding.create(
             ok_instance,
             actions=(
                 BoundAction(spec=dup_spec, callback=lambda: None),
                 BoundAction(spec=dup_spec, callback=lambda: None),
             ),
+            resolved_choices=ok_choices,
         )
 
-    binding = await LiveSchemaBinding.create(ok_instance, auto_register=False)
+    binding = LiveSchemaBinding.create(
+        ok_instance,
+        resolved_choices=ok_choices,
+        options=UIProjectionOptions(auto_register=False),
+    )
     assert binding.registered is False
     binding.register()
     assert binding.registered is True
@@ -409,7 +429,10 @@ async def test_schema_form_projection_is_unregistered_and_validates_atomically()
 
     published, task = await _collect_events(1)
     try:
-        form = await SchemaFormProjection.create(schema_cls)
+        resolved_choices = await resolve_schema_choices(schema_cls)
+        form = SchemaFormProjection.create(
+            schema_cls, resolved_choices=resolved_choices
+        )
         assert form.schema_type is schema_cls
         assert all(not f.registered for f in form.fields.values())
         assert len(UIValueField._store) == 0
@@ -437,7 +460,7 @@ async def test_schema_form_projection_is_unregistered_and_validates_atomically()
         await form.refresh_choices("port")
         assert len(form.to_message().fields[-1].field.select.mapping) == 3
 
-        submitted = await form.validate_submission(
+        submitted = form.validate_submission(
             {"channel": 4, "gain": 3.0, "port": "/dev/ttyACM0"}
         )
         assert isinstance(submitted, schema_cls)
@@ -446,7 +469,7 @@ async def test_schema_form_projection_is_unregistered_and_validates_atomically()
         assert submitted.port == "/dev/ttyACM0"
 
         with pytest.raises(ValueError, match="Channel must be <= 8"):
-            await form.validate_submission({"channel": 99, "port": "/dev/ttyUSB0"})
+            form.validate_submission({"channel": 99, "port": "/dev/ttyUSB0"})
 
         sentinel = UIMarkdownField("done", auto_register=True)
         sentinel.set_text("really done")
@@ -466,9 +489,11 @@ async def test_schema_form_projection_from_instance_and_initial_values() -> None
     schema_cls = _make_schema_with_provider(ports, allow_custom=False)
     existing = schema_cls(channel=6, port="/dev/ttyUSB1")
 
-    form = await SchemaFormProjection.create(
+    resolved_choices = await resolve_schema_choices(existing)
+    form = SchemaFormProjection.create(
         existing,
         initial_values={"channel": 2},
+        resolved_choices=resolved_choices,
         disabled=True,
     )
     assert form.fields["channel"].value == 2
@@ -477,14 +502,18 @@ async def test_schema_form_projection_from_instance_and_initial_values() -> None
     assert len(UIValueField._store) == 0
 
     with pytest.raises(ValueError, match="Unknown field 'nope'"):
-        await SchemaFormProjection.create(existing, initial_values={"nope": 1})
+        SchemaFormProjection.create(
+            existing, initial_values={"nope": 1}, resolved_choices=resolved_choices
+        )
 
 
 async def test_schema_form_projection_decode_and_validate_protobuf_submission() -> None:
     """decode_submission & validate_protobuf_submission decode all variants cleanly."""
     ports = [FieldChoice("USB 0", "/dev/ttyUSB0"), FieldChoice("USB 1", "/dev/ttyUSB1")]
     schema_cls = _make_schema_with_provider(ports, allow_custom=True)
-    form = await SchemaFormProjection.create(schema_cls)
+    form = SchemaFormProjection.create(
+        schema_cls, resolved_choices=await resolve_schema_choices(schema_cls)
+    )
 
     day_ts = Timestamp()
     day_ts.FromDatetime(dt.datetime(2026, 7, 4, tzinfo=dt.UTC))
@@ -506,7 +535,7 @@ async def test_schema_form_projection_decode_and_validate_protobuf_submission() 
         ]
     )
 
-    instance = await form.validate_protobuf_submission(submission)
+    instance = form.validate_protobuf_submission(submission)
     assert instance.enabled is False
     assert instance.channel == 5
     assert instance.gain == 2.5
@@ -516,10 +545,11 @@ async def test_schema_form_projection_decode_and_validate_protobuf_submission() 
     assert instance.port == "/dev/ttyACM9"
     assert len(UIValueField._store) == 0
 
-    select_form = await SchemaFormProjection.create(
-        _make_schema_with_provider(ports, allow_custom=False)
+    select_schema = _make_schema_with_provider(ports, allow_custom=False)
+    select_form = SchemaFormProjection.create(
+        select_schema, resolved_choices=await resolve_schema_choices(select_schema)
     )
-    select_instance = await select_form.validate_protobuf_submission(
+    select_instance = select_form.validate_protobuf_submission(
         ui_pb2.UIFormSubmission(
             entries=[
                 ui_pb2.UIFormEntry(name="port", value=ui_pb2.UIFormValue(option_id=1)),
@@ -534,7 +564,9 @@ async def test_schema_form_projection_decode_submission_errors() -> None:
     """decode_submission rejects duplicates, unknowns, empty values, and bad types."""
     ports = [FieldChoice("USB 0", "/dev/ttyUSB0")]
     schema_cls = _make_schema_with_provider(ports, allow_custom=False)
-    form = await SchemaFormProjection.create(schema_cls)
+    form = SchemaFormProjection.create(
+        schema_cls, resolved_choices=await resolve_schema_choices(schema_cls)
+    )
 
     with pytest.raises(ValueError, match="Duplicate field 'channel'"):
         form.decode_submission(
@@ -591,5 +623,41 @@ async def test_schema_form_projection_decode_submission_errors() -> None:
                 ]
             )
         )
+
+    assert len(UIValueField._store) == 0
+
+
+def test_static_schema_projection_is_purely_synchronous() -> None:
+    """Static schemas project and validate synchronously without pre-resolution."""
+
+    @field_schema
+    class _StaticSchema(FieldSchema):
+        enabled: bool = bool_field(default=True, display_name="Enabled")
+        port: str = choice_field(
+            display_name="Port",
+            choices=(
+                FieldChoice("USB 0", "/dev/ttyUSB0"),
+                FieldChoice("USB 1", "/dev/ttyUSB1"),
+            ),
+            default="/dev/ttyUSB0",
+        )
+
+    binding = LiveSchemaBinding.create(
+        _StaticSchema(), options=UIProjectionOptions(label="Static")
+    )
+    assert binding.registered is True
+    assert binding.fields["port"].value == "/dev/ttyUSB0"
+    binding.unregister()
+
+    form = SchemaFormProjection.create(_StaticSchema)
+    validated = form.validate_submission({"enabled": False, "port": "/dev/ttyUSB1"})
+    assert validated == _StaticSchema(enabled=False, port="/dev/ttyUSB1")
+
+    dynamic_schema = _make_schema_with_provider(
+        [FieldChoice("USB 0", "/dev/ttyUSB0")], allow_custom=False
+    )
+    unprepped_form = SchemaFormProjection.create(dynamic_schema)
+    with pytest.raises(RuntimeError, match="must be pre-resolved"):
+        unprepped_form.validate_submission({"port": "/dev/ttyUSB0"})
 
     assert len(UIValueField._store) == 0
