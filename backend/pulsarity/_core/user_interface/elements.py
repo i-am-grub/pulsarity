@@ -12,7 +12,12 @@ from google.protobuf.message import Message
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import UIElementType
-from pulsarity._core.fields import validate_bool_value, validate_str_value
+from pulsarity._core.fields import (
+    LocalizedTextValue,
+    validate_bool_value,
+    validate_localized_text,
+)
+from pulsarity._core.user_interface._codec import encode_localized_text
 
 if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
@@ -21,6 +26,15 @@ if TYPE_CHECKING:
     from pulsarity._core.user_interface.pages import UIPage
 
 logger = logging.getLogger(__name__)
+
+
+class _UnsetPermType:
+    """Sentinel type distinguishing omitted `write_permission` from `None`."""
+
+    __slots__ = ()
+
+
+_UNSET_PERM = _UnsetPermType()
 
 type SyncOrAsyncCallback[**P, R = None] = Callable[P, R | Awaitable[R]]
 
@@ -107,7 +121,7 @@ class UIElement[T: Message](ABC):
         return ctx.ui_registry.is_element_registered(self)
 
     def is_authorized(self, scopes: AbstractSet[str] | None = None) -> bool:
-        """Return whether a caller holding `scopes` may access this element.
+        """Return whether a caller holding `scopes` may view this element.
 
         When `scopes` is omitted, reads `ctx.user_permissions_ctx`.
         """
@@ -116,6 +130,11 @@ class UIElement[T: Message](ABC):
 
         active_scopes = ctx.user_permissions_ctx.get() if scopes is None else scopes
         return self.permission in active_scopes
+
+    @property
+    def has_per_subscriber_serialization(self) -> bool:
+        """Whether protobuf serialization varies per subscriber permissions."""
+        return False
 
     def publish_update_event(self) -> None:
         """Publish a `UIElementUpdate` event when the element is registered."""
@@ -145,7 +164,7 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
 
     element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_ETREE
 
-    label: str | None = None
+    label: LocalizedTextValue | None = None
     """Optional section or fieldset heading label."""
 
     _elements: list[UIElement[Any]] = field(default_factory=list, init=False)
@@ -153,14 +172,22 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
 
     def __post_init__(self, auto_register: bool) -> None:
         if self.label is not None:
-            validate_str_value(self.label, name="label")
+            validate_localized_text(self.label, name="label")
 
         super().__post_init__(auto_register)
 
-    def set_label(self, label: str | None, *, publish: bool = True) -> None:
+    @property
+    @override
+    def has_per_subscriber_serialization(self) -> bool:
+        """Tree child lists are filtered per subscriber permissions."""
+        return True
+
+    def set_label(
+        self, label: LocalizedTextValue | None, *, publish: bool = True
+    ) -> None:
         """Update the optional section/fieldset label for this tree."""
         if label is not None:
-            validate_str_value(label, name="label")
+            validate_localized_text(label, name="label")
 
         if label != self.label:
             self.label = label
@@ -257,7 +284,7 @@ class UIElementTree(UIElement[ui_pb2.UIElementTree], Iterable[UIElement[Any]]):
             element_id=self.uid,
             visible=self.visible,
             elements=self._convert_entries(),
-            label=self.label,
+            label=encode_localized_text(self.label) if self.label is not None else None,
         )
 
     @override
@@ -299,16 +326,16 @@ class UIMarkdownField(UIElement[ui_pb2.UIMarkdownField]):
 
     element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_MARKDOWN
 
-    text: str
+    text: LocalizedTextValue
     """Sanitized Markdown content rendered by the client."""
 
     def __post_init__(self, auto_register: bool) -> None:
-        validate_str_value(self.text, name="text")
+        validate_localized_text(self.text, name="text")
         super().__post_init__(auto_register)
 
-    def set_text(self, text: str, *, publish: bool = True) -> None:
+    def set_text(self, text: LocalizedTextValue, *, publish: bool = True) -> None:
         """Update the Markdown text content."""
-        validated = validate_str_value(text, name="text")
+        validated = validate_localized_text(text, name="text")
 
         if validated != self.text:
             self.text = validated
@@ -328,7 +355,9 @@ class UIMarkdownField(UIElement[ui_pb2.UIMarkdownField]):
     def element_to_message(self) -> ui_pb2.UIMarkdownField:
         """Convert the markdown field to a protobuf message."""
         return ui_pb2.UIMarkdownField(
-            element_id=self.uid, visible=self.visible, text=self.text
+            element_id=self.uid,
+            visible=self.visible,
+            text=encode_localized_text(self.text),
         )
 
 
@@ -339,30 +368,58 @@ class UIButtonField(UIElement[ui_pb2.UIButtonField]):
 
     element_type_id: ClassVar[UIElementType] = UIElementType.ELEMENT_TYPE_BUTTON
 
-    text: str
+    text: LocalizedTextValue
     """Button label text."""
-
     callback: SyncOrAsyncCallback[[]]
     """Sync or async handler invoked when the button is triggered."""
-
-    description: str | None = field(default=None, kw_only=True)
+    description: LocalizedTextValue | None = field(default=None, kw_only=True)
     """Optional help text describing the button action."""
-
     disabled: bool = field(default=False, kw_only=True)
     """Whether client interaction with this button is disabled."""
+    write_permission: SystemPerms | str | _UnsetPermType | None = field(
+        default=_UNSET_PERM, kw_only=True
+    )
+    """Optional permission scope required to trigger this button."""
 
     def __post_init__(self, auto_register: bool) -> None:
-        validate_str_value(self.text, name="text")
+        validate_localized_text(self.text, name="text")
 
         if self.description is not None:
-            validate_str_value(self.description, name="description")
+            validate_localized_text(self.description, name="description")
 
         validate_bool_value(self.disabled, name="disabled")
         super().__post_init__(auto_register)
 
-    def set_text(self, text: str, *, publish: bool = True) -> None:
+    @property
+    def effective_write_permission(self) -> SystemPerms | str | None:
+        """Permission required to trigger this button."""
+        if isinstance(self.write_permission, _UnsetPermType):
+            return self.permission
+
+        return self.write_permission
+
+    @property
+    @override
+    def has_per_subscriber_serialization(self) -> bool:
+        """Whether disabled state differs from read visibility per subscriber."""
+        return self.effective_write_permission != self.permission
+
+    def can_write(self, scopes: AbstractSet[str] | None = None) -> bool:
+        """Return whether a caller holding `scopes` may trigger this button."""
+        if not self.is_authorized(scopes):
+            return False
+
+        write_perm = self.effective_write_permission
+
+        if write_perm is None:
+            return True
+
+        active_scopes = ctx.user_permissions_ctx.get() if scopes is None else scopes
+        return write_perm in active_scopes
+
+    def set_text(self, text: LocalizedTextValue, *, publish: bool = True) -> None:
         """Update the button label text."""
-        validated = validate_str_value(text, name="text")
+        validated = validate_localized_text(text, name="text")
 
         if validated != self.text:
             self.text = validated
@@ -406,7 +463,11 @@ class UIButtonField(UIElement[ui_pb2.UIButtonField]):
         return ui_pb2.UIButtonField(
             element_id=self.uid,
             visible=self.visible,
-            text=self.text,
-            description=self.description,
-            disabled=self.disabled,
+            text=encode_localized_text(self.text),
+            description=(
+                encode_localized_text(self.description)
+                if self.description is not None
+                else None
+            ),
+            disabled=self.disabled or not self.can_write(),
         )

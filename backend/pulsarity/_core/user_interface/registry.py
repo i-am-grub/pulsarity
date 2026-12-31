@@ -12,11 +12,19 @@ from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import UIElementType
 from pulsarity._core.events.server import UIElementUpdate, UIETreeMappingUpdate
+from pulsarity._core.user_interface._codec import encode_localized_text
 from pulsarity._core.user_interface.elements import UIElementTree
 from pulsarity._core.user_interface.pages import UIPage
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import (
+        Awaitable,
+        Callable,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
     from collections.abc import Set as AbstractSet
 
     from google.protobuf.message import Message
@@ -30,7 +38,19 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_PAGE_NAMES = frozenset({"admin", "timers"})
+_DEFAULT_PAGE_NAMES = frozenset(
+    {
+        "admin",
+        "admin_overview",
+        "event_setup",
+        "race",
+        "marshal",
+        "results",
+        "timers",
+        "plugins",
+        "add_plugin",
+    }
+)
 
 
 @final
@@ -44,6 +64,8 @@ class UIRegistry:
         "_markdown_fields",
         "_page_names",
         "_pages",
+        "_pending_hydrations",
+        "_startup_hydrated",
         "_stores",
         "_trees",
         "_value_fields",
@@ -65,6 +87,8 @@ class UIRegistry:
         self._mappings: dict[str, list[UIElementTree]] = defaultdict(list)
         self._pages: list[UIPage] = []
         self._page_names: set[str] = set(_DEFAULT_PAGE_NAMES)
+        self._startup_hydrated: bool = False
+        self._pending_hydrations: list[Callable[[], Awaitable[None]]] = []
 
     def next_uid(self) -> int:
         """Allocate the next monotonically increasing UI UID."""
@@ -448,6 +472,11 @@ class UIRegistry:
                 element_id=page.uid,
                 parent_name=page.parent_name,
                 name=page.name,
+                title=(
+                    encode_localized_text(page.title_key)
+                    if page.title_key is not None
+                    else None
+                ),
             )
             for page in self._pages
             if page.permission is None or page.permission in scopes
@@ -507,6 +536,31 @@ class UIRegistry:
             values=self.value_fields_to_message(),
         )
 
+    @property
+    def is_startup_hydrated(self) -> bool:
+        """Whether initial startup hydration has completed."""
+        return self._startup_hydrated
+
+    def queue_hydration(self, callback: Callable[[], Awaitable[None]]) -> None:
+        """Queue an async hydration callback to run during server startup."""
+        if callback not in self._pending_hydrations:
+            self._pending_hydrations.append(callback)
+
+    def unqueue_hydration(self, callback: Callable[[], Awaitable[None]]) -> None:
+        """Remove a queued hydration callback if not yet executed."""
+        if callback in self._pending_hydrations:
+            self._pending_hydrations.remove(callback)
+
+    async def hydrate_pending_bindings(self) -> None:
+        """Execute all queued startup hydrations and mark startup as hydrated."""
+        pending = list(self._pending_hydrations)
+        self._pending_hydrations.clear()
+
+        for callback in pending:
+            await callback()
+
+        self._startup_hydrated = True
+
     def clear(self) -> None:
         """Clear all registered elements, page mappings, and dynamic pages."""
         self._trees.clear()
@@ -516,3 +570,5 @@ class UIRegistry:
         self._mappings.clear()
         self._pages.clear()
         self._page_names = set(_DEFAULT_PAGE_NAMES)
+        self._startup_hydrated = False
+        self._pending_hydrations.clear()

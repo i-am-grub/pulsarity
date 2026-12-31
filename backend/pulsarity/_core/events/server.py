@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Any, override
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
-from pulsarity._core._protobuf.ui_pb2 import UIElementType
 from pulsarity._core._protobuf.websocket_pb2 import (
     EventID,
     PilotAddData,
@@ -100,11 +99,8 @@ class UIElementUpdate(ServerEventData):
 
     @override
     def message_dump_protobuf(self) -> bytes:
-        """Serialize per subscriber when tree child entries depend on permissions."""
-        if (
-            not self.removed
-            and self.ui_element.element_type_id == UIElementType.ELEMENT_TYPE_ETREE
-        ):
+        """Serialize per subscriber when content or disabled state depends on scopes."""
+        if not self.removed and self.ui_element.has_per_subscriber_serialization:
             return self.serialize_message()
         return super().message_dump_protobuf()
 

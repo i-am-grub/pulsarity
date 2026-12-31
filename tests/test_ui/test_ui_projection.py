@@ -30,6 +30,7 @@ from pulsarity._core.fields import (
     str_field,
     time_field,
 )
+from pulsarity._core.localization import LocalizationKey
 from pulsarity._core.timing_interface.timer_interface import ActionSpec
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
@@ -77,39 +78,45 @@ def _make_schema_with_provider(
     @field_schema
     class _DeviceSettings(FieldSchema):
         enabled: bool = bool_field(
-            default=True, display_name="Enabled", description="Enable receiver"
+            default=True,
+            display_name_key=LocalizationKey("enabled"),
+            description_key=LocalizationKey("enable_receiver"),
         )
         channel: int = int_field(
-            default=1, display_name="Channel", min=1, max=8, step=1
+            default=1, display_name_key=LocalizationKey("channel"), min=1, max=8, step=1
         )
         gain: float = float_field(
             default=1.5,
-            display_name="Gain",
+            display_name_key=LocalizationKey("gain"),
             min=0.0,
             max=10.0,
             step=0.5,
             use_slider=True,
         )
-        label: str = str_field(default="Node A", display_name="Label", max_length=16)
+        label: str = str_field(
+            default="Node A", display_name_key=LocalizationKey("label"), max_length=16
+        )
         contact: str = str_field(
             default="ops@example.com",
-            display_name="Contact",
+            display_name_key=LocalizationKey("contact"),
             text_format=TextFormat.EMAIL,
         )
         race_day: dt.date = date_field(
-            default=dt.date(2026, 7, 4), display_name="Race Day"
+            default=dt.date(2026, 7, 4), display_name_key=LocalizationKey("race_day")
         )
         start_time: dt.time = time_field(
-            default=dt.time(9, 0, 0), display_name="Start Time"
+            default=dt.time(9, 0, 0), display_name_key=LocalizationKey("start_time")
         )
         scheduled_at: dt.datetime = datetime_field(
             default=dt.datetime(2026, 7, 4, 9, 0, tzinfo=dt.UTC),
-            display_name="Scheduled At",
+            display_name_key=LocalizationKey("scheduled_at"),
         )
-        band: _RadioBand = enum_field(default=_RadioBand.RACEBAND, display_name="Band")
+        band: _RadioBand = enum_field(
+            default=_RadioBand.RACEBAND, display_name_key=LocalizationKey("band")
+        )
         port: str = choice_field(
-            display_name="Serial Port",
-            description="Hardware device path",
+            display_name_key=LocalizationKey("serial_port"),
+            description_key=LocalizationKey("hardware_device_path"),
             choices=list_ports,
             allow_custom=allow_custom,
         )
@@ -159,8 +166,8 @@ async def test_project_field_spec_maps_all_spec_variants() -> None:
 
     assert isinstance(bool_ui, UIBoolField)
     assert bool_ui.field_type == FieldType.FIELD_TYPE_CHECKBOX
-    assert bool_ui.label == "Enabled"
-    assert bool_ui.description == "Enable receiver"
+    assert bool_ui.label == LocalizationKey("enabled")
+    assert bool_ui.description == LocalizationKey("enable_receiver")
     assert bool_ui.value is True
 
     assert isinstance(int_ui, UINumberField)
@@ -223,15 +230,15 @@ async def test_project_action_accepts_timing_action_spec() -> None:
 
     spec = ActionSpec(
         uid="calibrate",
-        display_name="Calibrate",
+        display_name_key=LocalizationKey("calibrate"),
         attr_name="calibrate",
-        description="Measure baseline RSSI",
+        description_key=LocalizationKey("measure_baseline_rssi"),
     )
     button = project_action(BoundAction(spec=spec, callback=calibrate))
 
     assert isinstance(button, UIButtonField)
-    assert button.text == "Calibrate"
-    assert button.description == "Measure baseline RSSI"
+    assert button.text == LocalizationKey("calibrate")
+    assert button.description == LocalizationKey("measure_baseline_rssi")
     assert button.registered is False
     await button.trigger()
     assert called is True
@@ -255,9 +262,9 @@ async def test_live_schema_binding_bidirectional_writeback_and_sync() -> None:
     action_calls: list[str] = []
     calibrate_spec = ActionSpec(
         uid="calibrate",
-        display_name="Calibrate Node",
+        display_name_key=LocalizationKey("calibrate_node"),
         attr_name="calibrate",
-        description="Runs calibration",
+        description_key=LocalizationKey("runs_calibration"),
     )
 
     resolved_choices = await resolve_schema_choices(current)
@@ -325,7 +332,9 @@ async def test_live_schema_binding_choice_refresh_disable_and_teardown() -> None
 
     section_tree = UIElementTree(label="Timer 1", auto_register=True)
     calibrate_spec = ActionSpec(
-        uid="calibrate", display_name="Calibrate", attr_name="calibrate"
+        uid="calibrate",
+        display_name_key=LocalizationKey("calibrate"),
+        attr_name="calibrate",
     )
     resolved_choices = await resolve_schema_choices(current)
     binding = LiveSchemaBinding.create(
@@ -388,7 +397,9 @@ async def test_live_schema_binding_error_handling_and_atomic_creation() -> None:
 
     working_schema = _make_schema_with_provider([FieldChoice("USB 0", "/dev/ttyUSB0")])
     ok_instance = working_schema(port="/dev/ttyUSB0")
-    dup_spec = ActionSpec(uid="reset", display_name="Reset", attr_name="reset")
+    dup_spec = ActionSpec(
+        uid="reset", display_name_key=LocalizationKey("reset"), attr_name="reset"
+    )
     ok_choices = await resolve_schema_choices(ok_instance)
 
     with pytest.raises(ValueError, match="Duplicate action uid"):
@@ -414,7 +425,7 @@ async def test_live_schema_binding_error_handling_and_atomic_creation() -> None:
 
     @field_schema
     class _OtherSchema(FieldSchema):
-        flag: bool = bool_field(default=False, display_name="Flag")
+        flag: bool = bool_field(default=False, display_name_key=LocalizationKey("flag"))
 
     with pytest.raises(TypeError, match="Expected instance of"):
         binding.sync_from_schema(_OtherSchema())
@@ -448,8 +459,8 @@ async def test_schema_form_projection_is_unregistered_and_validates_atomically()
 
         form_msg = form.to_message()
         by_name = {entry.name: entry.field for entry in form_msg.fields}
-        assert by_name["enabled"].label == "Enabled"
-        assert by_name["enabled"].description == "Enable receiver"
+        assert by_name["enabled"].label.key == "enabled"
+        assert by_name["enabled"].description.key == "enable_receiver"
         assert by_name["channel"].number.integer_only is True
         assert by_name["channel"].number.min == 1.0
         assert by_name["channel"].number.max == 8.0
@@ -474,7 +485,7 @@ async def test_schema_form_projection_is_unregistered_and_validates_atomically()
         assert submitted.gain == 3.0
         assert submitted.port == "/dev/ttyACM0"
 
-        with pytest.raises(ValueError, match="Channel must be <= 8"):
+        with pytest.raises(ValueError, match="channel must be <= 8"):
             form.validate_submission({"channel": 99, "port": "/dev/ttyUSB0"})
 
         sentinel = UIMarkdownField("done", auto_register=True)
@@ -609,7 +620,7 @@ async def test_schema_form_projection_decode_submission_errors() -> None:
             )
         )
 
-    with pytest.raises(TypeError, match="Channel expects a numeric update"):
+    with pytest.raises(TypeError, match="channel expects a numeric update"):
         form.decode_submission(
             ui_pb2.UIFormSubmission(
                 entries=[
@@ -639,9 +650,11 @@ def test_static_schema_projection_is_purely_synchronous() -> None:
 
     @field_schema
     class _StaticSchema(FieldSchema):
-        enabled: bool = bool_field(default=True, display_name="Enabled")
+        enabled: bool = bool_field(
+            default=True, display_name_key=LocalizationKey("enabled")
+        )
         port: str = choice_field(
-            display_name="Port",
+            display_name_key=LocalizationKey("port"),
             choices=(
                 FieldChoice("USB 0", "/dev/ttyUSB0"),
                 FieldChoice("USB 1", "/dev/ttyUSB1"),

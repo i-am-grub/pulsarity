@@ -430,8 +430,8 @@ def test_ui_value_field_serializes_all_field_spec_types() -> None:
         assert msg.field_type == expected_type
 
     text_msg = cases[0][0].element_to_message()
-    assert text_msg.label == "Callsign"
-    assert text_msg.description == "desc"
+    assert text_msg.label.literal == "Callsign"
+    assert text_msg.description.literal == "desc"
     assert text_msg.text.value == "initial"
     assert text_msg.text.max_length == 20
 
@@ -450,7 +450,10 @@ def test_ui_value_field_serializes_all_field_spec_types() -> None:
     )
     assert cases[11][0].element_to_message().datetime.seconds == 3723
     enum_msg = cases[12][0].element_to_message()
-    assert dict(enum_msg.select.mapping) == {0: "MANUAL", 1: "AUTO"}
+    assert {k: v.literal for k, v in enum_msg.select.mapping.items()} == {
+        0: "MANUAL",
+        1: "AUTO",
+    }
     assert enum_msg.select.selected == 1
 
 
@@ -794,8 +797,8 @@ async def test_ui_select_apply_option_id_and_button_trigger() -> None:
 
     async_btn.set_text("Async Updated")
     async_btn.set_text("Async Updated")  # no-op
-    assert async_btn.element_to_message().text == "Async Updated"
-    assert async_btn.element_to_message().description == "Triggers calibration"
+    assert async_btn.element_to_message().text.literal == "Async Updated"
+    assert async_btn.element_to_message().description.literal == "Triggers calibration"
 
     async_btn.set_disabled(True)
     with pytest.raises(ValueError, match="disabled"):
@@ -857,8 +860,8 @@ async def test_ui_element_tree_updates_labels_and_detachment() -> None:
 
     assert len(published) == 4
     with _with_permissions(set()):
-        assert parent_tree.element_to_message().label == "Timer 1"
-        assert child_tree.element_to_message().label == "Node 1"
+        assert parent_tree.element_to_message().label.literal == "Timer 1"
+        assert child_tree.element_to_message().label.literal == "Node 1"
     assert list(parent_tree) == [child_tree]
 
     parent_tree.set_label("Timer Primary")
@@ -956,7 +959,7 @@ def test_ui_markdown_fields_to_message_filters_by_permission(
     with _with_permissions(permissions):
         md_msg = ctx.ui_registry.markdown_fields_to_message()
 
-    assert [f.text for f in md_msg.fields] == expected_texts
+    assert [f.text.literal for f in md_msg.fields] == expected_texts
     if expected_texts:
         assert md_msg.fields[0].element_id == markdown.uid
         assert md_msg.fields[0].visible is True
@@ -1554,7 +1557,11 @@ def test_ui_registry_rejects_unsupported_element_type() -> None:
 
         @override
         def element_to_message(self) -> ui_pb2.UIMarkdownField:
-            return ui_pb2.UIMarkdownField(element_id=self.uid, visible=True, text="")
+            return ui_pb2.UIMarkdownField(
+                element_id=self.uid,
+                visible=True,
+                text=ui_pb2.LocalizedText(literal=""),
+            )
 
         @override
         def to_element_update_message(self) -> ui_pb2.UIElementUpdate:

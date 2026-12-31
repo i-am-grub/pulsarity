@@ -16,6 +16,7 @@ from itertools import count
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Final, final, override
 
+from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import FieldType, UIElementType
 from pulsarity._core.fields import (
@@ -27,6 +28,7 @@ from pulsarity._core.fields import (
     FieldChoice,
     FloatFieldSpec,
     IntFieldSpec,
+    LocalizedTextValue,
     StrFieldSpec,
     TimeFieldSpec,
     resolve_field_choices,
@@ -47,11 +49,18 @@ from pulsarity._core.user_interface._codec import (
 from pulsarity._core.user_interface._codec import (
     decode_protobuf_value as codec_decode_protobuf_value,
 )
-from pulsarity._core.user_interface.elements import UIElement, _invoke_callback
+from pulsarity._core.user_interface.elements import (
+    _UNSET_PERM,
+    UIElement,
+    _invoke_callback,
+    _UnsetPermType,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Set as AbstractSet
 
+    from pulsarity._core.database.permission import SystemPerms
     from pulsarity._core.fields import FieldSpec, FieldValue
     from pulsarity._core.user_interface.elements import SyncOrAsyncCallback
 
@@ -83,6 +92,9 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
 
     on_change: SyncOrAsyncCallback[[Any]] | None = None
     """Optional callback awaited by `apply_update()` before committing."""
+
+    write_permission: SystemPerms | str | _UnsetPermType | None = _UNSET_PERM
+    """Optional permission scope required to modify this field."""
 
     _value: FieldValue | None = field(init=False, default=None)
     """Current validated domain value stored on the server."""
@@ -117,14 +129,41 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
         return spec_to_field_type(self.spec)
 
     @property
-    def label(self) -> str:
+    def label(self) -> LocalizedTextValue:
         """Human-readable control label from `spec.display_name`."""
         return self.spec.display_name
 
     @property
-    def description(self) -> str | None:
+    def description(self) -> LocalizedTextValue | None:
         """Optional help text from `spec.description`."""
         return self.spec.description
+
+    @property
+    def effective_write_permission(self) -> SystemPerms | str | None:
+        """Permission required to modify this field."""
+        if isinstance(self.write_permission, _UnsetPermType):
+            return self.permission
+
+        return self.write_permission
+
+    @property
+    @override
+    def has_per_subscriber_serialization(self) -> bool:
+        """Whether disabled state differs from read visibility per subscriber."""
+        return self.effective_write_permission != self.permission
+
+    def can_write(self, scopes: AbstractSet[str] | None = None) -> bool:
+        """Return whether a caller holding `scopes` may modify this field."""
+        if not self.is_authorized(scopes):
+            return False
+
+        write_perm = self.effective_write_permission
+
+        if write_perm is None:
+            return True
+
+        active_scopes = ctx.user_permissions_ctx.get() if scopes is None else scopes
+        return write_perm in active_scopes
 
     @property
     def value(self) -> FieldValue | None:
@@ -251,7 +290,7 @@ class UIValueField[TSpec: FieldSpec = FieldSpec](UIElement[ui_pb2.UIValueField],
             metadata=WireFieldMetadata(
                 element_id=self.uid,
                 visible=self.visible,
-                disabled=self.disabled,
+                disabled=self.disabled or not self.can_write(),
             ),
             options=self._codec_options(),
         )
@@ -363,7 +402,7 @@ class UISelectField(UIValueField[EnumFieldSpec | ChoiceFieldSpec[Any]]):
         """Wire option ID matching the current value, or `None` if unset/custom."""
         return find_selected_option_id(self._options, self._value)
 
-    def get_options(self) -> Mapping[int, tuple[str, Any]]:
+    def get_options(self) -> Mapping[int, tuple[LocalizedTextValue, Any]]:
         """Return a read-only snapshot of option IDs mapped to `(label, value)`."""
         return MappingProxyType(
             {opt_id: (opt.label, opt.value) for opt_id, opt in self._options.items()}

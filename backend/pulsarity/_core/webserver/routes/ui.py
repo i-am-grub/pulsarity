@@ -81,7 +81,7 @@ async def update_value_field(
     if field is None:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 
-    if not field.is_authorized():
+    if not field.can_write():
         return Response(status_code=HTTPStatusCodes.FORBIDDEN)
 
     try:
@@ -100,7 +100,7 @@ async def trigger_button_field(path: UIElementParams) -> Response:
     if button is None:
         return Response(status_code=HTTPStatusCodes.NOT_FOUND)
 
-    if not button.is_authorized():
+    if not button.can_write():
         return Response(status_code=HTTPStatusCodes.FORBIDDEN)
 
     try:

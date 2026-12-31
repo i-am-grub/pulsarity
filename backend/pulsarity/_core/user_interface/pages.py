@@ -5,9 +5,11 @@ from dataclasses import InitVar, dataclass, field
 from typing import TYPE_CHECKING, Final, final
 
 from pulsarity._core import ctx
+from pulsarity._core.fields import validate_localization_key
 
 if TYPE_CHECKING:
     from pulsarity._core.database.permission import SystemPerms
+    from pulsarity._core.localization import LocalizationKey
 
 _PAGE_NAME_RE: Final = re.compile(r"[A-Za-z0-9._~-]+")
 
@@ -19,16 +21,14 @@ class UIPage:
 
     uid: int = field(init=False)
     """Unique page identifier assigned by `ctx.ui_registry`."""
-
     name: str
     """URL-safe route segment identifying this page."""
-
     parent: InitVar[UIPage | str] = "admin"
     """Parent page or route name under which this page is mounted."""
-
     parent_name: str = field(default="admin", init=False)
     """Resolved route name of the parent page."""
-
+    title_key: LocalizationKey | None = field(default=None, kw_only=True)
+    """Optional localization key for the page display title."""
     permission: SystemPerms | str | None = field(default=None, kw_only=True)
     """Optional permission scope required to access this page."""
 
@@ -53,6 +53,9 @@ class UIPage:
                 f"hyphens, periods, underscores, or tildes: {self.name}"
             )
             raise ValueError(msg)
+
+        if self.title_key is not None:
+            validate_localization_key(self.title_key, name="title_key")
 
         self.parent_name = parent
         self.uid = ctx.ui_registry.next_uid()

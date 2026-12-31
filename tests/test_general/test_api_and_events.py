@@ -393,7 +393,7 @@ def test_server_payload_events_serialize_nested_fields() -> None:
     assert ui_decoded.event_id == EventID.EVENT_UI_ELEMENT_UPDATE
     assert uuid.UUID(bytes=ui_decoded.uuid) == ui_evt.uuid
     assert ui_decoded.ui_element_update.element_id == button.uid
-    assert ui_decoded.ui_element_update.button.text == "Go"
+    assert ui_decoded.ui_element_update.button.text.literal == "Go"
 
     assert (
         WebsocketEvent.FromString(add_evt.message_dump_protobuf()).pilot_add.pilot_id
