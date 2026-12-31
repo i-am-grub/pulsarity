@@ -1,4 +1,4 @@
-"""Tests for EventBroker pub/sub, priority ordering, and callback dispatch."""
+"""Tests for EventBroker pub/sub, concurrency, hardening, and slow subscribers."""
 
 import asyncio
 import functools
@@ -8,14 +8,17 @@ from typing import TYPE_CHECKING, Any, TypedDict
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
-from pulsarity._core.events.broker import EventBroker
+from pulsarity._core.events.broker import EventBroker, SlowSubscriberError
 from pulsarity._core.events.server import (
-    EvtPriority,
+    RaceStop,
     ServerEventData,
+    ServerShutdown,
     ServerStartup,
     SystemHeartBeat,
     SystemPermissionUpdate,
+    UIElementUpdate,
 )
+from pulsarity._core.user_interface.elements import UIButtonField
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -24,10 +27,11 @@ if TYPE_CHECKING:
 async def _collect_events(count: int) -> list[ServerEventData]:
     """Subscribe to ctx.event_broker and collect a fixed number of events."""
     received: list[ServerEventData] = []
-    async for message in ctx.event_broker.subscribe():
-        received.append(message)
-        if len(received) == count:
-            break
+    async with ctx.event_broker.subscribe() as stream:
+        async for message in stream:
+            received.append(message)
+            if len(received) == count:
+                break
     return received
 
 
@@ -94,44 +98,144 @@ async def test_event_async_callback() -> None:
     assert flag.is_set()
 
 
-async def test_event_callbacks_follow_priority_and_fifo_order() -> None:
-    """Async callbacks run in priority order with FIFO tie-breaking."""
-    order: list[str] = []
+async def test_event_callbacks_run_concurrently() -> None:
+    """Registered callbacks for an event execute concurrently."""
+    cb1_entered = asyncio.Event()
+    cb2_entered = asyncio.Event()
 
-    async def low_cb(_data: dict[str, Any]) -> None:
-        order.append("low")
+    async def first_cb(_data: dict[str, Any]) -> None:
+        cb1_entered.set()
+        await cb2_entered.wait()
 
-    async def high_first(_data: dict[str, Any]) -> None:
-        order.append("high-1")
+    async def second_cb(_data: dict[str, Any]) -> None:
+        cb2_entered.set()
+        await cb1_entered.wait()
 
-    async def high_second(tag: str, _data: dict[str, Any]) -> None:
-        order.append(tag)
+    ctx.event_broker.register_event_callback(first_cb, EventID.EVENT_STARTUP)
+    ctx.event_broker.register_event_callback(second_cb, EventID.EVENT_STARTUP)
+
+    await ctx.event_broker.trigger(ServerStartup(), timeout=1.0)
+
+    assert cb1_entered.is_set()
+    assert cb2_entered.is_set()
+
+
+async def test_event_callback_data_is_isolated_per_task() -> None:
+    """Each callback gets an isolated dict unaffected by siblings or caller edits."""
+    caller_kwargs: dict[str, Any] = {"tag": "initial"}
+    observed_by_second: dict[str, Any] = {}
+    first_done = asyncio.Event()
+
+    async def mutating_cb(data: dict[str, Any]) -> None:
+        data["tag"] = "mutated-by-first"
+        data["extra"] = 123
+        data["uuid"] = "tampered"
+        first_done.set()
+
+    async def observing_cb(data: dict[str, Any]) -> None:
+        await first_done.wait()
+        observed_by_second.update(data)
 
     ctx.event_broker.register_event_callback(
-        low_cb, EventID.EVENT_STARTUP, priority=EvtPriority.LOW
+        mutating_cb, EventID.EVENT_STARTUP, default_kwargs=caller_kwargs
     )
     ctx.event_broker.register_event_callback(
-        high_first, EventID.EVENT_STARTUP, priority=EvtPriority.HIGH
+        observing_cb, EventID.EVENT_STARTUP, default_kwargs=caller_kwargs
     )
+
+    caller_kwargs["tag"] = "mutated-by-caller"
+    evt = ServerStartup()
+    await ctx.event_broker.trigger(evt)
+
+    assert observed_by_second == {"tag": "initial", "uuid": evt.uuid}
+
+
+async def test_event_callback_data_excludes_internal_fields_and_avoids_deepcopy() -> (
+    None
+):
+    """Callback payloads exclude internals and pass rich objects without deepcopy."""
+    received: list[dict[str, Any]] = []
+    button = UIButtonField(text="Go", callback=lambda: None)
+    evt = UIElementUpdate(ui_element=button, removed=True)
+
+    async def inspect_cb(data: dict[str, Any]) -> None:
+        received.append(data)
+
     ctx.event_broker.register_event_callback(
-        functools.partial(high_second, "high-2"),
-        EventID.EVENT_STARTUP,
-        priority=EvtPriority.HIGH,
+        inspect_cb, EventID.EVENT_UI_ELEMENT_UPDATE
     )
+    await ctx.event_broker.trigger(evt)
 
-    await ctx.event_broker.trigger(ServerStartup())
+    assert len(received) == 1
+    assert received[0]["ui_element"] is button
+    assert received[0]["removed"] is True
+    assert received[0]["uuid"] == evt.uuid
+    assert "_id" not in received[0]
+    assert "_cached_message" not in received[0]
 
-    assert order == ["high-1", "high-2", "low"]
+
+async def test_trigger_timeout_cancels_slow_callback_without_blocking_siblings(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """trigger cancels timed-out callbacks without blocking sibling callbacks."""
+    never = asyncio.Event()
+    fast_ran = False
+    slow_cancelled = False
+
+    async def hung_cb(_data: dict[str, Any]) -> None:
+        nonlocal slow_cancelled
+        try:
+            await never.wait()
+        except asyncio.CancelledError:
+            slow_cancelled = True
+            raise
+
+    async def fast_cb(_data: dict[str, Any]) -> None:
+        nonlocal fast_ran
+        fast_ran = True
+
+    ctx.event_broker.register_event_callback(hung_cb, EventID.EVENT_STARTUP)
+    ctx.event_broker.register_event_callback(fast_cb, EventID.EVENT_STARTUP)
+
+    with caplog.at_level(logging.WARNING):
+        await ctx.event_broker.trigger(ServerStartup(), timeout=0.05)
+
+    assert fast_ran is True
+    assert slow_cancelled is True
+    assert "Timed out running" in caplog.text
 
 
-def test_register_event_callback_rejects_sync_callable() -> None:
-    """register_event_callback raises TypeError for synchronous functions."""
+@pytest.mark.parametrize(
+    ("bad_timeout", "exc_type"),
+    [
+        pytest.param(0, ValueError, id="zero"),
+        pytest.param(-1.0, ValueError, id="negative"),
+        pytest.param(float("nan"), ValueError, id="nan"),
+        pytest.param(float("inf"), ValueError, id="inf"),
+        pytest.param(True, TypeError, id="bool"),
+        pytest.param("5", TypeError, id="str"),
+    ],
+)
+async def test_trigger_rejects_invalid_timeout(
+    bad_timeout: Any, exc_type: type[Exception]
+) -> None:
+    """trigger validates timeout as a positive finite number or None."""
+    with pytest.raises(exc_type):
+        await ctx.event_broker.trigger(ServerStartup(), timeout=bad_timeout)
 
-    def sync_cb(_data: dict[str, Any]) -> None:
-        pass
 
-    with pytest.raises(TypeError, match="async coroutine functions"):
-        ctx.event_broker.register_event_callback(sync_cb, EventID.EVENT_STARTUP)  # ty: ignore[invalid-argument-type]
+async def test_trigger_and_trigger_background_with_no_callbacks() -> None:
+    """trigger and trigger_background short-circuit cleanly when no callbacks exist."""
+    evt = ServerStartup()
+    async with ctx.event_broker.subscribe() as stream:
+        await ctx.event_broker.trigger(evt)
+        ctx.event_broker.trigger_background(evt)
+
+        first = await asyncio.wait_for(anext(stream), timeout=1.0)
+        second = await asyncio.wait_for(anext(stream), timeout=1.0)
+
+    assert first is evt
+    assert second is evt
 
 
 async def test_trigger_background_runs_callbacks() -> None:
@@ -148,47 +252,139 @@ async def test_trigger_background_runs_callbacks() -> None:
     assert done.is_set()
 
 
-async def test_callback_exception_does_not_block_subsequent_callbacks() -> None:
-    """An exception in one callback does not prevent later callbacks from running."""
+async def test_callback_exceptions_and_internal_timeouts_do_not_block_siblings(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Exceptions and internal TimeoutErrors are logged without blocking siblings."""
     second_ran = False
+    third_ran = False
+    bg_done = asyncio.Event()
 
     async def failing_cb(_data: dict[str, Any]) -> None:
         msg = "boom"
         raise ValueError(msg)
 
-    async def second_cb(_data: dict[str, Any]) -> None:
+    async def inner_timeout_cb(_data: dict[str, Any]) -> None:
+        msg = "inner timeout"
+        raise TimeoutError(msg)
+
+    async def healthy_cb(_data: dict[str, Any]) -> None:
         nonlocal second_ran
         second_ran = True
 
-    ctx.event_broker.register_event_callback(
-        failing_cb, EventID.EVENT_STARTUP, priority=EvtPriority.HIGH
-    )
-    ctx.event_broker.register_event_callback(
-        second_cb, EventID.EVENT_STARTUP, priority=EvtPriority.LOW
-    )
+    ctx.event_broker.register_event_callback(failing_cb, EventID.EVENT_STARTUP)
+    ctx.event_broker.register_event_callback(inner_timeout_cb, EventID.EVENT_STARTUP)
+    ctx.event_broker.register_event_callback(healthy_cb, EventID.EVENT_STARTUP)
 
-    await ctx.event_broker.trigger(ServerStartup())
+    with caplog.at_level(logging.ERROR):
+        await ctx.event_broker.trigger(ServerStartup())
 
     assert second_ran is True
+    assert "Encountered error running" in caplog.text
+    assert "Timed out running" not in caplog.text
+
+    async def no_timeout_healthy_cb(_data: dict[str, Any]) -> None:
+        nonlocal third_ran
+        third_ran = True
+
+    ctx.event_broker.register_event_callback(inner_timeout_cb, EventID.EVENT_SHUTDOWN)
+    ctx.event_broker.register_event_callback(
+        no_timeout_healthy_cb, EventID.EVENT_SHUTDOWN
+    )
+
+    caplog.clear()
+    with caplog.at_level(logging.ERROR):
+        await ctx.event_broker.trigger(ServerShutdown(), timeout=None)
+
+    assert third_ran is True
+    assert "Encountered error running" in caplog.text
+
+    async def bg_signal(_data: dict[str, Any]) -> None:
+        bg_done.set()
+
+    ctx.event_broker.register_event_callback(inner_timeout_cb, EventID.EVENT_RACE_STOP)
+    ctx.event_broker.register_event_callback(bg_signal, EventID.EVENT_RACE_STOP)
+    ctx.event_broker.trigger_background(RaceStop())
+    await asyncio.wait_for(bg_done.wait(), timeout=2.0)
 
 
-async def test_event_callback_unregister_stops_invocation() -> None:
-    """Unregistered callbacks are no longer called when an event triggers."""
-    called = False
+async def test_trigger_propagates_external_cancellation() -> None:
+    """Cancelling a trigger call propagates CancelledError instead of swallowing it."""
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocking_cb(_data: dict[str, Any]) -> None:
+        entered.set()
+        await release.wait()
+
+    ctx.event_broker.register_event_callback(blocking_cb, EventID.EVENT_STARTUP)
+    task = asyncio.create_task(ctx.event_broker.trigger(ServerStartup()))
+    await asyncio.wait_for(entered.wait(), timeout=1.0)
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+def test_register_event_callback_rejects_sync_callable() -> None:
+    """register_event_callback raises TypeError for synchronous functions."""
+
+    def sync_cb(_data: dict[str, Any]) -> None:
+        pass
+
+    with pytest.raises(TypeError, match="async coroutine functions"):
+        ctx.event_broker.register_event_callback(sync_cb, EventID.EVENT_STARTUP)  # ty: ignore[invalid-argument-type]
+
+
+def test_register_event_callback_rejects_duplicate() -> None:
+    """Registering the same callback twice for the same event raises ValueError."""
 
     async def cb(_data: dict[str, Any]) -> None:
-        nonlocal called
-        called = True
+        pass
 
     ctx.event_broker.register_event_callback(cb, EventID.EVENT_STARTUP)
-    ctx.event_broker.unregister_event_callback(cb, EventID.EVENT_STARTUP)
+
+    with pytest.raises(ValueError, match="already registered"):
+        ctx.event_broker.register_event_callback(cb, EventID.EVENT_STARTUP)
+
+    # Same callback for a different event is allowed
+    ctx.event_broker.register_event_callback(cb, EventID.EVENT_SHUTDOWN)
+
+
+async def test_bound_method_and_partial_registration_and_unregistration() -> None:
+    """Bound methods and partials can be registered and unregistered cleanly."""
+    calls: list[str] = []
+
+    class _Listener:
+        async def on_event(self, _data: dict[str, Any]) -> None:
+            calls.append("method")
+
+    async def extra(tag: str, _data: dict[str, Any]) -> None:
+        calls.append(tag)
+
+    listener = _Listener()
+    partial_cb = functools.partial(extra, "partial")
+
+    ctx.event_broker.register_event_callback(listener.on_event, EventID.EVENT_STARTUP)
+    ctx.event_broker.register_event_callback(partial_cb, EventID.EVENT_STARTUP)
 
     await ctx.event_broker.trigger(ServerStartup())
+    assert sorted(calls) == ["method", "partial"]
 
-    assert called is False
+    # Unregister bound method via a fresh attribute lookup
+    ctx.event_broker.unregister_event_callback(listener.on_event, EventID.EVENT_STARTUP)
+    calls.clear()
+    await ctx.event_broker.trigger(ServerStartup())
+    assert calls == ["partial"]
+
+    # Unregister final remaining callback
+    ctx.event_broker.unregister_event_callback(partial_cb, EventID.EVENT_STARTUP)
+    calls.clear()
+    await ctx.event_broker.trigger(ServerStartup())
+    assert calls == []
 
 
-async def test_event_callback_unregister_missing_raises() -> None:
+def test_event_callback_unregister_missing_raises() -> None:
     """Unregistering an unknown callback raises RuntimeError."""
 
     async def cb(_data: dict[str, Any]) -> None:
@@ -196,6 +392,33 @@ async def test_event_callback_unregister_missing_raises() -> None:
 
     with pytest.raises(RuntimeError, match="Callback not registered in the system"):
         ctx.event_broker.unregister_event_callback(cb, EventID.EVENT_PILOT_ADD)
+
+    async def registered(_data: dict[str, Any]) -> None:
+        pass
+
+    ctx.event_broker.register_event_callback(registered, EventID.EVENT_STARTUP)
+    with pytest.raises(RuntimeError, match="Callback not registered in the system"):
+        ctx.event_broker.unregister_event_callback(cb, EventID.EVENT_STARTUP)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "exc_type"),
+    [
+        pytest.param({"subscriber_queue_size": 0}, ValueError, id="queue-zero"),
+        pytest.param({"subscriber_queue_size": -5}, ValueError, id="queue-negative"),
+        pytest.param({"subscriber_queue_size": True}, TypeError, id="queue-bool"),
+        pytest.param({"subscriber_queue_size": "10"}, TypeError, id="queue-str"),
+        pytest.param({"max_consecutive_drops": 0}, ValueError, id="drops-zero"),
+        pytest.param({"max_consecutive_drops": -1}, ValueError, id="drops-negative"),
+        pytest.param({"max_consecutive_drops": False}, TypeError, id="drops-bool"),
+    ],
+)
+def test_event_broker_validates_init_limits(
+    kwargs: dict[str, Any], exc_type: type[Exception]
+) -> None:
+    """EventBroker validates positive integer limits on initialization."""
+    with pytest.raises(exc_type):
+        EventBroker(**kwargs)
 
 
 async def test_event_broker_instances_isolate_callbacks() -> None:
@@ -220,30 +443,58 @@ async def test_event_broker_instances_isolate_callbacks() -> None:
     assert calls == ["a", "b"]
 
 
-async def test_publish_drops_and_logs_when_subscriber_queue_full(
+async def test_publish_rate_limits_warning_and_logs_recovery(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """publish drops overflow events and logs a warning without raising."""
-    started = asyncio.Event()
-    unblock = asyncio.Event()
+    """publish logs once on queue full, suppresses repeats, and logs recovery."""
+    broker = EventBroker(subscriber_queue_size=2, max_consecutive_drops=5)
 
-    async def idle_subscriber() -> None:
-        async for _ in ctx.event_broker.subscribe():
-            started.set()
-            await unblock.wait()
-
-    task = asyncio.create_task(idle_subscriber(), eager_start=True)
-    try:
-        # First event wakes subscriber; next 1001 fill and overflow queue (maxsize=1000)
+    async with broker.subscribe() as stream:
         with caplog.at_level(logging.WARNING):
-            ctx.event_broker.publish(SystemHeartBeat())
-            await asyncio.wait_for(started.wait(), timeout=1.0)
-            for _ in range(1001):
-                ctx.event_broker.publish(SystemHeartBeat())
+            # Fill queue (2 items), then drop 3 events
+            for _ in range(5):
+                broker.publish(SystemHeartBeat())
 
-        assert "Websocket client queue full." in caplog.text
-    finally:
-        unblock.set()
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
+            assert (
+                caplog.text.count("Websocket client queue full; dropping events.") == 1
+            )
+
+            # Drain one item and publish again to trigger recovery
+            await anext(stream)
+            broker.publish(SystemHeartBeat())
+
+        assert (
+            "Websocket client queue recovered after dropping 3 event(s)." in caplog.text
+        )
+
+
+async def test_publish_disconnects_stalled_subscriber(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """publish disconnects a stalled subscriber after max_consecutive_drops."""
+    broker = EventBroker(subscriber_queue_size=1, max_consecutive_drops=3)
+
+    async with broker.subscribe() as stream:
+        with caplog.at_level(logging.WARNING):
+            # 1 queued + 3 consecutive drops triggers stall disconnection
+            for _ in range(4):
+                broker.publish(SystemHeartBeat())
+
+        assert "Disconnected stalled websocket subscriber after 3 drops." in caplog.text
+
+        with pytest.raises(SlowSubscriberError, match="fell too far behind"):
+            await anext(stream)
+
+
+async def test_subscribe_cleanup_on_early_exit() -> None:
+    """Exiting the subscribe context manager removes the subscriber immediately."""
+    broker = EventBroker(subscriber_queue_size=1, max_consecutive_drops=1)
+
+    async with broker.subscribe() as stream:
+        broker.publish(SystemHeartBeat())
+        async for _ in stream:
+            break
+
+    # Subsequent publishes should not see the closed subscriber or raise/warn
+    broker.publish(SystemHeartBeat())
+    broker.publish(SystemHeartBeat())

@@ -341,10 +341,11 @@ async def test_timer_ui_binding_rebuilds_nodes_on_count_change_including_async_c
         events: list[UIElementUpdate] = []
 
         async def _capture() -> None:
-            async for evt in ctx.event_broker.subscribe():
-                if isinstance(evt, UIElementUpdate) and evt.ui_element is root_tree:
-                    events.append(evt)
-                    break
+            async with ctx.event_broker.subscribe() as stream:
+                async for evt in stream:
+                    if isinstance(evt, UIElementUpdate) and evt.ui_element is root_tree:
+                        events.append(evt)
+                        break
 
         sub = asyncio.create_task(_capture(), eager_start=True)
         timer.push_node_count(1)
@@ -490,10 +491,11 @@ async def test_timer_ui_binding_reorder_and_insert_at_zero(
         mapping_events: list[UIETreeMappingUpdate] = []
 
         async def _capture_mapping() -> None:
-            async for evt in ctx.event_broker.subscribe():
-                if isinstance(evt, UIETreeMappingUpdate):
-                    mapping_events.append(evt)
-                    break
+            async with ctx.event_broker.subscribe() as stream:
+                async for evt in stream:
+                    if isinstance(evt, UIETreeMappingUpdate):
+                        mapping_events.append(evt)
+                        break
 
         sub = asyncio.create_task(_capture_mapping(), eager_start=True)
         ctx.timer_manager.reorder_timers([id_b, id_a, id_c])

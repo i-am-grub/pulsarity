@@ -30,8 +30,8 @@ from pulsarity.api import timing as api_timing
 from pulsarity.api import utils as api_utils
 
 
-async def test_api_events_register_and_decorator_respect_priority_and_kwargs() -> None:
-    """api.events wrappers invoke callbacks in priority order with default_kwargs."""
+async def test_api_events_register_and_decorator_pass_kwargs() -> None:
+    """api.events wrappers invoke callbacks concurrently with default_kwargs."""
     seen: list[tuple[str, object]] = []
 
     async def direct_cb(data: dict[str, object]) -> None:
@@ -46,13 +46,12 @@ async def test_api_events_register_and_decorator_respect_priority_and_kwargs() -
     api_events.register_event_callback(
         direct_cb,
         EventID.EVENT_STARTUP,
-        priority=api_events.EvtPriority.HIGH,
         default_kwargs={"tag": "dir"},
     )
 
     await ctx.event_broker.trigger(server_events.ServerStartup())
 
-    assert seen == [("direct", "dir"), ("decorated", "dec")]
+    assert sorted(seen) == [("decorated", "dec"), ("direct", "dir")]
 
 
 async def test_api_events_unregister_stops_callback() -> None:
@@ -234,7 +233,6 @@ def test_api_events_reexports_public_contract_without_core_internals() -> None:
     """pulsarity.api.events exports every symbol in __all__ and hides internals."""
     expected = (
         "EventID",
-        "EvtPriority",
         "register_as_callback",
         "register_event_callback",
         "unregister_event_callback",
@@ -244,6 +242,8 @@ def test_api_events_reexports_public_contract_without_core_internals() -> None:
         assert hasattr(api_events, name), f"Missing exported symbol: {name}"
 
     assert "EventBroker" not in api_events.__all__
+    assert "EvtPriority" not in api_events.__all__
+    assert not hasattr(api_events, "EvtPriority")
     assert not hasattr(api_events, "EventCallback")
 
 

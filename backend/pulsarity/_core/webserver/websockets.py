@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from contextlib import aclosing, suppress
+from contextlib import suppress
 from enum import Enum
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -36,6 +36,7 @@ class _WebsocketClosure(_WebsocketClosureInfo, Enum):
     NORMAL_CLOSURE = WebSocketStatusCodes.NORMAL_CLOSURE, "standard client disconnect"
     GOING_AWAY = WebSocketStatusCodes.GOING_AWAY, "server shutting down"
     INTERNAL_ERROR = WebSocketStatusCodes.INTERNAL_ERROR, "internal server error"
+    SLOW_CONSUMER = WebSocketStatusCodes.TRY_AGAIN_LATER, "client too slow"
 
 
 async def send_event_data() -> None:
@@ -43,7 +44,7 @@ async def send_event_data() -> None:
     websocket = ctx.websocket_ctx.get()
     permissions = ctx.user_permissions_ctx.get()
 
-    async with aclosing(ctx.event_broker.subscribe()) as stream:
+    async with ctx.event_broker.subscribe() as stream:
         async for event in stream:
             if event.is_authorized(permissions):
                 serialized_message = event.message_dump_protobuf()
@@ -153,6 +154,15 @@ async def ws_connection(
         if websocket.application_state != WebSocketState.DISCONNECTED:
             with suppress(RuntimeError, WebSocketDisconnect):
                 await websocket.close(*_WebsocketClosure.NORMAL_CLOSURE)  # ty: ignore[invalid-argument-type]
+
+    except* events.SlowSubscriberError:
+        logger.warning(
+            "Closing websocket for slow subscriber (id=%s)",
+            websocket.user.identity,
+        )
+        if websocket.application_state is not WebSocketState.DISCONNECTED:
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await websocket.close(*_WebsocketClosure.SLOW_CONSUMER)  # ty: ignore[invalid-argument-type]
 
     except* Exception:
         if websocket.application_state is not WebSocketState.DISCONNECTED:

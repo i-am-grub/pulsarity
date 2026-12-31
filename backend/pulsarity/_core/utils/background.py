@@ -57,7 +57,7 @@ def add_pregenerated_task(task: asyncio.Task[Any]) -> None:
     task.add_done_callback(_tasks.discard)
 
 
-async def shutdown(timeout: float) -> None:  # noqa: ASYNC109
+async def shutdown(timeout: float) -> None:
     """Wait for all background tasks to complete.
 
     If not completed within the timeout duration, raise `TimeoutError`.

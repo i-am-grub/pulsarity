@@ -6,6 +6,11 @@ from pulsarity._core.events._base import (
     EvtPriority,
     client_evt_registry,
 )
-from pulsarity._core.events.broker import EventBroker
+from pulsarity._core.events.broker import EventBroker, SlowSubscriberError
 
-__all__ = ("EventBroker", "EvtPriority", "client_evt_registry")
+__all__ = (
+    "EventBroker",
+    "EvtPriority",
+    "SlowSubscriberError",
+    "client_evt_registry",
+)

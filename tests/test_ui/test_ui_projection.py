@@ -123,10 +123,11 @@ async def _collect_events(
     collected: list[server_evts.ServerEventData] = []
 
     async def _run() -> None:
-        async for evt in ctx.event_broker.subscribe():
-            collected.append(evt)
-            if len(collected) == count:
-                break
+        async with ctx.event_broker.subscribe() as stream:
+            async for evt in stream:
+                collected.append(evt)
+                if len(collected) == count:
+                    break
 
     task = asyncio.create_task(_run(), eager_start=True)
     return collected, task

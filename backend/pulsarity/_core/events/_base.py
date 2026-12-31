@@ -3,10 +3,10 @@
 import itertools
 import uuid
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import Enum, unique
 from functools import partial
-from typing import TYPE_CHECKING, ClassVar, Self, dataclass_transform
+from typing import TYPE_CHECKING, Any, ClassVar, Self, dataclass_transform
 from uuid import UUID
 
 from pulsarity._core._protobuf.websocket_pb2 import (
@@ -35,7 +35,11 @@ class EvtPriority(Enum):
     LOWER = 6
     LOWEST = 7
 
-    def __lt__(self, other: Self):
+    def __lt__(self, other: object) -> bool:
+        """Return whether this priority outranks another priority."""
+        if not isinstance(other, EvtPriority):
+            return NotImplemented
+
         return self.value < other.value
 
 
@@ -97,7 +101,19 @@ class ServerEventData(ABC):
             object.__setattr__(self, "_cached_message", serialized_message)
         return self._cached_message  # ty: ignore[invalid-explicit-return]
 
-    def __lt__(self, other: ServerEventData):
+    def to_callback_data(self) -> dict[str, Any]:
+        """Return a shallow dict of public event fields for callback invocation."""
+        return {
+            f.name: getattr(self, f.name)
+            for f in fields(self)
+            if not f.name.startswith("_")
+        }
+
+    def __lt__(self, other: object) -> bool:
+        """Order server events by priority then creation sequence."""
+        if not isinstance(other, ServerEventData):
+            return NotImplemented
+
         return (self.priority, self._id) < (other.priority, other._id)
 
 

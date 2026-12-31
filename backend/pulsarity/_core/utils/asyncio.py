@@ -184,7 +184,7 @@ async def wait_task_cancellation(
     tasks: Iterable[asyncio.Task[Any]],
     exc_message: str,
     *,
-    timeout: float | None = None,  # noqa: ASYNC109
+    timeout: float | None = None,
 ) -> None:
     """Wait for all background tasks to complete.
 

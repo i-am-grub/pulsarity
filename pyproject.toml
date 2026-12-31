@@ -182,7 +182,7 @@ select = [
     "YTT",   # year2020: python3 version checks
     "UP",    # pyupgrade
 ]
-ignore = ["COM812"]
+ignore = ["COM812", "ASYNC109"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = [

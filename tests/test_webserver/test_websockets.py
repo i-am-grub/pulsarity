@@ -11,13 +11,17 @@ from httpx2.websockets import ASGIWebSocketTransport, WebSocketDisconnect
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2, websocket_pb2
 from pulsarity._core.database import User
+from pulsarity._core.events import EventBroker
 from pulsarity._core.events.server import SystemHeartBeat
 from pulsarity._core.fields import StrFieldSpec
 from pulsarity._core.user_interface.elements import UIElementTree
 from pulsarity._core.user_interface.value_field import UITextField
 from pulsarity._core.utils import config
 from pulsarity._core.webserver import application
-from pulsarity._core.webserver._status_codes import HTTPStatusCodes
+from pulsarity._core.webserver._status_codes import (
+    HTTPStatusCodes,
+    WebSocketStatusCodes,
+)
 from starsessions import CookieStore, JsonSerializer
 
 if TYPE_CHECKING:
@@ -152,3 +156,24 @@ async def test_websocket_simplex_streams_ui_writeback_mapping_and_removal(
     assert received_events[3].event_id == websocket_pb2.EVENT_UI_ELEMENT_UPDATE
     assert received_events[3].ui_element_update.element_id == tree.uid
     assert received_events[3].ui_element_update.removed is True
+
+
+async def test_websocket_simplex_disconnects_slow_subscriber(
+    user_creds: tuple[str, str],
+) -> None:
+    """Slow WebSocket subscribers are closed cleanly with TRY_AGAIN_LATER (1013)."""
+    ctx.event_broker = EventBroker(subscriber_queue_size=1, max_consecutive_drops=2)
+
+    async with (
+        _ws_client(user_creds) as client,
+        client.websocket("https://localhost/ws/simplex") as ws,
+    ):
+        for _ in range(3):
+            ctx.event_broker.publish(SystemHeartBeat())
+
+        with pytest.raises(
+            WebSocketDisconnect,
+            check=lambda exc: exc.code == WebSocketStatusCodes.TRY_AGAIN_LATER,
+        ):
+            async with asyncio.timeout(5.0):
+                await ws.receive_bytes()

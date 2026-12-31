@@ -76,6 +76,9 @@ def test_server_event_ordering_and_protobuf_caching(
     evt2 = _SampleServerEvent()
     assert evt1 < evt2
     assert not (evt2 < evt1)
+    assert evt1.to_callback_data() == {"uuid": evt1.uuid}
+    assert EvtPriority.MEDIUM.__lt__(object()) is NotImplemented
+    assert evt1.__lt__(object()) is NotImplemented
 
     first_dump = evt1.message_dump_protobuf()
     second_dump = evt1.message_dump_protobuf()
