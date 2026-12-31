@@ -60,32 +60,34 @@ flowchart LR
 
     subgraph Broker["Outbound Broadcast (broker.py)"]
         EB["EventBroker.publish() / trigger()"]
+        PermOut["event.is_authorized(scopes)"]
         PQ["Per-client PriorityQueue (maxsize=1000)"]
-        PermOut["event.permission in user_permissions_ctx"]
         Ser["event.message_dump_protobuf()"]
     end
 
     Client -- "binary frames (/ws/duplex)" --> Recv
     Recv --> ProtoIn --> Reg --> PermIn --> Parse --> BG
 
-    EB --> PQ --> Send
-    Send --> PermOut --> Ser
+    EB --> PermOut --> PQ --> Send --> Ser
     Ser -- "binary frames" --> Client
 ```
 
 ### Outbound Delivery (`send_event_data`)
 
--   `EventBroker.subscribe()` (`backend/pulsarity/_core/events/broker.py`) is
-    an async context manager that creates a per-connection
+-   `EventBroker.subscribe(*, scopes=None)`
+    (`backend/pulsarity/_core/events/broker.py`) is an async context manager
+    that creates a per-connection
     `asyncio.PriorityQueue[ServerEventData](maxsize=1000)` ordered by
-    `(priority, _id)`.
--   `send_event_data()` enters `async with ctx.event_broker.subscribe() as
-    stream:`, filters out events where `event.is_authorized(permissions)` is
-    `False` (supporting both event-level and per-element permissions such as
-    `UIElementUpdate`), and sends `event.message_dump_protobuf()` via
-    `websocket.send_bytes()`. Permission-filtered events (`UIElementTree`
-    updates and `UIETreeMappingUpdate`) serialize per subscriber instead of
-    sharing a cached payload.
+    `(priority, _id)`. When `scopes` is provided, `EventBroker.publish()`
+    checks `event.is_authorized(scopes)` before enqueuing so unauthorized
+    events (including per-element permissions such as `UIElementUpdate`) do not
+    consume queue capacity or trigger slow-subscriber disconnects.
+-   `send_event_data()` enters
+    `async with ctx.event_broker.subscribe(scopes=permissions) as stream:` and
+    sends `event.message_dump_protobuf()` via `websocket.send_bytes()`.
+    Permission-filtered events (`UIElementTree` updates and
+    `UIETreeMappingUpdate`) still serialize per subscriber using
+    `ctx.user_permissions_ctx` instead of sharing a cached payload.
 -   If a client's queue reaches `maxsize=1000`, `EventBroker.publish()` drops
     the event for that slow consumer, rate-limits the warning log (logging on
     the first drop and a summary on recovery), and disconnects the subscriber
@@ -187,7 +189,7 @@ Registered handlers in `backend/pulsarity/_core/events/client.py`:
     `ctx.event_broker`) is event-loop-only and holds per-instance subscriber
     queues and callback registrations, providing:
     -   `publish(data)`: Enqueues the event to all connected WebSocket
-        subscribers.
+        subscribers whose optional `scopes` authorize `data`.
     -   `trigger(data, *, timeout=5.0)` / `trigger_background(data)`: Publishes
         to WebSocket subscribers **and** runs registered `async def` callbacks
         concurrently inside an `asyncio.TaskGroup`, each receiving an isolated

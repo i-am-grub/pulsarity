@@ -8,8 +8,10 @@ from typing import TYPE_CHECKING, Any, TypedDict
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
+from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.events.broker import EventBroker, SlowSubscriberError
 from pulsarity._core.events.server import (
+    PilotAdd,
     RaceStop,
     ServerEventData,
     ServerShutdown,
@@ -498,3 +500,50 @@ async def test_subscribe_cleanup_on_early_exit() -> None:
     # Subsequent publishes should not see the closed subscriber or raise/warn
     broker.publish(SystemHeartBeat())
     broker.publish(SystemHeartBeat())
+
+
+async def test_subscribe_scopes_filters_unauthorized_events() -> None:
+    """Subscribers with scopes only receive events authorized for those scopes."""
+    broker = EventBroker()
+    allowed_evt = SystemHeartBeat()
+    pilot_evt = PilotAdd(pilot_id=1)
+    restricted_btn = UIButtonField(
+        text="Secret",
+        callback=lambda: None,
+        permission="custom.restricted",
+    )
+    restricted_ui_evt = UIElementUpdate(ui_element=restricted_btn)
+
+    async with (
+        broker.subscribe(scopes={SystemDefaultPerms.READ_WEBSOCKET}) as filtered,
+        broker.subscribe() as unfiltered,
+    ):
+        broker.publish(pilot_evt)
+        broker.publish(restricted_ui_evt)
+        broker.publish(allowed_evt)
+
+        assert await asyncio.wait_for(anext(filtered), timeout=1.0) is allowed_evt
+
+        received_all = [
+            await asyncio.wait_for(anext(unfiltered), timeout=1.0) for _ in range(3)
+        ]
+
+    assert set(received_all) == {pilot_evt, restricted_ui_evt, allowed_evt}
+
+
+async def test_unauthorized_events_do_not_fill_queue_or_disconnect_subscriber(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Unauthorized events are skipped before enqueuing and do not stall subscribers."""
+    broker = EventBroker(subscriber_queue_size=1, max_consecutive_drops=2)
+    allowed_evt = SystemHeartBeat()
+
+    async with broker.subscribe(scopes={SystemDefaultPerms.READ_WEBSOCKET}) as stream:
+        with caplog.at_level(logging.WARNING):
+            for pilot_id in range(5):
+                broker.publish(PilotAdd(pilot_id=pilot_id))
+
+            broker.publish(allowed_evt)
+
+        assert caplog.text == ""
+        assert await asyncio.wait_for(anext(stream), timeout=1.0) is allowed_evt

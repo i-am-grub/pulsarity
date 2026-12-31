@@ -43,11 +43,10 @@ async def send_event_data() -> None:
     websocket = ctx.websocket_ctx.get()
     permissions = ctx.user_permissions_ctx.get()
 
-    async with ctx.event_broker.subscribe() as stream:
+    async with ctx.event_broker.subscribe(scopes=permissions) as stream:
         async for event in stream:
-            if event.is_authorized(permissions):
-                serialized_message = event.message_dump_protobuf()
-                await websocket.send_bytes(serialized_message)
+            serialized_message = event.message_dump_protobuf()
+            await websocket.send_bytes(serialized_message)
 
 
 async def simplex_recieve_event_data() -> None:

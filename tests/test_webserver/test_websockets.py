@@ -177,3 +177,33 @@ async def test_websocket_simplex_disconnects_slow_subscriber(
         ):
             async with asyncio.timeout(5.0):
                 await ws.receive_bytes()
+
+
+async def test_websocket_simplex_ignores_unauthorized_burst_for_slow_subscriber(
+    user_creds: tuple[str, str],
+) -> None:
+    """Unauthorized event bursts do not fill a subscriber queue or disconnect it."""
+    ctx.event_broker = EventBroker(subscriber_queue_size=1, max_consecutive_drops=2)
+    restricted_field = UITextField(
+        spec=StrFieldSpec(display_name="Secret"),
+        default="hidden",
+        permission="custom.restricted",
+        auto_register=True,
+    )
+    allowed_evt = SystemHeartBeat()
+
+    async with (
+        _ws_client(user_creds) as client,
+        client.websocket("https://localhost/ws/simplex") as ws,
+    ):
+        for i in range(5):
+            restricted_field.set_value(f"secret-{i}")
+
+        ctx.event_broker.publish(allowed_evt)
+
+        async with asyncio.timeout(5.0):
+            data = await ws.receive_bytes()
+            received = websocket_pb2.WebsocketEvent.FromString(data)
+
+    assert received.event_id == websocket_pb2.EVENT_HEARTBEAT
+    assert uuid.UUID(bytes=received.uuid) == allowed_evt.uuid

@@ -12,6 +12,7 @@ from pulsarity._core import ctx
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+    from collections.abc import Set as AbstractSet
 
     from pulsarity._core._protobuf.websocket_pb2 import EventID
     from pulsarity._core.events._base import ServerEventData
@@ -42,6 +43,7 @@ class _Subscriber:
     """Per-subscriber queue and stall tracking state."""
 
     queue: asyncio.PriorityQueue[ServerEventData]
+    scopes: AbstractSet[str] | None = None
     consecutive_drops: int = 0
     stalled: bool = False
 
@@ -117,16 +119,21 @@ class EventBroker:
         self._callbacks: dict[EventID, list[_EvtCallbackData]] = {}
 
     def publish(self, data: ServerEventData) -> None:
-        """Push event data to all subscribed clients.
+        """Push event data to all authorized subscribed clients.
 
-        Logs once when a subscriber's queue fills, logs a recovery summary once
-        space becomes available again, and disconnects subscribers that drop
-        `max_consecutive_drops` consecutive events.
+        Subscribers registered with `scopes` only receive events where
+        `data.is_authorized(scopes)` is `True`, avoiding queue pressure from
+        unauthorized events. Logs once when a subscriber's queue fills, logs a
+        recovery summary once space becomes available again, and disconnects
+        subscribers that drop `max_consecutive_drops` consecutive events.
 
         Args:
             data: The server event to broadcast.
         """
         for sub in tuple(self._connections):
+            if sub.scopes is not None and not data.is_authorized(sub.scopes):
+                continue
+
             try:
                 sub.queue.put_nowait(data)
             except asyncio.QueueFull:
@@ -324,8 +331,17 @@ class EventBroker:
         raise RuntimeError(msg)
 
     @asynccontextmanager
-    async def subscribe(self) -> AsyncGenerator[AsyncIterator[ServerEventData]]:
+    async def subscribe(
+        self,
+        *,
+        scopes: AbstractSet[str] | None = None,
+    ) -> AsyncGenerator[AsyncIterator[ServerEventData]]:
         """Subscribe to receive prioritized server events.
+
+        Args:
+            scopes: Optional permission scopes held by the subscriber. When
+                provided, events where `event.is_authorized(scopes)` is `False`
+                are skipped before enqueuing.
 
         Yields:
             An async iterator of queued `ServerEventData` events.
@@ -335,7 +351,8 @@ class EventBroker:
                 too far behind and is disconnected by the broker.
         """
         sub = _Subscriber(
-            queue=asyncio.PriorityQueue(maxsize=self._subscriber_queue_size)
+            queue=asyncio.PriorityQueue(maxsize=self._subscriber_queue_size),
+            scopes=scopes,
         )
         self._connections.add(sub)
 
