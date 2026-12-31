@@ -6,6 +6,7 @@ import io
 import logging
 import os
 import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -175,33 +176,49 @@ def test_environment_type_flags(
 
 
 @pytest.mark.parametrize(
-    ("cpu_count", "max_workers", "expected"),
+    ("cpu_count", "max_workers", "gil_enabled", "expected"),
     [
-        pytest.param(1, -1, 1, id="1-core-auto"),
-        pytest.param(2, -1, 1, id="2-core-auto-reserves-loop"),
-        pytest.param(4, -1, 3, id="4-core-pi-auto"),
-        pytest.param(8, -1, 7, id="8-core-auto"),
-        pytest.param(16, -1, 15, id="16-core-auto"),
-        pytest.param(4, 2, 2, id="4-core-cap-2"),
-        pytest.param(4, 10, 3, id="4-core-cap-clamped-to-available"),
-        pytest.param(16, 4, 4, id="16-core-cap-4"),
+        pytest.param(1, -1, False, 1, id="1-core-freethreaded"),
+        pytest.param(2, -1, False, 1, id="2-core-freethreaded-reserves-loop"),
+        pytest.param(4, -1, False, 3, id="4-core-pi-freethreaded"),
+        pytest.param(8, -1, False, 7, id="8-core-freethreaded"),
+        pytest.param(16, -1, False, 15, id="16-core-freethreaded"),
+        pytest.param(4, -1, True, 3, id="4-core-pi-gil"),
+        pytest.param(8, -1, True, 4, id="8-core-gil-capped-at-4"),
+        pytest.param(16, -1, True, 4, id="16-core-gil-capped-at-4"),
+        pytest.param(16, 2, True, 2, id="16-core-gil-cap-2"),
+        pytest.param(4, 2, False, 2, id="4-core-cap-2"),
+        pytest.param(4, 10, False, 3, id="4-core-cap-clamped-to-available"),
+        pytest.param(16, 4, False, 4, id="16-core-cap-4"),
     ],
 )
 def test_compute_pool_worker_count_scaling(
     cpu_count: int,
     max_workers: int,
+    gil_enabled: bool,
     expected: int,
 ) -> None:
     """compute_pool_worker_count reserves an event-loop core and applies caps."""
-    assert compute_pool_worker_count(cpu_count, max_workers=max_workers) == expected
+    assert (
+        compute_pool_worker_count(
+            cpu_count,
+            max_workers=max_workers,
+            gil_enabled=gil_enabled,
+        )
+        == expected
+    )
 
 
 def test_compute_pool_worker_count_uses_os_cpu_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """compute_pool_worker_count falls back to os.cpu_count() or 2 when None."""
+    """compute_pool_worker_count falls back to os.cpu_count() and _is_gil_enabled()."""
     monkeypatch.setattr(os, "cpu_count", lambda: 6)
+    monkeypatch.setattr(sys, "_is_gil_enabled", lambda: False)
     assert compute_pool_worker_count() == 5
+
+    monkeypatch.setattr(sys, "_is_gil_enabled", lambda: True)
+    assert compute_pool_worker_count() == 4
 
     monkeypatch.setattr(os, "cpu_count", lambda: None)
     assert compute_pool_worker_count() == 1
@@ -234,24 +251,33 @@ def test_compute_pool_worker_count_rejects_non_int(bad_max_workers: object) -> N
 
 
 @pytest.mark.parametrize(
-    ("cpu_count", "max_workers", "expected"),
+    ("cpu_count", "max_workers", "gil_enabled", "expected"),
     [
-        pytest.param(1, -1, 1, id="1-core"),
-        pytest.param(2, -1, 1, id="2-core"),
-        pytest.param(4, -1, 2, id="4-core-pi"),
-        pytest.param(8, -1, 4, id="8-core"),
-        pytest.param(16, -1, 8, id="16-core-capped-at-8"),
-        pytest.param(64, -1, 8, id="64-core-capped-at-8"),
-        pytest.param(16, 3, 2, id="16-core-capped-by-max-workers"),
+        pytest.param(1, -1, False, 1, id="1-core"),
+        pytest.param(2, -1, False, 1, id="2-core"),
+        pytest.param(4, -1, False, 2, id="4-core-pi"),
+        pytest.param(8, -1, False, 4, id="8-core"),
+        pytest.param(16, -1, False, 8, id="16-core-capped-at-8"),
+        pytest.param(64, -1, False, 8, id="64-core-capped-at-8"),
+        pytest.param(16, -1, True, 3, id="16-core-gil-capped-to-workers-minus-1"),
+        pytest.param(16, 3, False, 2, id="16-core-capped-by-max-workers"),
     ],
 )
 def test_hash_concurrency_limit_scaling(
     cpu_count: int,
     max_workers: int,
+    gil_enabled: bool,
     expected: int,
 ) -> None:
     """hash_concurrency_limit bounds Argon2 concurrency and leaves compute headroom."""
-    assert hash_concurrency_limit(cpu_count, max_workers=max_workers) == expected
+    assert (
+        hash_concurrency_limit(
+            cpu_count,
+            max_workers=max_workers,
+            gil_enabled=gil_enabled,
+        )
+        == expected
+    )
 
 
 def test_create_compute_executor_uses_override() -> None:

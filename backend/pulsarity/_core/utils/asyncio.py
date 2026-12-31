@@ -5,6 +5,7 @@ import contextvars
 import inspect
 import logging
 import os
+import sys
 from collections.abc import Sized
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, Final
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_MAX_GIL_COMPUTE_WORKERS: Final[int] = 4
 _MAX_HASH_CONCURRENCY: Final[int] = 8
 
 
@@ -36,15 +38,19 @@ def compute_pool_worker_count(
     cpu_count: int | None = None,
     *,
     max_workers: int = -1,
+    gil_enabled: bool | None = None,
 ) -> int:
     """Compute the worker count for the server compute thread pool.
 
     Reserves at least one CPU core for the main asyncio event loop (critical on
-    free-threaded Python builds) and applies an optional upper cap.
+    free-threaded Python builds), caps GIL-enabled builds at 4 workers to avoid
+    GIL contention and event-loop jitter, and applies an optional upper cap.
 
     Args:
         cpu_count: Optional CPU count override; defaults to `os.cpu_count()`.
         max_workers: Upper cap on workers, or `-1` for automatic scaling.
+        gil_enabled: Optional GIL state override; defaults to
+            `sys._is_gil_enabled()`.
 
     Returns:
         Positive worker count for `ThreadPoolExecutor`.
@@ -58,6 +64,10 @@ def compute_pool_worker_count(
     detected = cpu_count if cpu_count is not None else (os.cpu_count() or 2)
     cores = max(1, detected)
     available = max(1, cores - 1)
+    is_gil = sys._is_gil_enabled() if gil_enabled is None else gil_enabled
+
+    if is_gil:
+        available = min(available, _MAX_GIL_COMPUTE_WORKERS)
 
     if max_workers == -1:
         return available
@@ -69,6 +79,7 @@ def hash_concurrency_limit(
     cpu_count: int | None = None,
     *,
     max_workers: int = -1,
+    gil_enabled: bool | None = None,
 ) -> int:
     """Compute the max concurrent Argon2 operations allowed in the compute pool.
 
@@ -78,11 +89,17 @@ def hash_concurrency_limit(
     Args:
         cpu_count: Optional CPU count override; defaults to `os.cpu_count()`.
         max_workers: Upper cap on compute pool workers, or `-1` for auto.
+        gil_enabled: Optional GIL state override; defaults to
+            `sys._is_gil_enabled()`.
 
     Returns:
         Positive semaphore limit for concurrent password hashes.
     """
-    workers = compute_pool_worker_count(cpu_count, max_workers=max_workers)
+    workers = compute_pool_worker_count(
+        cpu_count,
+        max_workers=max_workers,
+        gil_enabled=gil_enabled,
+    )
     detected = cpu_count if cpu_count is not None else (os.cpu_count() or 2)
     cores = max(1, detected)
 
