@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from pulsarity._core.timing_interface.registry import TimerRegistry
     from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
     from pulsarity._core.user_interface.registry import UIRegistry
+    from pulsarity._core.utils.background import BackgroundTaskManager
     from pulsarity._core.webserver._auth import (
         PulsarityRequest,
         PulsarityWebsocket,
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 
 
 # These values should be populated immediately by the application on startup
+background_tasks: BackgroundTaskManager
 compute_executor: ThreadPoolExecutor
 evt_loop: AbstractEventLoop
 event_broker: EventBroker

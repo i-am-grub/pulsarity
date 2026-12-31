@@ -28,6 +28,7 @@ from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
 from pulsarity._core.user_interface.registry import UIRegistry
 from pulsarity._core.utils import config
 from pulsarity._core.utils.asyncio import create_compute_executor
+from pulsarity._core.utils.background import BackgroundTaskManager
 from pulsarity._core.webserver import application
 
 if TYPE_CHECKING:
@@ -124,6 +125,7 @@ def main() -> None:
     Path("logs").mkdir(exist_ok=True)
 
     ctx.attribute_registry = AttributeRegistry()
+    ctx.background_tasks = BackgroundTaskManager()
     ctx.compute_executor = create_compute_executor()
     ctx.event_broker = EventBroker()
     ctx.localization_registry = LocalizationRegistry()

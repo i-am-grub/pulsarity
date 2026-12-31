@@ -33,8 +33,9 @@ on Ubuntu and macOS:
     `pulsarity._core.utils.asyncio`) and use `anyio.open_file` for file I/O.
 -   **Structured concurrency & background tasks:** Prefer `asyncio.TaskGroup`
     for scoped concurrent work. Schedule fire-and-forget coroutines via
-    `pulsarity._core.utils.background.add_background_task()` so shutdown awaits
-    and cleans them up cleanly.
+    `ctx.background_tasks.add_background_task()` (`BackgroundTaskManager` in
+    `pulsarity._core.utils.background`) so shutdown awaits and cleans them up
+    cleanly.
 -   **`ContextVar` discipline:** Request and WebSocket state flows through
     `ctx.request_ctx`, `ctx.websocket_ctx`, and `ctx.user_permissions_ctx`
     (`backend/pulsarity/_core/ctx.py`). Keep all three without a `default` and

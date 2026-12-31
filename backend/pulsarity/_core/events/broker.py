@@ -8,7 +8,7 @@ from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, final
 
-from pulsarity._core.utils import background
+from pulsarity._core import ctx
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
@@ -189,7 +189,7 @@ class EventBroker:
         if callbacks is None:
             return
 
-        background.add_background_task(
+        ctx.background_tasks.add_background_task(
             self._callback_runner,
             list(callbacks),
             data,

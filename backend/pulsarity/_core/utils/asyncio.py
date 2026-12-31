@@ -6,7 +6,6 @@ import inspect
 import logging
 import os
 import sys
-from collections.abc import Sized
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, Final
 
@@ -186,32 +185,30 @@ async def wait_task_cancellation(
     *,
     timeout: float | None = None,
 ) -> None:
-    """Wait for all background tasks to complete.
+    """Wait for tasks to complete, cancelling any that exceed `timeout`.
 
-    If not completed within the timeout duration, cancel the pending tasks.
-
-    As this function uses `asyncio.wait` internally, the tasks iterable can
-    not be empty when passed to the internal function. A check is performed
-    to see if the iterable subclasses the `Sized` ABC before passing to the
-    `asyncio.wait`. While this will catch most cases, an issue may arise if
-    a class that doesn't inherit from it (such as a Generator) doesn't have
-    items to iterate over.
+    Logs any non-cancellation exception raised by tasks that either finished
+    before the timeout or failed while handling cancellation.
 
     Args:
-        tasks: The tasks to wait for
-        exc_message: The exception to log as an error
-        timeout: The timeout duration. Defaults to None.
+        tasks: The tasks to wait for.
+        exc_message: The error message logged when a task raises an exception.
+        timeout: Maximum seconds to wait before cancelling pending tasks, or
+            `None` to wait indefinitely. Defaults to `None`.
     """
-    if isinstance(tasks, Sized) and not len(tasks):
+    task_tuple = tuple(tasks)
+
+    if not task_tuple:
         return
 
-    _, pending = await asyncio.wait(tasks, timeout=timeout)
+    done, pending = await asyncio.wait(task_tuple, timeout=timeout)
 
     for task in pending:
         task.cancel()
 
-    await asyncio.gather(*pending, return_exceptions=True)
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 
-    for task in pending:
+    for task in (*done, *pending):
         if not task.cancelled() and (task_ex := task.exception()) is not None:
             logger.error(exc_message, exc_info=task_ex)

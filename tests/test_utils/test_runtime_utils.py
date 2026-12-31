@@ -15,7 +15,6 @@ import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from pulsarity._core.utils import background
 from pulsarity._core.utils.asyncio import (
     compute_pool_worker_count,
     create_compute_executor,
@@ -24,6 +23,7 @@ from pulsarity._core.utils.asyncio import (
     run_in_compute_pool,
     wait_task_cancellation,
 )
+from pulsarity._core.utils.background import BackgroundTaskManager
 from pulsarity._core.utils.config import _GeneralConfig
 from pulsarity._core.utils.connections import WebsocketConnTracker
 from pulsarity._core.utils.crypto import generate_self_signed_cert
@@ -359,6 +359,29 @@ async def test_wait_task_cancellation_empty_is_noop() -> None:
     await wait_task_cancellation([], "should not log", timeout=0.1)
 
 
+async def test_wait_task_cancellation_empty_generator_is_noop() -> None:
+    """wait_task_cancellation handles non-Sized empty iterables safely."""
+    empty_gen = (task for task in ())
+    await wait_task_cancellation(empty_gen, "should not log", timeout=0.1)
+
+
+async def test_wait_task_cancellation_logs_done_task_exception(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """wait_task_cancellation logs exceptions from tasks that fail before timeout."""
+
+    async def _fail() -> None:
+        msg = "boom"
+        raise ValueError(msg)
+
+    failing_task = asyncio.create_task(_fail())
+
+    with caplog.at_level(logging.ERROR):
+        await wait_task_cancellation([failing_task], "done task error", timeout=1.0)
+
+    assert "done task error" in caplog.text
+
+
 async def test_wait_task_cancellation_cancels_hanging_task_after_timeout() -> None:
     """wait_task_cancellation cancels tasks that do not finish before timeout."""
     started = asyncio.Event()
@@ -404,20 +427,22 @@ async def test_wait_task_cancellation_logs_cleanup_error(
 
 async def test_background_add_pregenerated_task_and_shutdown() -> None:
     """add_pregenerated_task tracks external tasks through shutdown."""
+    manager = BackgroundTaskManager()
     done = asyncio.Event()
 
     async def _quick() -> None:
         done.set()
 
     task = asyncio.create_task(_quick())
-    background.add_pregenerated_task(task)
-    await background.shutdown(2.0)
+    manager.add_pregenerated_task(task)
+    await manager.shutdown(2.0)
 
     assert done.is_set()
 
 
 async def test_background_add_background_task_cancels_pending_on_shutdown() -> None:
     """add_background_task cancels long-running tasks on shutdown."""
+    manager = BackgroundTaskManager()
     started = asyncio.Event()
     never_done = asyncio.Event()
 
@@ -425,12 +450,148 @@ async def test_background_add_background_task_cancels_pending_on_shutdown() -> N
         started.set()
         await never_done.wait()
 
-    task = background.add_background_task(_pending)
+    task = manager.add_background_task(_pending)
     await started.wait()
 
-    await background.shutdown(0.01)
+    await manager.shutdown(0.01)
 
     assert task.cancelled()
+
+
+async def test_background_add_background_task_logs_exception_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """add_background_task logs unhandled exceptions once without duplicate logs."""
+    manager = BackgroundTaskManager()
+    done_ran = asyncio.Event()
+
+    async def _fail() -> None:
+        msg = "bg failure"
+        raise RuntimeError(msg)
+
+    with caplog.at_level(logging.ERROR):
+        task = manager.add_background_task(_fail)
+        task.add_done_callback(lambda _: done_ran.set())
+        await done_ran.wait()
+        await manager.shutdown(0.1)
+
+    assert caplog.text.count("Error encountered in background task") == 1
+
+
+async def test_background_add_background_task_supports_non_coroutine_awaitable() -> (
+    None
+):
+    """add_background_task wraps non-coroutine awaitables such as Futures."""
+    manager = BackgroundTaskManager()
+    loop = asyncio.get_running_loop()
+    fut = loop.create_future()
+
+    def _return_future() -> asyncio.Future[Any]:
+        return fut
+
+    task = manager.add_background_task(_return_future)
+    fut.set_result(99)
+
+    assert await task == 99
+
+
+async def test_background_add_pregenerated_task_already_done_logs_and_skips(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Already-completed pregenerated tasks log any error and are not tracked."""
+    manager = BackgroundTaskManager()
+
+    async def _fail() -> None:
+        msg = "already failed"
+        raise ValueError(msg)
+
+    done_fail = asyncio.create_task(_fail())
+    with pytest.raises(ValueError, match="already failed"):
+        await done_fail
+
+    with caplog.at_level(logging.ERROR):
+        manager.add_pregenerated_task(done_fail)
+
+    assert done_fail not in manager._tasks
+    assert caplog.text.count("Error encountered in background task") == 1
+
+
+async def test_background_add_tasks_after_shutdown_raises_runtime_error() -> None:
+    """Scheduling or registering tasks after shutdown raises RuntimeError."""
+    manager = BackgroundTaskManager()
+    await manager.shutdown(0.1)
+    # Second shutdown is a clean no-op
+    await manager.shutdown(0.1)
+
+    called = False
+
+    async def _noop() -> None:
+        nonlocal called
+        called = True
+
+    with pytest.raises(RuntimeError, match="shutting down"):
+        manager.add_background_task(_noop)
+    assert called is False
+
+    never = asyncio.Event()
+
+    async def _pending() -> None:
+        await never.wait()
+
+    pending_task = asyncio.create_task(_pending())
+    with pytest.raises(RuntimeError, match="shutting down"):
+        manager.add_pregenerated_task(pending_task)
+
+    await asyncio.gather(pending_task, return_exceptions=True)
+    assert pending_task.cancelled()
+
+    done_task = asyncio.create_task(_noop())
+    await done_task
+    with pytest.raises(RuntimeError, match="shutting down"):
+        manager.add_pregenerated_task(done_task)
+
+
+async def test_background_spawn_during_shutdown_is_rejected(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Tasks attempting to spawn follow-up tasks during shutdown fail cleanly."""
+    manager = BackgroundTaskManager()
+    started = asyncio.Event()
+    never = asyncio.Event()
+
+    async def _child() -> None:
+        pass
+
+    async def _parent() -> None:
+        started.set()
+        try:
+            await never.wait()
+        finally:
+            manager.add_background_task(_child)
+
+    manager.add_background_task(_parent)
+    await started.wait()
+
+    with caplog.at_level(logging.ERROR):
+        await manager.shutdown(0.01)
+
+    assert "Error encountered in background task" in caplog.text
+    assert not manager._tasks
+
+
+def test_background_off_loop_raises_runtime_error() -> None:
+    """add_background_task and add_pregenerated_task require a running event loop."""
+    manager = BackgroundTaskManager()
+
+    async def _noop() -> None:
+        pass
+
+    with pytest.raises(RuntimeError, match="no running event loop"):
+        manager.add_background_task(_noop)
+
+    fake_task: Any = object()
+    with pytest.raises(RuntimeError, match="no running event loop"):
+        manager.add_pregenerated_task(fake_task)
 
 
 async def test_websocket_conn_tracker_tracks_nested_connections_and_unwinds() -> None:

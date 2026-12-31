@@ -55,7 +55,7 @@ flowchart LR
         Reg["client_evt_registry[event_id]"]
         PermIn["permission in user_permissions_ctx"]
         Parse["evt_cls.from_ws_event()"]
-        BG["background.add_background_task(evt.execute)"]
+        BG["ctx.background_tasks.add_background_task(evt.execute)"]
     end
 
     subgraph Broker["Outbound Broadcast (broker.py)"]
@@ -107,8 +107,8 @@ For each incoming binary frame on `/api/ws/duplex`,
     (`ctx.user_permissions_ctx`).
 5.  **Validate & schedule:** Calls `evt_cls.from_ws_event(event)` (catches
     `TypeError` and `ValueError`), then schedules `validated_evt.execute` via
-    `background.add_background_task()`
-    (`backend/pulsarity/_core/utils/background.py`).
+    `ctx.background_tasks.add_background_task()`
+    (`BackgroundTaskManager` in `backend/pulsarity/_core/utils/background.py`).
 
 ---
 

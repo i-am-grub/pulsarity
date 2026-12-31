@@ -15,7 +15,6 @@ from pulsarity._core.user_interface.projection import (
     LiveSchemaBinding,
     UIProjectionOptions,
 )
-from pulsarity._core.utils import background
 
 if TYPE_CHECKING:
     import uuid
@@ -432,7 +431,7 @@ class TimerUIBinding:
 
         if not task.done():
             self._nodes.rebuild_task = task
-            background.add_pregenerated_task(task)
+            ctx.background_tasks.add_pregenerated_task(task)
 
     async def wait_for_node_sync(self) -> None:
         """Await any in-flight asynchronous node-binding rebuild task."""

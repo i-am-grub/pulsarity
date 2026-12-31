@@ -13,7 +13,6 @@ from starlette.websockets import WebSocketDisconnect, WebSocketState
 from pulsarity._core import ctx, events
 from pulsarity._core._protobuf import websocket_pb2
 from pulsarity._core.database.permission import SystemDefaultPerms
-from pulsarity._core.utils import background
 from pulsarity._core.webserver._auth import PulsarityWebsocket, requires
 from pulsarity._core.webserver._status_codes import WebSocketStatusCodes
 
@@ -114,7 +113,7 @@ async def duplex_recieve_event_data() -> None:
             logger.debug("Error validating websocket data: %s", event)
             continue
 
-        background.add_background_task(validated_evt.execute)
+        ctx.background_tasks.add_background_task(validated_evt.execute)
 
 
 async def ws_connection(

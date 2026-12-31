@@ -28,8 +28,9 @@ from pulsarity._core.race.ruleset import RulesetRegistry
 from pulsarity._core.timing_interface.registry import TimerRegistry
 from pulsarity._core.timing_interface.timer_manager import TimerInterfaceManager
 from pulsarity._core.user_interface.registry import UIRegistry
-from pulsarity._core.utils import background, config
+from pulsarity._core.utils import config
 from pulsarity._core.utils.asyncio import create_compute_executor
+from pulsarity._core.utils.background import BackgroundTaskManager
 from pulsarity._core.utils.config import PulsarityConfig
 from pulsarity._core.webserver import application
 from pulsarity._core.webserver._rate_limit import AuthRateLimiter
@@ -73,6 +74,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     ctx.compute_executor = create_compute_executor()
     auth_routes.auth_rate_limiter = AuthRateLimiter()
     ctx.attribute_registry = AttributeRegistry()
+    ctx.background_tasks = BackgroundTaskManager()
     ctx.event_broker = EventBroker()
     ctx.localization_registry = LocalizationRegistry()
     ctx.race_manager = RaceManager()
@@ -85,7 +87,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
 
     yield
 
-    await background.shutdown(5)
+    await ctx.background_tasks.shutdown(5)
     ctx.compute_executor.shutdown(wait=True)
     User.get_authentication_by_uuid.cache_clear()
     ctx.attribute_registry.clear()

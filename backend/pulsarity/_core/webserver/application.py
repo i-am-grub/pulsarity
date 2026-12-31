@@ -20,7 +20,7 @@ from tortoise.contrib.starlette import register_tortoise
 from pulsarity import _native
 from pulsarity._core import ctx, database
 from pulsarity._core.events.server import ServerShutdown, ServerStartup, SystemHeartBeat
-from pulsarity._core.utils import background, config
+from pulsarity._core.utils import config
 from pulsarity._core.webserver import routes, websockets
 from pulsarity._core.webserver._auth import PulsarityAuthBackend
 
@@ -252,4 +252,4 @@ async def server_shutdown_workflow() -> None:
     """Shutdown workflow."""
     await ctx.event_broker.trigger(ServerShutdown())
     await ctx.timer_manager.shutdown()
-    await background.shutdown(5)
+    await ctx.background_tasks.shutdown(5)
