@@ -21,8 +21,8 @@ import {
 /** Metadata describing a registered race ruleset. */
 export interface RegisteredRuleset {
 	readonly uid: string;
-	readonly displayName: string;
-	readonly description: string | undefined;
+	readonly displayNameKey: string;
+	readonly descriptionKey: string | undefined;
 }
 
 /** Normalized persisted race format record. */
@@ -91,8 +91,8 @@ export async function getRegisteredRulesets(
 	);
 	return wire.rulesets.map((ruleset) => ({
 		uid: ruleset.uid,
-		displayName: ruleset.displayName,
-		description: ruleset.description,
+		displayNameKey: ruleset.displayNameKey,
+		descriptionKey: ruleset.descriptionKey,
 	}));
 }
 

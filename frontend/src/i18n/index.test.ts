@@ -1,3 +1,6 @@
+import { defineComponent } from "vue";
+import { createI18n } from "vue-i18n";
+import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalizationPack } from "@/api/http";
 
@@ -153,5 +156,54 @@ describe("i18n localization pack loader", () => {
 		await expect(frPromise).resolves.toBe(false);
 		expect(i18n.global.locale.value).toBe("de");
 		expect(document.documentElement.lang).toBe("de");
+	});
+});
+
+describe("useLocalizedMessage", () => {
+	it("resolves active locale, en-us fallback, colon keys, and missing fallbacks", async () => {
+		const { useLocalizedMessage } = await loadFreshI18nModule();
+		const testI18n = createI18n({
+			legacy: false,
+			locale: "es-es",
+			fallbackLocale: "en-us",
+			messages: {
+				"en-us": {
+					messages: {
+						core_key: "Core EN",
+						"my_plugin:timer_name": "Plugin Timer EN",
+					},
+				},
+				"es-es": {
+					messages: {
+						core_key: "Core ES",
+					},
+				},
+			},
+		});
+
+		const Host = defineComponent({
+			setup() {
+				const { translateMessage } = useLocalizedMessage();
+				return {
+					activeHit: translateMessage("core_key", "fallback_core"),
+					fallbackHit: translateMessage("my_plugin:timer_name", "my_timer"),
+					missingRequired: translateMessage("my_plugin:unknown", "raw_uid"),
+					emptyRequired: translateMessage("", "empty_uid"),
+					missingOptional: translateMessage("my_plugin:missing_desc"),
+					undefinedOptional: translateMessage(undefined),
+				};
+			},
+			template:
+				"<div>{{ activeHit }}|{{ fallbackHit }}|{{ missingRequired }}|{{ emptyRequired }}|{{ missingOptional ?? 'NONE' }}|{{ undefinedOptional ?? 'NONE' }}</div>",
+		});
+
+		const wrapper = mount(Host, {
+			global: { plugins: [testI18n] },
+		});
+
+		expect(wrapper.text()).toBe(
+			"Core ES|Plugin Timer EN|raw_uid|empty_uid|NONE|NONE",
+		);
+		wrapper.unmount();
 	});
 });

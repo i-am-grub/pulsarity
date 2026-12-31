@@ -215,7 +215,7 @@ async def attach_timer_panel(manager, timer_id, page_name: str = "timers"):
         actions=timer_actions,
         resolved_choices=timer_choices,
         options=UIProjectionOptions(
-            label=f"{entry.spec.meta.display_name} #{entry.index + 1}",
+            label=f"{resolved_display_name} #{entry.index + 1}",
             permission=SystemDefaultPerms.WRITE_TIMERS,
             auto_register=True,
         ),

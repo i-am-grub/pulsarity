@@ -16,7 +16,8 @@ so no base-class inheritance is required.
     `choice_field`, etc.) from {py:mod}`pulsarity.api.fields`.
 2.  **Metadata ({py:class}`~pulsarity.api.timing.TimerMeta`):** Attach
     `__meta__: ClassVar[TimerMeta]` on the class with a unique `uid`,
-    `display_name`, and the schema classes.
+    `display_name_key` ({py:class}`~pulsarity.api.localization.LocalizationKey`),
+    optional `description_key`, and the schema classes.
 3.  **Actions:** Decorate `async def` methods with
     {py:func}`~pulsarity.api.timing.timer_action` (timer-level) or
     {py:func}`~pulsarity.api.timing.node_action` (per-node, taking
@@ -45,6 +46,7 @@ from pulsarity.api.fields import (
     field_schema,
     int_field,
 )
+from pulsarity.api.localization import LocalizationPack, register_localizations
 from pulsarity.api.timing import (
     ConnectionStatus,
     NodeSettings,
@@ -86,11 +88,23 @@ class ExampleNodeSettings(NodeSettings):
     active: bool = bool_field(default=True, display_name="Active")
 
 
+l10n = register_localizations(
+    "example_plugin",
+    en_us=LocalizationPack(
+        messages={
+            "serial_timer_name": "Example Serial Timer",
+            "serial_timer_desc": "Connects to a serial timing device.",
+        },
+    ),
+)
+
+
 @register_timer
 class ExampleTimer:
     __meta__: ClassVar[TimerMeta] = TimerMeta(
         uid="example_serial",
-        display_name="Example Serial Timer",
+        display_name_key=l10n.key("serial_timer_name"),
+        description_key=l10n.key("serial_timer_desc"),
         config_fields=SerialConfig,
         timer_settings=ExampleTimerSettings,
         node_settings=ExampleNodeSettings,

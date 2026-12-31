@@ -124,7 +124,13 @@ def _build_timer_binding(
         actions=actions,
         resolved_choices=resolved_choices,
         options=UIProjectionOptions(
-            label=timer_tree_label(context.spec.meta.display_name, index),
+            label=timer_tree_label(
+                ctx.localization_registry.resolve_default_message(
+                    context.spec.meta.display_name_key,
+                    fallback=context.spec.meta.uid,
+                ),
+                index,
+            ),
             disabled=disabled,
             permission=SystemDefaultPerms.WRITE_TIMERS,
             auto_register=False,
@@ -336,8 +342,15 @@ class TimerUIBinding:
 
     def update_index_label(self, index: int) -> None:
         """Update the depth-0 section label to match the timer's track `index`."""
+        meta = self._context.spec.meta
         self._timer_binding.tree.set_label(
-            timer_tree_label(self._context.spec.meta.display_name, index)
+            timer_tree_label(
+                ctx.localization_registry.resolve_default_message(
+                    meta.display_name_key,
+                    fallback=meta.uid,
+                ),
+                index,
+            )
         )
 
     def sync_connection_status(self, status: ConnectionStatus) -> None:

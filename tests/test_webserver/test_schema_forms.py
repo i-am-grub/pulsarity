@@ -22,6 +22,7 @@ from pulsarity._core.fields import (
     validate_schema_values,
 )
 from pulsarity._core.fields.specs import BoolFieldSpec
+from pulsarity._core.localization import LocalizationKey
 from pulsarity._core.race.ruleset import (
     RulesetCustomFields,
     RulesetMeta,
@@ -82,7 +83,8 @@ class _DemoTimerInterface:
 
     __meta__: ClassVar[TimerMeta] = TimerMeta(
         uid="demo_timer",
-        display_name="Demo Timer",
+        display_name_key=LocalizationKey("timer_name", "demo_plugin"),
+        description_key=LocalizationKey("timer_desc", "demo_plugin"),
         config_fields=_DemoTimerConfig,
         timer_settings=EmptyTimerSettings,
         node_settings=EmptyNodeSettings,
@@ -167,7 +169,8 @@ class _DemoRuleset:
     __meta__: ClassVar[RulesetMeta] = RulesetMeta(
         uid="demo_ruleset",
         fields=_DemoRulesetFields,
-        display_name="Demo Ruleset",
+        display_name_key=LocalizationKey("ruleset_name", "demo_plugin"),
+        description_key=LocalizationKey("ruleset_desc", "demo_plugin"),
     )
 
     def __init__(self, race_format: SafeRaceFormat[_DemoRulesetFields]) -> None:
@@ -226,13 +229,13 @@ async def _login_restricted_user(
 async def test_registered_timers_includes_docstring_description(
     authed_client: AsyncClient,
 ) -> None:
-    """Registered timers route surfaces class docstrings and omits missing ones."""
+    """Registered timers route surfaces localization keys and omits missing ones."""
     ctx.timer_registry.register(_DemoTimerInterface)
 
     class _NoDocTimerInterface(_DemoTimerInterface):
         __meta__: ClassVar[TimerMeta] = TimerMeta(
             uid="no_doc_timer",
-            display_name="No Doc Timer",
+            display_name_key=LocalizationKey("no_doc_timer_name"),
             config_fields=_DemoTimerConfig,
             timer_settings=EmptyTimerSettings,
             node_settings=EmptyNodeSettings,
@@ -244,15 +247,13 @@ async def test_registered_timers_includes_docstring_description(
     assert reg_resp.status_code == HTTPStatusCodes.OK
     reg_msg = http_pb2.RegisteredTimers.FromString(reg_resp.content)
     assert [
-        (t.uid, t.display_name, t.HasField("description")) for t in reg_msg.timers
+        (t.uid, t.display_name_key, t.HasField("description_key"))
+        for t in reg_msg.timers
     ] == [
-        ("demo_timer", "Demo Timer", True),
-        ("no_doc_timer", "No Doc Timer", False),
+        ("demo_timer", "demo_plugin:timer_name", True),
+        ("no_doc_timer", "no_doc_timer_name", False),
     ]
-    assert (
-        reg_msg.timers[0].description
-        == "Minimal concrete TimerInterface for HTTP integration tests."
-    )
+    assert reg_msg.timers[0].description_key == "demo_plugin:timer_desc"
 
 
 async def test_timer_schema_form_and_lifecycle_routes(
@@ -266,8 +267,8 @@ async def test_timer_schema_form_and_lifecycle_routes(
         reg_resp = await authed_client.get("/timers/registered")
         assert reg_resp.status_code == HTTPStatusCodes.OK
         reg_msg = http_pb2.RegisteredTimers.FromString(reg_resp.content)
-        assert [(t.uid, t.display_name) for t in reg_msg.timers] == [
-            ("demo_timer", "Demo Timer")
+        assert [(t.uid, t.display_name_key) for t in reg_msg.timers] == [
+            ("demo_timer", "demo_plugin:timer_name")
         ]
 
         form_resp = await authed_client.get("/timers/registered/demo_timer/config-form")
@@ -439,7 +440,9 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
 
     class _MinimalNoDocRuleset(_DemoRuleset):
         __meta__: ClassVar[RulesetMeta] = RulesetMeta(
-            uid="minimal_no_doc", fields=_DemoRulesetFields
+            uid="minimal_no_doc",
+            display_name_key=LocalizationKey("minimal_no_doc_name"),
+            fields=_DemoRulesetFields,
         )
 
     ctx.ruleset_registry.register(_MinimalNoDocRuleset)
@@ -447,14 +450,13 @@ async def test_raceformat_and_ruleset_schema_form_lifecycle(
     rulesets_resp = await authed_client.get("/rulesets")
     assert rulesets_resp.status_code == HTTPStatusCodes.OK
     rulesets = http_pb2.RegisteredRulesets.FromString(rulesets_resp.content).rulesets
-    assert [(r.uid, r.display_name, r.HasField("description")) for r in rulesets] == [
-        ("demo_ruleset", "Demo Ruleset", True),
-        ("minimal_no_doc", "minimal_no_doc", False),
+    assert [
+        (r.uid, r.display_name_key, r.HasField("description_key")) for r in rulesets
+    ] == [
+        ("demo_ruleset", "demo_plugin:ruleset_name", True),
+        ("minimal_no_doc", "minimal_no_doc_name", False),
     ]
-    assert (
-        rulesets[0].description
-        == "Minimal concrete RaceRuleset for HTTP integration tests."
-    )
+    assert rulesets[0].description_key == "demo_plugin:ruleset_desc"
 
     ruleset_form_resp = await authed_client.get("/rulesets/demo_ruleset/form")
     assert ruleset_form_resp.status_code == HTTPStatusCodes.OK
@@ -797,7 +799,7 @@ async def test_create_timer_resolves_dynamic_choice_provider_once(
     class _DynamicTimerInterface:
         __meta__: ClassVar[TimerMeta] = TimerMeta(
             uid="dynamic_choice_timer",
-            display_name="Dynamic Choice Timer",
+            display_name_key=LocalizationKey("dynamic_choice_timer_name"),
             config_fields=_DynamicTimerConfig,
             timer_settings=EmptyTimerSettings,
             node_settings=EmptyNodeSettings,

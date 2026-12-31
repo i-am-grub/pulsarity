@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, final
 
 from pulsarity._core import ctx
 from pulsarity._core.fields import FieldSchema, is_field_schema
+from pulsarity._core.localization import LocalizationKey
 from pulsarity._core.timing_interface.timer_interface import (
     _NODE_ACTION_ATTR,
     _TIMER_ACTION_ATTR,
@@ -162,9 +163,15 @@ class TimerRegistry:
             msg = "TimerMeta.uid must be a non-empty string"
             raise ValueError(msg)
 
-        if not isinstance(meta.display_name, str) or not meta.display_name.strip():
-            msg = "TimerMeta.display_name must be a non-empty string"
-            raise ValueError(msg)
+        if not isinstance(meta.display_name_key, LocalizationKey):
+            msg = "TimerMeta.display_name_key must be a LocalizationKey instance"
+            raise TypeError(msg)
+
+        if meta.description_key is not None and not isinstance(
+            meta.description_key, LocalizationKey
+        ):
+            msg = "TimerMeta.description_key must be a LocalizationKey instance"
+            raise TypeError(msg)
 
         if meta.uid in self._registered:
             msg = "Interface type with matching identifier already registered"

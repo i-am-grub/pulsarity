@@ -3,6 +3,7 @@
 from collections import defaultdict
 from typing import final, override
 
+from pulsarity.api.localization import LocalizationKey
 from pulsarity.api.ruleset import (
     RulesetMeta,
     SafeRaceFormat,
@@ -65,7 +66,8 @@ class MostProgressRuleset(SoloRuleset[SoloRulesetFields, _MostProgressManager]):
     __meta__ = RulesetMeta(
         uid="most_progress",
         fields=SoloRulesetFields,
-        display_name="Most Progress",
+        display_name_key=LocalizationKey("ruleset_most_progress_name"),
+        description_key=LocalizationKey("ruleset_most_progress_description"),
     )
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:

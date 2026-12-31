@@ -88,14 +88,14 @@ class LocalizationData(_message.Message):
     def __init__(self, messages: _Optional[_Mapping[str, str]] = ..., pluralization: _Optional[_Mapping[str, str]] = ...) -> None: ...
 
 class RegisteredTimer(_message.Message):
-    __slots__ = ("uid", "display_name", "description")
+    __slots__ = ("uid", "display_name_key", "description_key")
     UID_FIELD_NUMBER: _ClassVar[int]
-    DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
-    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    DISPLAY_NAME_KEY_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_KEY_FIELD_NUMBER: _ClassVar[int]
     uid: str
-    display_name: str
-    description: str
-    def __init__(self, uid: _Optional[str] = ..., display_name: _Optional[str] = ..., description: _Optional[str] = ...) -> None: ...
+    display_name_key: str
+    description_key: str
+    def __init__(self, uid: _Optional[str] = ..., display_name_key: _Optional[str] = ..., description_key: _Optional[str] = ...) -> None: ...
 
 class RegisteredTimers(_message.Message):
     __slots__ = ("timers",)
@@ -104,20 +104,20 @@ class RegisteredTimers(_message.Message):
     def __init__(self, timers: _Optional[_Iterable[_Union[RegisteredTimer, _Mapping]]] = ...) -> None: ...
 
 class ActiveTimer(_message.Message):
-    __slots__ = ("id", "uid", "display_name", "index", "connection_status", "node_count")
+    __slots__ = ("id", "uid", "display_name_key", "index", "connection_status", "node_count")
     ID_FIELD_NUMBER: _ClassVar[int]
     UID_FIELD_NUMBER: _ClassVar[int]
-    DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
+    DISPLAY_NAME_KEY_FIELD_NUMBER: _ClassVar[int]
     INDEX_FIELD_NUMBER: _ClassVar[int]
     CONNECTION_STATUS_FIELD_NUMBER: _ClassVar[int]
     NODE_COUNT_FIELD_NUMBER: _ClassVar[int]
     id: str
     uid: str
-    display_name: str
+    display_name_key: str
     index: int
     connection_status: str
     node_count: int
-    def __init__(self, id: _Optional[str] = ..., uid: _Optional[str] = ..., display_name: _Optional[str] = ..., index: _Optional[int] = ..., connection_status: _Optional[str] = ..., node_count: _Optional[int] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., uid: _Optional[str] = ..., display_name_key: _Optional[str] = ..., index: _Optional[int] = ..., connection_status: _Optional[str] = ..., node_count: _Optional[int] = ...) -> None: ...
 
 class ActiveTimers(_message.Message):
     __slots__ = ("timers",)
@@ -146,14 +146,14 @@ class ReorderTimersRequest(_message.Message):
     def __init__(self, timer_ids: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class RegisteredRuleset(_message.Message):
-    __slots__ = ("uid", "display_name", "description")
+    __slots__ = ("uid", "display_name_key", "description_key")
     UID_FIELD_NUMBER: _ClassVar[int]
-    DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
-    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    DISPLAY_NAME_KEY_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_KEY_FIELD_NUMBER: _ClassVar[int]
     uid: str
-    display_name: str
-    description: str
-    def __init__(self, uid: _Optional[str] = ..., display_name: _Optional[str] = ..., description: _Optional[str] = ...) -> None: ...
+    display_name_key: str
+    description_key: str
+    def __init__(self, uid: _Optional[str] = ..., display_name_key: _Optional[str] = ..., description_key: _Optional[str] = ...) -> None: ...
 
 class RegisteredRulesets(_message.Message):
     __slots__ = ("rulesets",)

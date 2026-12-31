@@ -6,6 +6,7 @@ import math
 from typing import TYPE_CHECKING, ClassVar, Final, final
 
 from pulsarity.api.fields import field_schema, float_field, int_field
+from pulsarity.api.localization import LocalizationKey
 from pulsarity.api.timing import (
     ConnectionStatus,
     NodeSettings,
@@ -129,7 +130,8 @@ class SinusoidalMockTimer:
 
     __meta__: ClassVar[TimerMeta] = TimerMeta(
         uid="mock_sinusoidal",
-        display_name="Sinusoidal Mock Timer",
+        display_name_key=LocalizationKey("timer_mock_sinusoidal_name"),
+        description_key=LocalizationKey("timer_mock_sinusoidal_description"),
         config_fields=SinusoidalTimerConfig,
         timer_settings=SinusoidalTimerSettings,
         node_settings=SinusoidalNodeSettings,

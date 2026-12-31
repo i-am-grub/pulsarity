@@ -41,8 +41,8 @@ describe("api/http/timers", () => {
 			timers: [
 				create(RegisteredTimerSchema, {
 					uid: "demo",
-					displayName: "Demo Timer",
-					description: "Mock hardware",
+					displayNameKey: "demo_plugin:timer_name",
+					descriptionKey: "demo_plugin:timer_desc",
 				}),
 			],
 		});
@@ -58,7 +58,11 @@ describe("api/http/timers", () => {
 			signal: undefined,
 		});
 		expect(result).toStrictEqual([
-			{ uid: "demo", displayName: "Demo Timer", description: "Mock hardware" },
+			{
+				uid: "demo",
+				displayNameKey: "demo_plugin:timer_name",
+				descriptionKey: "demo_plugin:timer_desc",
+			},
 		]);
 	});
 
@@ -101,7 +105,7 @@ describe("api/http/timers", () => {
 				create(ActiveTimerSchema, {
 					id: "abc-123",
 					uid: "demo",
-					displayName: "Demo Timer",
+					displayNameKey: "demo_plugin:timer_name",
 					index: 0,
 					connectionStatus: "CONNECTED",
 					nodeCount: 4,
@@ -120,7 +124,7 @@ describe("api/http/timers", () => {
 			{
 				id: "abc-123",
 				uid: "demo",
-				displayName: "Demo Timer",
+				displayNameKey: "demo_plugin:timer_name",
 				index: 0,
 				connectionStatus: "CONNECTED",
 				nodeCount: 4,

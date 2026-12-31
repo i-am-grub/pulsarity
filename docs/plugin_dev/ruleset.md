@@ -20,11 +20,11 @@ convenience base for single-pilot scoring rulesets.
     formats fall back safely when persisted values are missing or out of date.
 2.  **Metadata ({py:class}`~pulsarity.api.ruleset.RulesetMeta`):** Attach
     `__meta__: ClassVar[RulesetMeta]` on the ruleset class with a unique `uid`,
-    its `fields` schema class (defaults to
-    {py:class}`~pulsarity.api.ruleset.RulesetCustomFields`), and an optional
-    human-readable `display_name` shown in the UI (falling back to `uid` when
-    omitted). The ruleset class docstring is surfaced as the ruleset description
-    in the UI.
+    a required `display_name_key`
+    ({py:class}`~pulsarity.api.localization.LocalizationKey`), an optional
+    `description_key`, and its `fields` schema class (defaults to
+    {py:class}`~pulsarity.api.ruleset.RulesetCustomFields`). Register plugin
+    strings via {py:mod}`pulsarity.api.localization` and pass `l10n.key("...")`.
 3.  **Registration ({py:func}`~pulsarity.api.ruleset.register_ruleset`):**
     Decorate the concrete ruleset class with `@register_ruleset`. Registration
     validates `RulesetMeta`, the `@field_schema` fields type, and required
@@ -45,6 +45,7 @@ from collections import defaultdict
 from typing import ClassVar, override
 
 from pulsarity.api.fields import field_schema, int_field
+from pulsarity.api.localization import LocalizationPack, register_localizations
 from pulsarity.api.ruleset import (
     RulesetMeta,
     SafeRaceFormat,
@@ -74,14 +75,26 @@ class TargetLapManager(SoloLapsManager):
         return (laps, -timestamp)
 
 
+l10n = register_localizations(
+    "example_plugin",
+    en_us=LocalizationPack(
+        messages={
+            "target_lap_name": "Target Lap",
+            "target_lap_desc": "Rank pilots by fastest completion of the target lap count.",
+        },
+    ),
+)
+
+
 @register_ruleset
 class TargetLapRuleset(SoloRuleset[TargetLapFields, TargetLapManager]):
     """Rank pilots by fastest completion of the target lap count."""
 
     __meta__ = RulesetMeta(
         uid="example_target_lap",
+        display_name_key=l10n.key("target_lap_name"),
+        description_key=l10n.key("target_lap_desc"),
         fields=TargetLapFields,
-        display_name="Target Lap",
     )
 
     def __init__(self, race_format: SafeRaceFormat[TargetLapFields]) -> None:
@@ -103,6 +116,7 @@ from itertools import count
 from typing import ClassVar
 
 from pulsarity.api.fields import bool_field, field_schema
+from pulsarity.api.localization import LocalizationNamespace
 from pulsarity.api.ruleset import (
     FullLapData,
     RulesetCustomFields,
@@ -118,14 +132,17 @@ class TeamRulesetFields(RulesetCustomFields):
     count_splits: bool = bool_field(default=False, display_name="Count Splits")
 
 
+l10n = LocalizationNamespace("example_plugin")
+
+
 @register_ruleset
 class TeamRuleset:
     """Custom multi-slot team scoring ruleset."""
 
     __meta__: ClassVar[RulesetMeta] = RulesetMeta(
         uid="example_team",
+        display_name_key=l10n.key("team_name"),
         fields=TeamRulesetFields,
-        display_name="Team Ruleset",
     )
 
     def __init__(self, race_format: SafeRaceFormat[TeamRulesetFields]) -> None:

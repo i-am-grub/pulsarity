@@ -1,6 +1,5 @@
 """Ruleset discovery and race format persistence HTTP routes."""
 
-import inspect
 from typing import TYPE_CHECKING
 
 from starlette.responses import Response
@@ -93,13 +92,15 @@ async def get_registered_rulesets() -> Response:
 
     for ruleset in ctx.ruleset_registry.list_registered():
         meta = ruleset.__meta__
-        raw_doc = ruleset.__doc__
-        description = inspect.cleandoc(raw_doc) if raw_doc is not None else None
         rulesets.append(
             http_pb2.RegisteredRuleset(
                 uid=meta.uid,
-                display_name=meta.display_name or meta.uid,
-                description=description or None,
+                display_name_key=meta.display_name_key.qualified,
+                description_key=(
+                    meta.description_key.qualified
+                    if meta.description_key is not None
+                    else None
+                ),
             )
         )
 

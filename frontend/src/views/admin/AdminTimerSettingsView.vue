@@ -23,8 +23,11 @@
 	import ElementTreeContainer from "@/components/elements/ElementTreeContainer.vue";
 	import SchemaForm from "@/components/elements/SchemaForm.vue";
 	import { isAbortError, useAsyncAction } from "@/composables/useAsyncAction";
+	import { useLocalizedMessage } from "@/i18n";
 	import type { UIFormSchema, UIFormSubmission } from "@/protobuf/ui_pb";
 	import { useUIElementStore } from "@/stores/ui_elements";
+
+	const { translateMessage } = useLocalizedMessage();
 
 	const headingId = useId();
 	const dialogHeadingId = useId();
@@ -60,6 +63,10 @@
 
 	const selectedTimerMeta = computed(() =>
 		registeredTimers.value.find((timer) => timer.uid === selectedUid.value),
+	);
+
+	const selectedTimerDescription = computed(() =>
+		translateMessage(selectedTimerMeta.value?.descriptionKey),
 	);
 
 	let loadController: AbortController | null = null;
@@ -301,7 +308,9 @@
 					class="timer-settings__item"
 				>
 					<span class="timer-settings__item-title">
-						{{ timer.displayName }} #{{ timer.index + 1 }}
+						{{ translateMessage(timer.displayNameKey, timer.uid) }} #{{
+							timer.index + 1
+						}}
 					</span>
 					<span class="timer-settings__item-status">
 						{{ timer.connectionStatus }}
@@ -372,11 +381,11 @@
 								:key="timer.uid"
 								:value="timer.uid"
 							>
-								{{ timer.displayName }}
+								{{ translateMessage(timer.displayNameKey, timer.uid) }}
 							</option>
 						</select>
-						<p v-if="selectedTimerMeta?.description">
-							{{ selectedTimerMeta.description }}
+						<p v-if="selectedTimerDescription">
+							{{ selectedTimerDescription }}
 						</p>
 					</div>
 

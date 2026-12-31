@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import { createI18n } from "vue-i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type * as httpModule from "@/api/http";
@@ -92,9 +93,16 @@ describe("AdminView.vue", () => {
 		await router.push("/admin/timers");
 		await router.isReady();
 
+		const i18n = createI18n({
+			legacy: false,
+			locale: "en-us",
+			fallbackLocale: "en-us",
+			messages: { "en-us": { messages: {} } },
+		});
+
 		wrapper = mount(AdminView, {
 			global: {
-				plugins: [pinia, router],
+				plugins: [pinia, router, i18n],
 				stubs: {
 					RaceControl: true,
 					RaceClock: true,

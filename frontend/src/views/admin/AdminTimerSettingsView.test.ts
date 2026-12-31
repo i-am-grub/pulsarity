@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import { createI18n } from "vue-i18n";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as httpModule from "@/api/http";
 import {
@@ -94,6 +95,23 @@ function makeTimerSnapshot(): UIData {
 	};
 }
 
+function makeTestI18n() {
+	return createI18n({
+		legacy: false,
+		locale: "en-us",
+		fallbackLocale: "en-us",
+		messages: {
+			"en-us": {
+				messages: {
+					"serial_plugin:timer_name": "Serial Timer",
+					"serial_plugin:timer_desc": "Connects to a serial lap timer.",
+					"demo_plugin:timer_name": "Demo",
+				},
+			},
+		},
+	});
+}
+
 describe("AdminTimerSettingsView.vue", () => {
 	let wrapper: VueWrapper | undefined;
 
@@ -112,7 +130,7 @@ describe("AdminTimerSettingsView.vue", () => {
 		mockedGetAllUIElements.mockResolvedValueOnce(makeTimerSnapshot());
 
 		wrapper = mount(AdminTimerSettingsView, {
-			global: { plugins: [pinia] },
+			global: { plugins: [pinia, makeTestI18n()] },
 		});
 
 		await flushPromises();
@@ -133,7 +151,7 @@ describe("AdminTimerSettingsView.vue", () => {
 		mockedGetAllUIElements.mockClear();
 
 		wrapper = mount(AdminTimerSettingsView, {
-			global: { plugins: [pinia] },
+			global: { plugins: [pinia, makeTestI18n()] },
 		});
 		await flushPromises();
 
@@ -147,7 +165,7 @@ describe("AdminTimerSettingsView.vue", () => {
 		mockedGetAllUIElements.mockRejectedValueOnce(new Error("network down"));
 
 		wrapper = mount(AdminTimerSettingsView, {
-			global: { plugins: [pinia] },
+			global: { plugins: [pinia, makeTestI18n()] },
 		});
 		await flushPromises();
 
@@ -161,8 +179,8 @@ describe("AdminTimerSettingsView.vue", () => {
 		mockedGetRegisteredTimers.mockResolvedValueOnce([
 			{
 				uid: "serial_timer",
-				displayName: "Serial Timer",
-				description: "Connects to a serial lap timer.",
+				displayNameKey: "serial_plugin:timer_name",
+				descriptionKey: "serial_plugin:timer_desc",
 			},
 		]);
 		mockedGetTimerConfigForm.mockResolvedValueOnce(
@@ -187,7 +205,7 @@ describe("AdminTimerSettingsView.vue", () => {
 		mockedCreateTimer.mockResolvedValueOnce("created-uuid");
 
 		wrapper = mount(AdminTimerSettingsView, {
-			global: { plugins: [pinia] },
+			global: { plugins: [pinia, makeTestI18n()] },
 		});
 		await flushPromises();
 
@@ -224,15 +242,15 @@ describe("AdminTimerSettingsView.vue", () => {
 			{
 				id: "t-1",
 				uid: "demo",
-				displayName: "Demo",
+				displayNameKey: "demo_plugin:timer_name",
 				index: 0,
 				connectionStatus: "CONNECTED",
 				nodeCount: 2,
 			},
 			{
 				id: "t-2",
-				uid: "demo",
-				displayName: "Demo",
+				uid: "untranslated_timer",
+				displayNameKey: "missing_plugin:timer_name",
 				index: 1,
 				connectionStatus: "CONNECTED",
 				nodeCount: 2,
@@ -242,12 +260,14 @@ describe("AdminTimerSettingsView.vue", () => {
 		mockedRemoveTimer.mockResolvedValueOnce();
 
 		wrapper = mount(AdminTimerSettingsView, {
-			global: { plugins: [pinia] },
+			global: { plugins: [pinia, makeTestI18n()] },
 		});
 		await flushPromises();
 
 		const items = wrapper.findAll("ol li");
 		expect(items).toHaveLength(2);
+		expect(items[0]?.text()).toContain("Demo #1");
+		expect(items[1]?.text()).toContain("untranslated_timer #2");
 
 		const moveDownFirst = items[0]?.findAll("button")[1];
 		await moveDownFirst?.trigger("click");

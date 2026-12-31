@@ -194,11 +194,55 @@ async def lifespan(_app: Starlette):
     logger.info("Application shutdown completed")
 
 
+def _warn_missing_localization_keys() -> None:
+    """Log warnings for registered rulesets or timers missing `en-us` keys."""
+    for ruleset in ctx.ruleset_registry.list_registered():
+        meta = ruleset.__meta__
+
+        if not ctx.localization_registry.has_default_message(meta.display_name_key):
+            logger.warning(
+                "Ruleset '%s' references missing en-us display_name_key '%s'",
+                meta.uid,
+                meta.display_name_key.qualified,
+            )
+
+        if (
+            meta.description_key is not None
+            and not ctx.localization_registry.has_default_message(meta.description_key)
+        ):
+            logger.warning(
+                "Ruleset '%s' references missing en-us description_key '%s'",
+                meta.uid,
+                meta.description_key.qualified,
+            )
+
+    for spec in ctx.timer_registry.list_registered():
+        meta = spec.meta
+
+        if not ctx.localization_registry.has_default_message(meta.display_name_key):
+            logger.warning(
+                "Timer '%s' references missing en-us display_name_key '%s'",
+                meta.uid,
+                meta.display_name_key.qualified,
+            )
+
+        if (
+            meta.description_key is not None
+            and not ctx.localization_registry.has_default_message(meta.description_key)
+        ):
+            logger.warning(
+                "Timer '%s' references missing en-us description_key '%s'",
+                meta.uid,
+                meta.description_key.qualified,
+            )
+
+
 async def server_starup_workflow() -> None:
     """Startup workflow."""
     _native.import_all_submodules()
     ctx.timer_manager.start()
     await ctx.event_broker.trigger(ServerStartup())
+    _warn_missing_localization_keys()
 
 
 async def server_shutdown_workflow() -> None:

@@ -3,6 +3,7 @@
 from collections import defaultdict
 from typing import final, override
 
+from pulsarity.api.localization import LocalizationKey
 from pulsarity.api.ruleset import (
     RulesetMeta,
     SafeRaceFormat,
@@ -57,7 +58,8 @@ class FastestLapRuleset(SoloRuleset[SoloRulesetFields, _FastestLapManager]):
     __meta__ = RulesetMeta(
         uid="fastest_lap",
         fields=SoloRulesetFields,
-        display_name="Fastest Lap",
+        display_name_key=LocalizationKey("ruleset_fastest_lap_name"),
+        description_key=LocalizationKey("ruleset_fastest_lap_description"),
     )
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:

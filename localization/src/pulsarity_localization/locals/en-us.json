@@ -21,7 +21,19 @@
         "race_formats": "race formats",
         "new_race_format": "new race format",
         "edit_race_format": "edit race format",
-        "ruleset": "ruleset"
+        "ruleset": "ruleset",
+        "ruleset_most_laps_name": "Most Laps",
+        "ruleset_most_laps_description": "Ranks pilots strictly by total laps completed, without a time tiebreaker.",
+        "ruleset_most_progress_name": "Most Progress",
+        "ruleset_most_progress_description": "Ranks pilots by most laps completed, breaking ties by furthest split-timer progress and earliest recorded lap timestamp.",
+        "ruleset_fastest_lap_name": "Fastest Lap",
+        "ruleset_fastest_lap_description": "Ranks pilots by their single fastest lap time.",
+        "ruleset_fastest_consec_name": "Fastest Consecutive Laps",
+        "ruleset_fastest_consec_description": "Ranks pilots by their fastest set of consecutive laps, prioritizing pilots who complete the configured consecutive lap count in the shortest total time.",
+        "ruleset_first_to_lap_name": "First to Lap",
+        "ruleset_first_to_lap_description": "Ranks pilots by who reaches the target lap count first. Pilots who do not reach the target are ordered by laps completed, then earliest last-lap timestamp.",
+        "timer_mock_sinusoidal_name": "Sinusoidal Mock Timer",
+        "timer_mock_sinusoidal_description": "Mock timer generating sinusoidal signals in [0, 255] for each node."
     },
     "pluralization": {
         "pilot": "no pilots | one pilot | {n} pilots"

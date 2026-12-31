@@ -143,7 +143,7 @@ without an explicit `methods` argument default to `GET`.
 | `GET /auth-check` | `check_auth` | `requires_auth=False` | — | `http_pb2.AuthenticatedResponse` |
 | `POST /reset-password` | `reset_password` | Authenticated | `ResetPasswordRequest` (`http_pb2.ResetPasswordRequest`) | `200 OK`, `400`, `401`, or `429` |
 | `GET /server-info` | `get_server_info` | `requires_auth=False` | — | `http_pb2.ServerData` |
-| `GET /localization-pack/{key:str}` | `get_localization_pack` | `requires_auth=False` | `LocalizationPack` (`key: str`) | `http_pb2.LocalizationData` (cached via `alru_cache`), or `204` |
+| `GET /localization-pack/{key:str}` | `get_localization_pack` | `requires_auth=False` | `LocalizationPack` (`key: str`) | `http_pb2.LocalizationData` (merged & cached in `ctx.localization_registry`), or `204` |
 
 #### Authentication Hardening (`_rate_limit.py`, `user.py`)
 

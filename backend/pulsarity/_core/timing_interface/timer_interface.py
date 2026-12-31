@@ -9,6 +9,8 @@ from pulsarity._core.fields import FieldSchema, field_schema
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
 
+    from pulsarity._core.localization import LocalizationKey
+
 _TIMER_ACTION_ATTR = "_pulsarity_timer_action"
 _NODE_ACTION_ATTR = "_pulsarity_node_action"
 
@@ -127,8 +129,10 @@ class TimerMeta:
 
     uid: str
     """Unique stable identifier for this timer interface type"""
-    display_name: str
-    """Human-readable label shown in the frontend when adding timers"""
+    display_name_key: LocalizationKey
+    """Localization key for the timer display name shown in the frontend"""
+    description_key: LocalizationKey | None = None
+    """Optional localization key for the timer description shown in the frontend"""
     config_fields: type[TimerConfig] = EmptyConfig
     """Creation/connection configuration schema"""
     timer_settings: type[TimerSettings] = EmptyTimerSettings

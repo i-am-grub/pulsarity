@@ -6,6 +6,7 @@ from typing import ClassVar, override
 import pytest
 from pulsarity._core.race.metrics import CombinedMetrics, ConsecutiveMetric
 from pulsarity._core.timing_interface.timer_interface import FullLapData
+from pulsarity.api.localization import LocalizationKey
 from pulsarity.api.ruleset import (
     RulesetMeta,
     SafeRaceFormat,
@@ -59,7 +60,9 @@ class _DummySoloRuleset(SoloRuleset[SoloRulesetFields, _ScoreManager]):
     """Concrete SoloRuleset for testing caching, ties, and slot queries."""
 
     __meta__: ClassVar[RulesetMeta] = RulesetMeta(
-        uid="dummy_solo", fields=SoloRulesetFields
+        uid="dummy_solo",
+        display_name_key=LocalizationKey("dummy_solo_name"),
+        fields=SoloRulesetFields,
     )
 
     def __init__(self, race_format: SafeRaceFormat[SoloRulesetFields]) -> None:

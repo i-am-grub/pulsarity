@@ -186,17 +186,17 @@ timer_ident)`), and `_ruleset` (`RaceRuleset | None`).
     `ruleset_class.__meta__.uid` using explicit runtime contract validation
     (without calling `issubclass` on the `Protocol`). Rejecting non-classes,
     abstract classes or `Protocol` definitions, missing/invalid `RulesetMeta`,
-    non-`@field_schema` or non-`RulesetCustomFields` field classes, and
-    missing/unimplemented protocol methods raises `TypeError`; blank `uid` or
-    blank `display_name` raises `ValueError`; duplicate `uid`s raise
-    `RuntimeError`.
+    non-`@field_schema` or non-`RulesetCustomFields` field classes, non-`LocalizationKey`
+    `display_name_key` / `description_key`, and missing/unimplemented protocol
+    methods raises `TypeError`; blank `uid` raises `ValueError`; duplicate `uid`s
+    raise `RuntimeError`.
     `register_ruleset` is a PEP 695 generic preserving the concrete ruleset
     class type. `ctx.ruleset_registry.get(uid)` raises `KeyError` if missing.
--   **`RulesetMeta` & `RulesetCustomFields`:** `RulesetMeta(uid,
-    fields=RulesetCustomFields, display_name=None)` binds a unique string `uid`
-    and optional `display_name` to a `@field_schema` subclass of
-    `RulesetCustomFields` (which extends `FieldSchema`; see
-    [Typed Field Schemas](fields.md)).
+-   **`RulesetMeta` & `RulesetCustomFields`:** `RulesetMeta(uid=...,
+    display_name_key=..., description_key=None, fields=RulesetCustomFields)`
+    is a keyword-only frozen dataclass binding a unique `uid` and
+    `LocalizationKey`s to a `@field_schema` subclass of `RulesetCustomFields`
+    (which extends `FieldSchema`; see [Typed Field Schemas](fields.md)).
 -   **`SafeRaceFormat[T]`:** Immutable `NamedTuple` (`stage_time_sec`,
     `random_stage_delay`, `unlimited_time`, `race_time_sec`, `overtime_sec`,
     `fields: T`) with `overtime_enabled` (`not self.unlimited_time and
@@ -264,7 +264,8 @@ rather than `pulsarity._core.race`. In addition to re-exporting `RaceRuleset`,
     specifiers from `pulsarity.api.fields` if adding custom fields). Subclass
     `SoloLapsManager`
     (implementing `build_score()`), subclass `SoloRuleset` with
-    `__meta__: ClassVar[RulesetMeta] = RulesetMeta(uid=..., fields=...)`, and
+    `__meta__: ClassVar[RulesetMeta] = RulesetMeta(uid=...,
+    display_name_key=..., fields=...)`, and
     decorate with `@register_ruleset`. Built-in rulesets live in
     `backend/pulsarity/_native/rulesets/` (see `most_laps.py` and
     `first_to_lap.py` for examples) and are auto-imported at startup.

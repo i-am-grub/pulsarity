@@ -4,6 +4,7 @@ from collections import defaultdict
 from typing import final, override
 
 from pulsarity.api.fields import field_schema, int_field
+from pulsarity.api.localization import LocalizationKey
 from pulsarity.api.ruleset import (
     RulesetMeta,
     SafeRaceFormat,
@@ -97,7 +98,8 @@ class FirstToLapRuleset(SoloRuleset[_FirstToLapFields, _FirstToLapManager]):
     __meta__ = RulesetMeta(
         uid="first_to_lap",
         fields=_FirstToLapFields,
-        display_name="First to Lap",
+        display_name_key=LocalizationKey("ruleset_first_to_lap_name"),
+        description_key=LocalizationKey("ruleset_first_to_lap_description"),
     )
 
     def __init__(self, race_format: SafeRaceFormat[_FirstToLapFields]) -> None:

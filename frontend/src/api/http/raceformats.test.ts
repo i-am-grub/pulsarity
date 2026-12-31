@@ -39,12 +39,12 @@ describe("api/http/raceformats", () => {
 			rulesets: [
 				create(RegisteredRulesetSchema, {
 					uid: "first_to_lap",
-					displayName: "First to Lap",
-					description: "Ruleset to enforce first to lap ranking.",
+					displayNameKey: "ruleset_first_to_lap_name",
+					descriptionKey: "ruleset_first_to_lap_description",
 				}),
 				create(RegisteredRulesetSchema, {
 					uid: "most_laps",
-					displayName: "Most Laps",
+					displayNameKey: "ruleset_most_laps_name",
 				}),
 			],
 		});
@@ -83,13 +83,13 @@ describe("api/http/raceformats", () => {
 		expect(rulesets).toStrictEqual([
 			{
 				uid: "first_to_lap",
-				displayName: "First to Lap",
-				description: "Ruleset to enforce first to lap ranking.",
+				displayNameKey: "ruleset_first_to_lap_name",
+				descriptionKey: "ruleset_first_to_lap_description",
 			},
 			{
 				uid: "most_laps",
-				displayName: "Most Laps",
-				description: undefined,
+				displayNameKey: "ruleset_most_laps_name",
+				descriptionKey: undefined,
 			},
 		]);
 

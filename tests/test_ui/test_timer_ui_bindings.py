@@ -37,6 +37,11 @@ from pulsarity._core.timing_interface._ui_bindings import TIMERS_PAGE_NAME
 from pulsarity._core.user_interface.elements import UIElementTree
 from pulsarity._core.user_interface.value_field import UIValueField
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
+from pulsarity.api.localization import (
+    LocalizationKey,
+    LocalizationPack,
+    register_localizations,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
@@ -82,7 +87,7 @@ class _BindingFakeTimer:
 
     __meta__: ClassVar[TimerMeta] = TimerMeta(
         uid="binding_fake_timer",
-        display_name="Fake Timer",
+        display_name_key=LocalizationKey("name", "fake_timer"),
         config_fields=_BindingConfig,
         timer_settings=_BindingTimerSettings,
         node_settings=_BindingNodeSettings,
@@ -164,11 +169,15 @@ class _BindingFakeTimer:
 @pytest.fixture
 def binding_timer_cls() -> type[_BindingFakeTimer]:
     """Provide an isolated fake timer class per test."""
+    l10n = register_localizations(
+        "fake_timer",
+        en_us=LocalizationPack(messages={"name": "Fake Timer"}),
+    )
 
     class _IsolatedTimer(_BindingFakeTimer):
         __meta__ = TimerMeta(
             uid="binding_fake_timer",
-            display_name="Fake Timer",
+            display_name_key=l10n.key("name"),
             config_fields=_BindingConfig,
             timer_settings=_BindingTimerSettings,
             node_settings=_BindingNodeSettings,
@@ -366,7 +375,7 @@ def _make_async_choice_timer(gate: asyncio.Event) -> tuple[type[Any], type[Any]]
     class _AsyncChoiceTimer:
         __meta__: ClassVar[TimerMeta] = TimerMeta(
             uid="async_choice_timer",
-            display_name="Async Choice Timer",
+            display_name_key=LocalizationKey("async_choice_timer_name"),
             config_fields=_BindingConfig,
             timer_settings=_BindingTimerSettings,
             node_settings=_AsyncNodeSettings,
@@ -521,7 +530,7 @@ async def test_timer_ui_binding_failure_rolls_back_and_shuts_down_timer() -> Non
     class _BrokenBindingTimer:
         __meta__: ClassVar[TimerMeta] = TimerMeta(
             uid="broken_binding_timer",
-            display_name="Broken Binding Timer",
+            display_name_key=LocalizationKey("broken_binding_timer_name"),
             config_fields=_BindingConfig,
             timer_settings=_BindingTimerSettings,
             node_settings=_BrokenNodeSettings,

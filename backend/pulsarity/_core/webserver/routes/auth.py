@@ -4,7 +4,6 @@ import logging
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-import async_lru
 import pulsarity_localization
 from starlette.background import BackgroundTask, BackgroundTasks
 from starlette.responses import Response
@@ -209,10 +208,9 @@ async def get_server_info() -> Response:
 
 
 @endpoint(requires_auth=False, path_model=LocalizationPack)
-@async_lru.alru_cache()
 async def get_localization_pack(path: LocalizationPack) -> Response:
     """Return a cached localization pack for the requested locale key."""
-    pack = await pulsarity_localization.load_language_pack_async(path.key)
+    pack = await ctx.localization_registry.get_pack_async(path.key)
 
     if pack is not None:
         pack_data = http_pb2.LocalizationData(

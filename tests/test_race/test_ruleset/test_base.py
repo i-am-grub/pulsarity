@@ -17,6 +17,7 @@ from pulsarity._core.fields import (
     int_field,
     str_field,
 )
+from pulsarity._core.localization import LocalizationKey
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import (
     RaceRuleset,
@@ -57,7 +58,11 @@ class _CustomFields(RulesetCustomFields):
 class _AbstractRuleset(ABC):
     """Abstract class used to test abstract registration rejection."""
 
-    __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="abs", fields=_CustomFields)
+    __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+        uid="abs",
+        display_name_key=LocalizationKey("abs_name"),
+        fields=_CustomFields,
+    )
 
     @abstractmethod
     def add_lap_record(self, slot: int, record: FullLapData) -> int | None:
@@ -67,7 +72,11 @@ class _AbstractRuleset(ABC):
 class _StructuralRuleset:
     """Minimal structural RaceRuleset (does not inherit RaceRuleset or SoloRuleset)."""
 
-    __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="foo", fields=_CustomFields)
+    __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+        uid="foo",
+        display_name_key=LocalizationKey("foo_name"),
+        fields=_CustomFields,
+    )
     concrete_marker: ClassVar[str] = "structural"
 
     def __init__(self, race_format: SafeRaceFormat[_CustomFields]) -> None:
@@ -332,7 +341,9 @@ def test_register_ruleset_rejects_invalid_classes() -> None:
         ctx.ruleset_registry.register(abstract_cls)
 
     class _CustomProtocol(Protocol):
-        __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="proto")
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="proto", display_name_key=LocalizationKey("proto_name")
+        )
 
     proto_cls: Any = _CustomProtocol
     with pytest.raises(
@@ -358,18 +369,35 @@ def test_register_ruleset_rejects_invalid_classes() -> None:
         ctx.ruleset_registry.register(missing_meta_cls)
 
     class _EmptyUid(_StructuralRuleset):
-        __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="   ", fields=_CustomFields)
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="   ",
+            display_name_key=LocalizationKey("empty_uid_name"),
+            fields=_CustomFields,
+        )
 
     with pytest.raises(ValueError, match="non-empty string"):
         ctx.ruleset_registry.register(_EmptyUid)
 
-    class _EmptyDisplayName(_StructuralRuleset):
+    class _InvalidDisplayKey(_StructuralRuleset):
         __meta__: ClassVar[RulesetMeta] = RulesetMeta(
-            uid="empty_display", fields=_CustomFields, display_name="   "
+            uid="invalid_display",
+            fields=_CustomFields,
+            display_name_key="raw_string",  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
         )
 
-    with pytest.raises(ValueError, match="non-empty string"):
-        ctx.ruleset_registry.register(_EmptyDisplayName)
+    with pytest.raises(TypeError, match=r"RulesetMeta\.display_name_key"):
+        ctx.ruleset_registry.register(_InvalidDisplayKey)
+
+    class _InvalidDescriptionKey(_StructuralRuleset):
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="invalid_desc",
+            fields=_CustomFields,
+            display_name_key=LocalizationKey("valid_name"),
+            description_key="raw_desc",  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        )
+
+    with pytest.raises(TypeError, match=r"RulesetMeta\.description_key"):
+        ctx.ruleset_registry.register(_InvalidDescriptionKey)
 
 
 def test_register_ruleset_rejects_invalid_fields_and_missing_methods() -> None:
@@ -386,6 +414,7 @@ def test_register_ruleset_rejects_invalid_fields_and_missing_methods() -> None:
     class _NonTypeFields(_StructuralRuleset):
         __meta__: ClassVar[RulesetMeta] = RulesetMeta(
             uid="non_type_fields",
+            display_name_key=LocalizationKey("non_type_fields_name"),
             fields="not-a-type",  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
         )
 
@@ -395,6 +424,7 @@ def test_register_ruleset_rejects_invalid_fields_and_missing_methods() -> None:
     class _WrongBaseFields(_StructuralRuleset):
         __meta__: ClassVar[RulesetMeta] = RulesetMeta(
             uid="wrong_base_fields",
+            display_name_key=LocalizationKey("wrong_base_fields_name"),
             fields=_UnrelatedFields,  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
         )
 
@@ -403,7 +433,9 @@ def test_register_ruleset_rejects_invalid_fields_and_missing_methods() -> None:
 
     class _UndecoratedFieldsRuleset(_StructuralRuleset):
         __meta__: ClassVar[RulesetMeta] = RulesetMeta(
-            uid="undecorated_fields", fields=_UndecoratedSubFields
+            uid="undecorated_fields",
+            display_name_key=LocalizationKey("undecorated_fields_name"),
+            fields=_UndecoratedSubFields,
         )
 
     with pytest.raises(TypeError, match="RulesetCustomFields"):
@@ -411,7 +443,9 @@ def test_register_ruleset_rejects_invalid_fields_and_missing_methods() -> None:
 
     class _MissingMethod:
         __meta__: ClassVar[RulesetMeta] = RulesetMeta(
-            uid="missing_method", fields=_CustomFields
+            uid="missing_method",
+            display_name_key=LocalizationKey("missing_method_name"),
+            fields=_CustomFields,
         )
 
         def __init__(self, race_format: SafeRaceFormat[_CustomFields]) -> None:
@@ -426,7 +460,9 @@ def test_register_ruleset_rejects_invalid_fields_and_missing_methods() -> None:
 
     class _NonCallableMethod(_StructuralRuleset):
         __meta__: ClassVar[RulesetMeta] = RulesetMeta(
-            uid="non_callable", fields=_CustomFields
+            uid="non_callable",
+            display_name_key=LocalizationKey("non_callable_name"),
+            fields=_CustomFields,
         )
         add_lap_record: Any = "not-callable"
 
@@ -436,7 +472,9 @@ def test_register_ruleset_rejects_invalid_fields_and_missing_methods() -> None:
 
     class _UnimplementedProtocolSubclass(RaceRuleset[_CustomFields, None]):
         __meta__: ClassVar[RulesetMeta] = RulesetMeta(
-            uid="unimplemented_proto_sub", fields=_CustomFields
+            uid="unimplemented_proto_sub",
+            display_name_key=LocalizationKey("unimplemented_proto_sub_name"),
+            fields=_CustomFields,
         )
 
         def __init__(self, race_format: SafeRaceFormat[_CustomFields]) -> None:
@@ -490,16 +528,19 @@ def test_ruleset_registry_instances_isolate_and_clear() -> None:
 
 
 def test_ruleset_meta_defaults_to_empty_ruleset_custom_fields() -> None:
-    """RulesetMeta defaults fields to RulesetCustomFields and display_name to None."""
+    """RulesetMeta defaults fields to RulesetCustomFields and description to None."""
 
     class _DefaultFieldsRuleset(_StructuralRuleset):
-        __meta__: ClassVar[RulesetMeta] = RulesetMeta(uid="default_fields")
+        __meta__: ClassVar[RulesetMeta] = RulesetMeta(
+            uid="default_fields",
+            display_name_key=LocalizationKey("default_fields_name", "my_plugin"),
+        )
 
     returned = register_ruleset(_DefaultFieldsRuleset)
 
     assert returned is _DefaultFieldsRuleset
     assert returned.__meta__.fields is RulesetCustomFields
-    assert returned.__meta__.display_name is None
+    assert returned.__meta__.description_key is None
     assert ctx.ruleset_registry.get("default_fields") is _DefaultFieldsRuleset
 
 

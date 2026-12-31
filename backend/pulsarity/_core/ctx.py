@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     from pulsarity._core.database.attributes import AttributeRegistry
     from pulsarity._core.events import EventBroker
+    from pulsarity._core.localization import LocalizationRegistry
     from pulsarity._core.race.manager import RaceManager
     from pulsarity._core.race.ruleset import RulesetRegistry
     from pulsarity._core.timing_interface.registry import TimerRegistry
@@ -33,6 +34,7 @@ timer_manager: TimerInterfaceManager
 
 # Registries
 attribute_registry: AttributeRegistry
+localization_registry: LocalizationRegistry
 ruleset_registry: RulesetRegistry
 timer_registry: TimerRegistry
 ui_registry: UIRegistry

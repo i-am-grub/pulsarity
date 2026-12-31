@@ -24,11 +24,14 @@
 	} from "@/api/http";
 	import SchemaForm from "@/components/elements/SchemaForm.vue";
 	import { isAbortError, useAsyncAction } from "@/composables/useAsyncAction";
+	import { useLocalizedMessage } from "@/i18n";
 	import {
 		type UIFormSchema,
 		UIFormSchemaSchema,
 		type UIFormSubmission,
 	} from "@/protobuf/ui_pb";
+
+	const { translateMessage } = useLocalizedMessage();
 
 	const nameInputId = useId();
 	const rulesetInputId = useId();
@@ -66,12 +69,20 @@
 		rulesetsByUid.value.get(coreForm.rulesetId),
 	);
 
+	const selectedRulesetDescription = computed(() =>
+		translateMessage(selectedRulesetMeta.value?.descriptionKey),
+	);
+
 	const submitLabel = computed(() =>
 		editingId.value === null ? "Create Race Format" : "Save Race Format",
 	);
 
 	function rulesetDisplayName(uid: string): string {
-		return rulesetsByUid.value.get(uid)?.displayName ?? uid;
+		const meta = rulesetsByUid.value.get(uid);
+		if (!meta) {
+			return uid;
+		}
+		return translateMessage(meta.displayNameKey, meta.uid);
 	}
 
 	const {
@@ -287,9 +298,7 @@
 							:id="rulesetInputId"
 							:value="coreForm.rulesetId"
 							:aria-describedby="
-								selectedRulesetMeta?.description
-									? rulesetDescriptionId
-									: undefined
+								selectedRulesetDescription ? rulesetDescriptionId : undefined
 							"
 							required
 							:disabled="isSaving"
@@ -300,15 +309,15 @@
 								:key="ruleset.uid"
 								:value="ruleset.uid"
 							>
-								{{ ruleset.displayName }}
+								{{ translateMessage(ruleset.displayNameKey, ruleset.uid) }}
 							</option>
 						</select>
 						<p
-							v-if="selectedRulesetMeta?.description"
+							v-if="selectedRulesetDescription"
 							:id="rulesetDescriptionId"
 							class="race-format-editor__ruleset-description"
 						>
-							{{ selectedRulesetMeta.description }}
+							{{ selectedRulesetDescription }}
 						</p>
 					</div>
 

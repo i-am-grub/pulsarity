@@ -20,6 +20,7 @@ import pulsarity
 from pulsarity._core import ctx
 from pulsarity._core.database.attributes import AttributeRegistry
 from pulsarity._core.events import EventBroker
+from pulsarity._core.localization import LocalizationRegistry
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RulesetRegistry
 from pulsarity._core.timing_interface.registry import TimerRegistry
@@ -123,6 +124,7 @@ def main() -> None:
 
     ctx.attribute_registry = AttributeRegistry()
     ctx.event_broker = EventBroker()
+    ctx.localization_registry = LocalizationRegistry()
     ctx.race_manager = RaceManager()
     ctx.ruleset_registry = RulesetRegistry()
     ctx.timer_manager = TimerInterfaceManager()

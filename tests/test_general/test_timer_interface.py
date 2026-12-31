@@ -19,6 +19,7 @@ from pulsarity._core.fields import (
     field_schema,
     int_field,
 )
+from pulsarity._core.localization import LocalizationKey
 from pulsarity._core.timing_interface import (
     ConnectionStatus,
     EmptyConfig,
@@ -80,7 +81,7 @@ class _StructuralFakeTimer:
 
     __meta__: ClassVar[TimerMeta] = TimerMeta(
         uid="fake_serial_timer",
-        display_name="Fake Serial Timer",
+        display_name_key=LocalizationKey("fake_serial_timer_name"),
         config_fields=_FakeConfig,
         timer_settings=_FakeTimerSettings,
         node_settings=_FakeNodeSettings,
@@ -161,7 +162,7 @@ def fake_timer_cls() -> type[_StructuralFakeTimer]:
     class _IsolatedFakeTimer(_StructuralFakeTimer):
         __meta__ = TimerMeta(
             uid="fake_serial_timer",
-            display_name="Fake Serial Timer",
+            display_name_key=LocalizationKey("fake_serial_timer_name"),
             config_fields=_FakeConfig,
             timer_settings=_FakeTimerSettings,
             node_settings=_FakeNodeSettings,
@@ -264,7 +265,7 @@ def test_register_timer_and_lookup_contracts(
 
     spec = ctx.timer_registry.get("fake_serial_timer")
     assert spec.cls is fake_timer_cls
-    assert spec.meta.display_name == "Fake Serial Timer"
+    assert spec.meta.display_name_key == LocalizationKey("fake_serial_timer_name")
     assert set(spec.timer_actions) == {"calibrate"}
     assert set(spec.node_actions) == {"calibrate"}
     assert ctx.timer_registry.list_registered() == (spec,)
@@ -306,7 +307,7 @@ def test_register_timer_rejects_invalid_classes() -> None:
         ctx.timer_registry.register(invalid_obj)
 
     class _AbstractTimer(ABC):
-        __meta__ = TimerMeta(uid="abs", display_name="Abs")
+        __meta__ = TimerMeta(uid="abs", display_name_key=LocalizationKey("abs_name"))
 
         @abstractmethod
         async def start(self) -> None: ...
@@ -323,21 +324,34 @@ def test_register_timer_rejects_invalid_classes() -> None:
         ctx.timer_registry.register(no_meta_cls)
 
     class _EmptyUid(_StructuralFakeTimer):
-        __meta__ = TimerMeta(uid="  ", display_name="Bad")
+        __meta__ = TimerMeta(uid="  ", display_name_key=LocalizationKey("bad_name"))
 
     with pytest.raises(ValueError, match="non-empty string"):
         ctx.timer_registry.register(_EmptyUid)
 
-    class _EmptyDisplay(_StructuralFakeTimer):
-        __meta__ = TimerMeta(uid="bad_disp", display_name="")
+    class _InvalidDisplay(_StructuralFakeTimer):
+        __meta__ = TimerMeta(
+            uid="bad_disp",
+            display_name_key="raw_string",  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        )
 
-    with pytest.raises(ValueError, match="non-empty string"):
-        ctx.timer_registry.register(_EmptyDisplay)
+    with pytest.raises(TypeError, match=r"TimerMeta\.display_name_key"):
+        ctx.timer_registry.register(_InvalidDisplay)
+
+    class _InvalidDesc(_StructuralFakeTimer):
+        __meta__ = TimerMeta(
+            uid="bad_desc",
+            display_name_key=LocalizationKey("good_name", "my_plugin"),
+            description_key="raw_desc",  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        )
+
+    with pytest.raises(TypeError, match=r"TimerMeta\.description_key"):
+        ctx.timer_registry.register(_InvalidDesc)
 
     class _WrongSchema(_StructuralFakeTimer):
         __meta__ = TimerMeta(
             uid="bad_schema",
-            display_name="Bad Schema",
+            display_name_key=LocalizationKey("bad_schema_name"),
             config_fields=EmptyTimerSettings,  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
         )
 
@@ -345,7 +359,9 @@ def test_register_timer_rejects_invalid_classes() -> None:
         ctx.timer_registry.register(_WrongSchema)
 
     class _SyncStart(_StructuralFakeTimer):
-        __meta__ = TimerMeta(uid="sync_start", display_name="Sync")
+        __meta__ = TimerMeta(
+            uid="sync_start", display_name_key=LocalizationKey("sync_name")
+        )
 
         @override
         def start(self) -> None:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
@@ -356,7 +372,9 @@ def test_register_timer_rejects_invalid_classes() -> None:
         ctx.timer_registry.register(sync_start_cls)
 
     class _SyncTimerAction(_StructuralFakeTimer):
-        __meta__ = TimerMeta(uid="sync_t_act", display_name="Sync T")
+        __meta__ = TimerMeta(
+            uid="sync_t_act", display_name_key=LocalizationKey("sync_t_name")
+        )
 
         @timer_action(uid="sync_act", display_name="Sync")  # type: ignore[type-var]  # ty: ignore[invalid-argument-type]
         def do_sync(self) -> None:
@@ -366,7 +384,9 @@ def test_register_timer_rejects_invalid_classes() -> None:
         ctx.timer_registry.register(_SyncTimerAction)
 
     class _SyncNodeAction(_StructuralFakeTimer):
-        __meta__ = TimerMeta(uid="sync_n_act", display_name="Sync N")
+        __meta__ = TimerMeta(
+            uid="sync_n_act", display_name_key=LocalizationKey("sync_n_name")
+        )
 
         @node_action(uid="sync_act", display_name="Sync")  # type: ignore[type-var]  # ty: ignore[invalid-argument-type]
         def do_sync(self, node_index: int) -> None:
@@ -376,7 +396,9 @@ def test_register_timer_rejects_invalid_classes() -> None:
         ctx.timer_registry.register(_SyncNodeAction)
 
     class _DupTimerAction(_StructuralFakeTimer):
-        __meta__ = TimerMeta(uid="dup_t_act", display_name="Dup T")
+        __meta__ = TimerMeta(
+            uid="dup_t_act", display_name_key=LocalizationKey("dup_t_name")
+        )
 
         @timer_action(uid="dup", display_name="One")
         async def act_one(self) -> None:
@@ -390,7 +412,9 @@ def test_register_timer_rejects_invalid_classes() -> None:
         ctx.timer_registry.register(_DupTimerAction)
 
     class _DupNodeAction(_StructuralFakeTimer):
-        __meta__ = TimerMeta(uid="dup_n_act", display_name="Dup N")
+        __meta__ = TimerMeta(
+            uid="dup_n_act", display_name_key=LocalizationKey("dup_n_name")
+        )
 
         @node_action(uid="dup", display_name="One")
         async def n_one(self, node_index: int) -> None:
@@ -462,7 +486,7 @@ async def test_create_timer_rollback_and_isolated_shutdown(
     class _FailingStartTimer(_StructuralFakeTimer):
         __meta__ = TimerMeta(
             uid="fail_start",
-            display_name="Fail Start",
+            display_name_key=LocalizationKey("fail_start_name"),
             config_fields=_FakeConfig,
         )
 
@@ -473,7 +497,8 @@ async def test_create_timer_rollback_and_isolated_shutdown(
 
     class _FailingShutdownTimer:
         __meta__: ClassVar[TimerMeta] = TimerMeta(
-            uid="fail_shutdown", display_name="Fail Shutdown"
+            uid="fail_shutdown",
+            display_name_key=LocalizationKey("fail_shutdown_name"),
         )
 
         def __init__(self, config: EmptyConfig, emitter: TimerEmitter) -> None:

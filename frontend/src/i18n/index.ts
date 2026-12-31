@@ -1,4 +1,4 @@
-import { createI18n } from "vue-i18n";
+import { createI18n, useI18n } from "vue-i18n";
 import { getLocalizationPack, type HttpRequestOptions } from "@/api/http";
 
 export const DEFAULT_LOCALE = "en-us";
@@ -94,4 +94,43 @@ export async function setLocalizationPack(
 		document.documentElement.lang = key;
 	}
 	return true;
+}
+
+/**
+ * Function signature for translating backend-supplied localization keys.
+ */
+export interface LocalizedMessageTranslator {
+	(key: string, fallback: string): string;
+	(key: string | undefined): string | undefined;
+}
+
+/**
+ * Composable returning a helper that resolves plain `messages` keys (such as
+ * `"ruleset_most_laps_name"` or `"my_plugin:custom_timer"`) against the active
+ * locale or `"en-us"` fallback, returning `fallback` when missing.
+ */
+export function useLocalizedMessage(): {
+	readonly translateMessage: LocalizedMessageTranslator;
+} {
+	const i18nInstance = useI18n();
+
+	function translateMessage(key: string, fallback: string): string;
+	function translateMessage(key: string | undefined): string | undefined;
+	function translateMessage(
+		key: string | undefined,
+		fallback?: string,
+	): string | undefined {
+		if (!key) {
+			return fallback;
+		}
+
+		const path = `messages.${key}`;
+		if (i18nInstance.te(path) || i18nInstance.te(path, DEFAULT_LOCALE)) {
+			return i18nInstance.t(path);
+		}
+
+		return fallback;
+	}
+
+	return { translateMessage };
 }

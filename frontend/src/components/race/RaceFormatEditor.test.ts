@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { createI18n } from "vue-i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as httpModule from "@/api/http";
 import {
@@ -65,6 +66,25 @@ function makeLapsSchema(initialValue: number) {
 	});
 }
 
+function makeTestI18n() {
+	return createI18n({
+		legacy: false,
+		locale: "en-us",
+		fallbackLocale: "en-us",
+		messages: {
+			"en-us": {
+				messages: {
+					ruleset_first_to_lap_name: "First to Lap",
+					ruleset_first_to_lap_description:
+						"First to reach the target lap count wins.",
+					ruleset_most_laps_name: "Most Laps",
+					ruleset_most_laps_description: "Most completed laps wins.",
+				},
+			},
+		},
+	});
+}
+
 describe("RaceFormatEditor.vue", () => {
 	let wrapper: VueWrapper | undefined;
 
@@ -78,13 +98,13 @@ describe("RaceFormatEditor.vue", () => {
 		mockedGetRegisteredRulesets.mockResolvedValueOnce([
 			{
 				uid: "first_to_lap",
-				displayName: "First to Lap",
-				description: "First to reach the target lap count wins.",
+				displayNameKey: "ruleset_first_to_lap_name",
+				descriptionKey: "ruleset_first_to_lap_description",
 			},
 			{
 				uid: "most_laps",
-				displayName: "Most Laps",
-				description: "Most completed laps wins.",
+				displayNameKey: "ruleset_most_laps_name",
+				descriptionKey: "ruleset_most_laps_description",
 			},
 		]);
 		mockedGetRulesetForm.mockResolvedValueOnce(makeLapsSchema(3));
@@ -99,7 +119,9 @@ describe("RaceFormatEditor.vue", () => {
 			rulesetId: "first_to_lap",
 		});
 
-		wrapper = mount(RaceFormatEditor);
+		wrapper = mount(RaceFormatEditor, {
+			global: { plugins: [makeTestI18n()] },
+		});
 		await flushPromises();
 
 		const options = wrapper.findAll("select option");
@@ -146,8 +168,8 @@ describe("RaceFormatEditor.vue", () => {
 		mockedGetRegisteredRulesets.mockResolvedValueOnce([
 			{
 				uid: "first_to_lap",
-				displayName: "First to Lap",
-				description: "First to reach the target lap count wins.",
+				displayNameKey: "ruleset_first_to_lap_name",
+				descriptionKey: "ruleset_first_to_lap_description",
 			},
 		]);
 		mockedGetRulesetForm.mockResolvedValueOnce(makeLapsSchema(3));
@@ -157,7 +179,9 @@ describe("RaceFormatEditor.vue", () => {
 			name: "Finals Updated",
 		});
 
-		wrapper = mount(RaceFormatEditor);
+		wrapper = mount(RaceFormatEditor, {
+			global: { plugins: [makeTestI18n()] },
+		});
 		await flushPromises();
 
 		expect(wrapper.get("ul li span").text()).toBe("Finals (First to Lap)");
@@ -188,8 +212,8 @@ describe("RaceFormatEditor.vue", () => {
 		mockedGetRegisteredRulesets.mockResolvedValueOnce([
 			{
 				uid: "first_to_lap",
-				displayName: "First to Lap",
-				description: undefined,
+				displayNameKey: "ruleset_first_to_lap_name",
+				descriptionKey: undefined,
 			},
 		]);
 		mockedGetRulesetForm.mockResolvedValueOnce(makeLapsSchema(3));
@@ -197,7 +221,9 @@ describe("RaceFormatEditor.vue", () => {
 			new HttpApiError(HttpErrorCode.HTTP_ERROR, 422, "Goal Laps must be >= 1"),
 		);
 
-		wrapper = mount(RaceFormatEditor);
+		wrapper = mount(RaceFormatEditor, {
+			global: { plugins: [makeTestI18n()] },
+		});
 		await flushPromises();
 
 		await wrapper.get('input[type="text"]').setValue("Bad Format");
@@ -209,32 +235,42 @@ describe("RaceFormatEditor.vue", () => {
 		);
 	});
 
-	it("updates the displayed ruleset description when changing ruleset", async () => {
+	it("updates the displayed ruleset description when changing ruleset and falls back to uid", async () => {
 		mockedGetRaceFormats.mockResolvedValueOnce([]);
 		mockedGetRegisteredRulesets.mockResolvedValueOnce([
 			{
 				uid: "first_to_lap",
-				displayName: "First to Lap",
-				description: "Target lap description.",
+				displayNameKey: "ruleset_first_to_lap_name",
+				descriptionKey: "ruleset_first_to_lap_description",
 			},
 			{
-				uid: "most_laps",
-				displayName: "Most Laps",
-				description: undefined,
+				uid: "untranslated_ruleset",
+				displayNameKey: "missing_plugin:ruleset_name",
+				descriptionKey: "missing_plugin:ruleset_desc",
 			},
 		]);
 		mockedGetRulesetForm
 			.mockResolvedValueOnce(makeLapsSchema(3))
 			.mockResolvedValueOnce(makeLapsSchema(0));
 
-		wrapper = mount(RaceFormatEditor);
+		wrapper = mount(RaceFormatEditor, {
+			global: { plugins: [makeTestI18n()] },
+		});
 		await flushPromises();
 
-		expect(wrapper.text()).toContain("Target lap description.");
+		expect(wrapper.text()).toContain(
+			"First to reach the target lap count wins.",
+		);
 
-		await wrapper.get("select").setValue("most_laps");
+		const options = wrapper.findAll("select option");
+		expect(options[1]?.text()).toBe("untranslated_ruleset");
+
+		await wrapper.get("select").setValue("untranslated_ruleset");
 		await flushPromises();
 
-		expect(wrapper.text()).not.toContain("Target lap description.");
+		expect(wrapper.text()).not.toContain(
+			"First to reach the target lap count wins.",
+		);
+		expect(wrapper.text()).not.toContain("missing_plugin:ruleset_desc");
 	});
 });

@@ -22,15 +22,15 @@ import {
 /** Metadata describing a registered timer interface type. */
 export interface RegisteredTimer {
 	readonly uid: string;
-	readonly displayName: string;
-	readonly description: string | undefined;
+	readonly displayNameKey: string;
+	readonly descriptionKey: string | undefined;
 }
 
 /** Snapshot of an active timer instance managed by the server. */
 export interface ActiveTimer {
 	readonly id: string;
 	readonly uid: string;
-	readonly displayName: string;
+	readonly displayNameKey: string;
 	readonly index: number;
 	readonly connectionStatus: string;
 	readonly nodeCount: number;
@@ -51,8 +51,8 @@ export async function getRegisteredTimers(
 	);
 	return wire.timers.map((timer) => ({
 		uid: timer.uid,
-		displayName: timer.displayName,
-		description: timer.description,
+		displayNameKey: timer.displayNameKey,
+		descriptionKey: timer.descriptionKey,
 	}));
 }
 
@@ -88,7 +88,7 @@ export async function getActiveTimers(
 	return wire.timers.map((timer) => ({
 		id: timer.id,
 		uid: timer.uid,
-		displayName: timer.displayName,
+		displayNameKey: timer.displayNameKey,
 		index: timer.index,
 		connectionStatus: timer.connectionStatus,
 		nodeCount: timer.nodeCount,

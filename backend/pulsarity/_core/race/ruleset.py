@@ -22,6 +22,7 @@ from pulsarity._core.fields import (
     field_schema,
     is_field_schema,
 )
+from pulsarity._core.localization import LocalizationKey
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -149,15 +150,18 @@ class SafeRaceFormat[T: RulesetCustomFields = RulesetCustomFields](NamedTuple):
         )
 
 
-class RulesetMeta(NamedTuple):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RulesetMeta:
     """Static metadata describing a registered `RaceRuleset` class."""
 
     uid: str
     """Ruleset unique identifier"""
+    display_name_key: LocalizationKey
+    """Localization key for the ruleset display name shown in the frontend"""
+    description_key: LocalizationKey | None = None
+    """Optional localization key for the ruleset description shown in the frontend"""
     fields: type[RulesetCustomFields] = RulesetCustomFields
     """Custom `@field_schema` subclass of `RulesetCustomFields` for the ruleset"""
-    display_name: str | None = None
-    """Human-readable label shown in the frontend when configuring race formats"""
 
 
 class RaceRuleset[
@@ -248,6 +252,39 @@ class RaceRuleset[
         ...
 
 
+def _validate_ruleset_meta(meta: object) -> RulesetMeta:
+    """Validate `RulesetMeta` attributes and field schema class."""
+    if not isinstance(meta, RulesetMeta):
+        msg = "Race ruleset must define a RulesetMeta '__meta__' attribute"
+        raise TypeError(msg)
+
+    if not isinstance(meta.uid, str) or not meta.uid.strip():
+        msg = "RulesetMeta.uid must be a non-empty string"
+        raise ValueError(msg)
+
+    if not isinstance(meta.display_name_key, LocalizationKey):
+        msg = "RulesetMeta.display_name_key must be a LocalizationKey instance"
+        raise TypeError(msg)
+
+    if meta.description_key is not None and not isinstance(
+        meta.description_key, LocalizationKey
+    ):
+        msg = "RulesetMeta.description_key must be a LocalizationKey instance"
+        raise TypeError(msg)
+
+    if (
+        not isinstance(meta.fields, type)
+        or not issubclass(meta.fields, RulesetCustomFields)
+        or not is_field_schema(meta.fields)
+    ):
+        msg = (
+            "RulesetMeta.fields must be a @field_schema subclass of RulesetCustomFields"
+        )
+        raise TypeError(msg)
+
+    return meta
+
+
 @final
 class RulesetRegistry:
     """Registry for concrete `RaceRuleset`-conforming classes."""
@@ -266,9 +303,9 @@ class RulesetRegistry:
 
         Raises:
             TypeError: If `ruleset_class` is not a concrete class with valid
-                `RulesetMeta`, `@field_schema` fields type, and required methods.
-            ValueError: If `RulesetMeta.uid` or a provided
-                `RulesetMeta.display_name` is empty or whitespace-only.
+                `RulesetMeta`, `LocalizationKey`s, `@field_schema` fields type,
+                and required methods.
+            ValueError: If `RulesetMeta.uid` is empty or whitespace-only.
             RuntimeError: If a ruleset with the same `uid` is already registered.
 
         Returns:
@@ -284,35 +321,11 @@ class RulesetRegistry:
             msg = "Attempted to register an abstract race ruleset"
             raise TypeError(msg)
 
-        meta = getattr(ruleset_class, "__meta__", None)
-        if not isinstance(meta, RulesetMeta):
-            msg = "Race ruleset must define a RulesetMeta '__meta__' attribute"
-            raise TypeError(msg)
-
-        if not isinstance(meta.uid, str) or not meta.uid.strip():
-            msg = "RulesetMeta.uid must be a non-empty string"
-            raise ValueError(msg)
-
-        if meta.display_name is not None and (
-            not isinstance(meta.display_name, str) or not meta.display_name.strip()
-        ):
-            msg = "RulesetMeta.display_name must be a non-empty string"
-            raise ValueError(msg)
+        meta = _validate_ruleset_meta(getattr(ruleset_class, "__meta__", None))
 
         if meta.uid in self._registered:
             msg = "Interface type with matching identifier already registered"
             raise RuntimeError(msg)
-
-        if (
-            not isinstance(meta.fields, type)
-            or not issubclass(meta.fields, RulesetCustomFields)
-            or not is_field_schema(meta.fields)
-        ):
-            msg = (
-                "RulesetMeta.fields must be a @field_schema subclass of "
-                "RulesetCustomFields"
-            )
-            raise TypeError(msg)
 
         for method_name in _REQUIRED_METHODS:
             member = getattr(ruleset_class, method_name, None)
