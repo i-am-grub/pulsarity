@@ -110,9 +110,11 @@ on Ubuntu and macOS:
     just public APIs), including `Args:` / `Returns:` / `Raises:` when
     non-obvious.
 -   **Class attribute docstrings:** When documenting class attributes, fields,
-    or parameters (e.g., Tortoise ORM fields, dataclasses, or stateful class
-    attributes), place a line-line docstring (`"""..."""`) directly beneath the
-    attribute definition so Sphinx and IDEs render the description.
+    enum members, or parameters (e.g., Tortoise ORM fields, dataclasses, enums,
+    or stateful class attributes), place a one-line docstring (`"""..."""`)
+    directly beneath the attribute definition so Sphinx and IDEs render the
+    description, and do **not** put a blank line between that docstring and the
+    next field or member.
 -   **Vertical whitespace for readability:** Match the repository's airy,
     scannable layout (while staying compatible with `ruff format`):
     -   Put a blank line between distinct logical groups of unrelated
