@@ -85,7 +85,12 @@ class Role(PulsarityBase):
                 )
                 raise ValueError(msg)
 
-        perms = await Permission.filter(value__in=keys) if keys else []
+        if keys:
+            await Permission.verify_persistent()
+            perms = await Permission.filter(value__in=keys)
+        else:
+            perms = []
+
         await self.permissions.clear()
 
         if perms:

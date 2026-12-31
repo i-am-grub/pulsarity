@@ -263,6 +263,7 @@ def _warn_missing_localization_keys() -> None:
 async def server_starup_workflow() -> None:
     """Startup workflow."""
     _native.import_all_submodules()
+    await database.sync_permissions()
     ctx.timer_manager.start()
     await ctx.event_broker.trigger(ServerStartup())
     _warn_missing_localization_keys()

@@ -2,10 +2,17 @@
 
 import pytest
 from pulsarity._core import ctx
-from pulsarity._core.database import Permission, Role, SystemPerms, User
+from pulsarity._core.database import (
+    Permission,
+    Role,
+    SystemPerms,
+    User,
+    sync_permissions,
+)
 from pulsarity._core.database.permission import PermissionRegistry, PermissionSpec
 from pulsarity._core.database.role import SYSTEM_ADMIN_ROLE, UNAUTHENTICATED_ROLE
 from pulsarity._core.localization import LocalizationKey
+from pulsarity.api import permissions as api_permissions
 from tortoise.exceptions import IntegrityError
 
 pytestmark = pytest.mark.usefixtures("database_init")
@@ -15,6 +22,9 @@ def test_permission_spec_validation() -> None:
     """PermissionSpec validates key, domain, label_key, and description_key."""
     with pytest.raises(ValueError, match="non-empty string"):
         PermissionSpec(key="  ", domain="demo", label_key=LocalizationKey("k"))
+
+    with pytest.raises(ValueError, match="at most 64 characters"):
+        PermissionSpec(key="x" * 65, domain="demo", label_key=LocalizationKey("k"))
 
     with pytest.raises(ValueError, match="non-empty string"):
         PermissionSpec(key="demo:read", domain="", label_key=LocalizationKey("k"))
@@ -225,3 +235,128 @@ async def test_user_set_roles_guardrails() -> None:
     cached = await ctx.auth_cache.get_user(default_admin.auth_id)
     assert cached is not None
     assert cached[1] == frozenset({SystemPerms.TIMERS_WRITE, SystemPerms.TIMERS_READ})
+
+
+def test_api_permissions_validation_and_namespace() -> None:
+    """pulsarity.api.permissions validates namespaces, keys, implies, and flags."""
+    assert api_permissions.SystemPerms is SystemPerms
+
+    ns = api_permissions.PermissionNamespace("obs_overlay")
+    view_key = ns.register(
+        "view",
+        label_key=LocalizationKey("perm_view", "obs_overlay"),
+        allow_unauthenticated=True,
+    )
+    manage_key = ns.register(
+        "manage",
+        label_key=LocalizationKey("perm_manage", "obs_overlay"),
+        description_key=LocalizationKey("perm_manage_desc", "obs_overlay"),
+        implies=(view_key, api_permissions.SystemPerms.EVENTS_READ),
+    )
+    direct_key = api_permissions.register_permission(
+        "reset",
+        namespace="obs_overlay",
+        label_key=LocalizationKey("perm_reset", "obs_overlay"),
+    )
+
+    assert view_key == "obs_overlay:view"
+    assert manage_key == "obs_overlay:manage"
+    assert direct_key == "obs_overlay:reset"
+
+    spec = ctx.permission_registry.get(manage_key)
+    assert spec is not None
+    assert spec.builtin is False
+    assert spec.domain == "obs_overlay"
+    assert spec.allow_unauthenticated is False
+    assert spec.implies == ("obs_overlay:view", SystemPerms.EVENTS_READ)
+
+    with pytest.raises(TypeError, match="must be a string"):
+        api_permissions.PermissionNamespace(123)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(ValueError, match="1-64 characters"):
+        api_permissions.PermissionNamespace("Bad.NS")
+
+    with pytest.raises(ValueError, match="reserved"):
+        api_permissions.PermissionNamespace("events")
+
+    with pytest.raises(ValueError, match="exceeds 64 characters"):
+        api_permissions.register_permission(
+            "a" * 40,
+            namespace="b" * 30,
+            label_key=LocalizationKey("k", "obs_overlay"),
+        )
+
+    with pytest.raises(TypeError, match="not a single string"):
+        ns.register(
+            "bad_implies_str",
+            label_key=LocalizationKey("k", "obs_overlay"),
+            implies="obs_overlay:view",
+        )
+
+    with pytest.raises(TypeError, match="permission key string"):
+        ns.register(
+            "bad_implies_item",
+            label_key=LocalizationKey("k", "obs_overlay"),
+            implies=[123],  # ty: ignore[invalid-argument-type]
+        )
+
+    with pytest.raises(ValueError, match="non-empty strings"):
+        ns.register(
+            "bad_implies_empty",
+            label_key=LocalizationKey("k", "obs_overlay"),
+            implies=("   ",),
+        )
+
+    with pytest.raises(TypeError, match="allow_unauthenticated"):
+        ns.register(
+            "bad_flag",
+            label_key=LocalizationKey("k", "obs_overlay"),
+            allow_unauthenticated="yes",  # ty: ignore[invalid-argument-type]
+        )
+
+
+def test_api_permissions_works_without_auth_cache_initialized(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """register_permission succeeds at import time before ctx.auth_cache exists."""
+    monkeypatch.delattr(ctx, "auth_cache", raising=False)
+    key = api_permissions.register_permission(
+        "early",
+        namespace="early_plugin",
+        label_key=LocalizationKey("perm_early", "early_plugin"),
+    )
+    assert key == "early_plugin:early"
+
+
+async def test_plugin_permission_persists_and_syncs_roles() -> None:
+    """Late-registered plugin permissions persist via sync_permissions and Role."""
+    ns = api_permissions.PermissionNamespace("replay")
+    view_perm = ns.register(
+        "view",
+        label_key=LocalizationKey("perm_view", "replay"),
+        allow_unauthenticated=True,
+    )
+    clip_perm = ns.register(
+        "clip",
+        label_key=LocalizationKey("perm_clip", "replay"),
+        implies=(view_perm,),
+    )
+
+    # Assigning a newly registered permission directly to a role auto-persists it
+    operator = await Role.create(name="Replay Operator")
+    await operator.set_permissions((clip_perm,))
+    assert await operator.get_permissions() == {clip_perm}
+
+    # Unauthenticated role accepts allow_unauthenticated=True, rejects False
+    unauth = await Role.get(name=UNAUTHENTICATED_ROLE)
+    await unauth.set_permissions((view_perm,))
+    with pytest.raises(ValueError, match="not allowed for UNAUTHENTICATED"):
+        await unauth.set_permissions((clip_perm,))
+
+    # sync_permissions attaches newly registered permissions to SYSTEM_ADMIN
+    await sync_permissions()
+    admin_role = await Role.get(name=SYSTEM_ADMIN_ROLE)
+    admin_perms = await admin_role.get_permissions()
+    assert {view_perm, clip_perm}.issubset(admin_perms)
+    db_clip = await Permission.get(value=clip_perm)
+    assert db_clip.persistent is False

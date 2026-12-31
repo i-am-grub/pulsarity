@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
-from pulsarity._core.database import PermissionSpec, Role, SystemPerms, User
+from pulsarity._core.database import Role, SystemPerms, User
 from pulsarity._core.database import user as user_mod
 from pulsarity._core.database.role import SYSTEM_ADMIN_ROLE, UNAUTHENTICATED_ROLE
 from pulsarity._core.localization import LocalizationKey
@@ -24,6 +24,7 @@ from pulsarity._core.webserver._rate_limit import (
 )
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes import auth as auth_routes
+from pulsarity.api import permissions as api_permissions
 
 if TYPE_CHECKING:
     from httpx2 import AsyncClient
@@ -487,19 +488,17 @@ async def test_system_admin_resolves_dynamic_plugin_permissions(
     authed_client: AsyncClient,
 ) -> None:
     """SYSTEM_ADMIN automatically receives dynamically registered plugin permissions."""
-    ctx.permission_registry.register(
-        PermissionSpec(
-            key="obs:manage",
-            domain="obs",
-            label_key=LocalizationKey("perm_events_read"),
-        )
+    perm_key = api_permissions.register_permission(
+        "manage",
+        namespace="obs",
+        label_key=LocalizationKey("perm_manage", "obs"),
+        implies=(SystemPerms.EVENTS_READ,),
     )
-    ctx.auth_cache.invalidate_all()
 
     resp = http_pb2.AuthenticatedResponse.FromString(
         (await authed_client.get("/auth-check")).content
     )
-    assert "obs:manage" in resp.userinfo.permissions
+    assert perm_key in resp.userinfo.permissions
     assert resp.userinfo.websocket_access == http_pb2.WEBSOCKET_ACCESS_DUPLEX
 
 
