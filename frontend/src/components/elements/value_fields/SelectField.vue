@@ -2,6 +2,7 @@
 
 <script setup lang="ts">
 	import { computed, useId } from "vue";
+	import { resolveLocalizedText } from "@/i18n";
 	import type { UIValueField } from "@/protobuf/ui_pb";
 	import type { UIValueUpdate } from "../types";
 	import FieldWrapper from "./FieldWrapper.vue";
@@ -30,7 +31,10 @@
 	const allowCustom = computed(() => selectData.value?.allowCustom === true);
 
 	const options = computed<readonly (readonly [string, string])[]>(() =>
-		Object.entries(selectData.value?.mapping ?? {}),
+		Object.entries(selectData.value?.mapping ?? {}).map(([key, label]) => [
+			key,
+			resolveLocalizedText(label),
+		]),
 	);
 
 	const selectedKey = computed<string>(() => {
@@ -60,8 +64,8 @@
 		}
 		if (select.selected !== undefined) {
 			const key = String(select.selected);
-			const label = select.mapping[select.selected];
-			if (label !== undefined) {
+			const label = resolveLocalizedText(select.mapping[select.selected]);
+			if (label) {
 				return getOptionValue(key, label);
 			}
 		}

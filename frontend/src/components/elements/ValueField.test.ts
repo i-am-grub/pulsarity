@@ -39,8 +39,8 @@ describe("ValueField.vue", () => {
 		(fieldType, selector) => {
 			const field = create(UIValueFieldSchema, {
 				elementId: 1,
-				label: "Field Label",
-				description: "Helpful guidance",
+				label: { value: { case: "literal", value: "Field Label" } },
+				description: { value: { case: "literal", value: "Helpful guidance" } },
 				fieldType,
 				visible: true,
 			});
@@ -65,7 +65,7 @@ describe("ValueField.vue", () => {
 	it("omits description element and aria-describedby when description is unset", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 1,
-			label: "Plain Label",
+			label: { value: { case: "literal", value: "Plain Label" } },
 			fieldType: FieldType.TEXT,
 			visible: true,
 		});
@@ -83,7 +83,7 @@ describe("ValueField.vue", () => {
 		(fieldType, selector) => {
 			const field = create(UIValueFieldSchema, {
 				elementId: 1,
-				label: "Disabled Field",
+				label: { value: { case: "literal", value: "Disabled Field" } },
 				fieldType,
 				visible: true,
 			});
@@ -103,7 +103,7 @@ describe("ValueField.vue", () => {
 		(fieldType, selector) => {
 			const field = create(UIValueFieldSchema, {
 				elementId: 1,
-				label: "Read-only Field",
+				label: { value: { case: "literal", value: "Read-only Field" } },
 				fieldType,
 				visible: true,
 				disabled: true,
@@ -121,7 +121,7 @@ describe("ValueField.vue", () => {
 
 	it.each([
 		{
-			label: "visible is false",
+			label: { value: { case: "literal", value: "visible is false" } },
 			field: create(UIValueFieldSchema, {
 				elementId: 2,
 				fieldType: FieldType.TEXT,
@@ -129,7 +129,7 @@ describe("ValueField.vue", () => {
 			}),
 		},
 		{
-			label: "FieldType.UNKNOWN",
+			label: { value: { case: "literal", value: "FieldType.UNKNOWN" } },
 			field: create(UIValueFieldSchema, {
 				elementId: 3,
 				fieldType: FieldType.UNKNOWN,
@@ -147,7 +147,7 @@ describe("ValueField.vue", () => {
 	it("binds TextInputField value and maxlength from TextFieldData", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 40,
-			label: "Callsign",
+			label: { value: { case: "literal", value: "Callsign" } },
 			fieldType: FieldType.TEXT,
 			visible: true,
 			value: {
@@ -166,7 +166,7 @@ describe("ValueField.vue", () => {
 	it("omits maxlength and renders empty value when TextFieldData fields are unset", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 41,
-			label: "Notes",
+			label: { value: { case: "literal", value: "Notes" } },
 			fieldType: FieldType.TEXT,
 			visible: true,
 			value: {
@@ -185,13 +185,16 @@ describe("ValueField.vue", () => {
 	it("binds SelectField option IDs and selected value", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 4,
-			label: "Mode",
+			label: { value: { case: "literal", value: "Mode" } },
 			fieldType: FieldType.SELECT,
 			visible: true,
 			value: {
 				case: "select",
 				value: {
-					mapping: { 0: "Manual", 1: "Automatic" },
+					mapping: {
+						0: { value: { case: "literal", value: "Manual" } },
+						1: { value: { case: "literal", value: "Automatic" } },
+					},
 					selected: 1,
 				},
 			},
@@ -212,13 +215,16 @@ describe("ValueField.vue", () => {
 	it("does not accidentally select option 0 when SelectField.selected is unset", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 42,
-			label: "Mode",
+			label: { value: { case: "literal", value: "Mode" } },
 			fieldType: FieldType.SELECT,
 			visible: true,
 			value: {
 				case: "select",
 				value: {
-					mapping: { 0: "Manual", 1: "Automatic" },
+					mapping: {
+						0: { value: { case: "literal", value: "Manual" } },
+						1: { value: { case: "literal", value: "Automatic" } },
+					},
 				},
 			},
 		});
@@ -232,14 +238,22 @@ describe("ValueField.vue", () => {
 	it("renders datalist combobox with option values and custom value when allowCustom is true", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 43,
-			label: "Serial Port",
-			description: "Select a detected port or enter a custom path",
+			label: { value: { case: "literal", value: "Serial Port" } },
+			description: {
+				value: {
+					case: "literal",
+					value: "Select a detected port or enter a custom path",
+				},
+			},
 			fieldType: FieldType.SELECT,
 			visible: true,
 			value: {
 				case: "select",
 				value: {
-					mapping: { 0: "USB 0", 1: "USB 1" },
+					mapping: {
+						0: { value: { case: "literal", value: "USB 0" } },
+						1: { value: { case: "literal", value: "USB 1" } },
+					},
 					optionValues: { 0: "/dev/ttyUSB0", 1: "/dev/ttyUSB1" },
 					allowCustom: true,
 					customValue: "/dev/ttyACM9",
@@ -266,13 +280,13 @@ describe("ValueField.vue", () => {
 	it("displays the selected option value in allowCustom mode when customValue is unset", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 44,
-			label: "Serial Port",
+			label: { value: { case: "literal", value: "Serial Port" } },
 			fieldType: FieldType.SELECT,
 			visible: true,
 			value: {
 				case: "select",
 				value: {
-					mapping: { 0: "USB 0" },
+					mapping: { 0: { value: { case: "literal", value: "USB 0" } } },
 					optionValues: { 0: "/dev/ttyUSB0" },
 					selected: 0,
 					allowCustom: true,
@@ -290,7 +304,7 @@ describe("ValueField.vue", () => {
 	it("renders float NumberField with step='any', inputmode='decimal', and omits unset bounds", () => {
 		const numberField = create(UIValueFieldSchema, {
 			elementId: 5,
-			label: "Gain",
+			label: { value: { case: "literal", value: "Gain" } },
 			fieldType: FieldType.NUMBER,
 			visible: true,
 			value: {
@@ -312,7 +326,7 @@ describe("ValueField.vue", () => {
 	it("renders integer-only NumberField with step='1', inputmode='numeric', and preserves large integers", () => {
 		const intField = create(UIValueFieldSchema, {
 			elementId: 51,
-			label: "Frequency",
+			label: { value: { case: "literal", value: "Frequency" } },
 			fieldType: FieldType.NUMBER,
 			visible: true,
 			value: {
@@ -339,7 +353,7 @@ describe("ValueField.vue", () => {
 	it("distinguishes unset NumberField value from explicit zero", () => {
 		const unsetField = create(UIValueFieldSchema, {
 			elementId: 52,
-			label: "Threshold",
+			label: { value: { case: "literal", value: "Threshold" } },
 			fieldType: FieldType.NUMBER,
 			visible: true,
 			value: {
@@ -349,7 +363,7 @@ describe("ValueField.vue", () => {
 		});
 		const zeroField = create(UIValueFieldSchema, {
 			elementId: 53,
-			label: "Threshold",
+			label: { value: { case: "literal", value: "Threshold" } },
 			fieldType: FieldType.NUMBER,
 			visible: true,
 			value: {
@@ -373,7 +387,7 @@ describe("ValueField.vue", () => {
 	it("renders numeric constraints and associated output readout on RangeField", () => {
 		const rangeField = create(UIValueFieldSchema, {
 			elementId: 6,
-			label: "Volume",
+			label: { value: { case: "literal", value: "Volume" } },
 			fieldType: FieldType.RANGE,
 			visible: true,
 			value: {
@@ -396,7 +410,7 @@ describe("ValueField.vue", () => {
 	it("defaults integer-only RangeField step to 1 and float RangeField step to 'any' when step is omitted", () => {
 		const intRangeField = create(UIValueFieldSchema, {
 			elementId: 61,
-			label: "Brightness",
+			label: { value: { case: "literal", value: "Brightness" } },
 			fieldType: FieldType.RANGE,
 			visible: true,
 			value: {
@@ -406,7 +420,7 @@ describe("ValueField.vue", () => {
 		});
 		const floatRangeField = create(UIValueFieldSchema, {
 			elementId: 62,
-			label: "Sensitivity",
+			label: { value: { case: "literal", value: "Sensitivity" } },
 			fieldType: FieldType.RANGE,
 			visible: true,
 			value: {
@@ -426,7 +440,7 @@ describe("ValueField.vue", () => {
 	it("binds CheckboxField checked state cleanly", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 7,
-			label: "Enabled",
+			label: { value: { case: "literal", value: "Enabled" } },
 			fieldType: FieldType.CHECKBOX,
 			visible: true,
 			value: {
@@ -443,7 +457,7 @@ describe("ValueField.vue", () => {
 	it("formats DateField as YYYY-MM-DD in UTC", () => {
 		const dateField = create(UIValueFieldSchema, {
 			elementId: 8,
-			label: "Event Date",
+			label: { value: { case: "literal", value: "Event Date" } },
 			fieldType: FieldType.DATE,
 			visible: true,
 			value: {
@@ -464,7 +478,7 @@ describe("ValueField.vue", () => {
 	it("formats TimeField with step=1 and no stray text", () => {
 		const timeField = create(UIValueFieldSchema, {
 			elementId: 9,
-			label: "Start Time",
+			label: { value: { case: "literal", value: "Start Time" } },
 			fieldType: FieldType.TIME,
 			visible: true,
 			value: {
@@ -486,7 +500,7 @@ describe("ValueField.vue", () => {
 	it("renders empty value for TimeField when timestamp is omitted", () => {
 		const unsetTimeField = create(UIValueFieldSchema, {
 			elementId: 10,
-			label: "Unset Time",
+			label: { value: { case: "literal", value: "Unset Time" } },
 			fieldType: FieldType.TIME,
 			visible: true,
 		});
@@ -502,7 +516,7 @@ describe("ValueField.vue", () => {
 		const localDate = new Date(2026, 2, 9, 8, 5, 0);
 		const datetimeField = create(UIValueFieldSchema, {
 			elementId: 11,
-			label: "Race Start",
+			label: { value: { case: "literal", value: "Race Start" } },
 			fieldType: FieldType.DATETIME,
 			visible: true,
 			value: {
@@ -524,7 +538,7 @@ describe("ValueField.vue", () => {
 	it("renders empty value for DatetimeField when timestamp is omitted", () => {
 		const unsetDatetimeField = create(UIValueFieldSchema, {
 			elementId: 12,
-			label: "Unset Datetime",
+			label: { value: { case: "literal", value: "Unset Datetime" } },
 			fieldType: FieldType.DATETIME,
 			visible: true,
 		});
@@ -540,7 +554,7 @@ describe("ValueField.vue", () => {
 	it("emits typed update payloads on change across control variants", async () => {
 		const textField = create(UIValueFieldSchema, {
 			elementId: 20,
-			label: "Name",
+			label: { value: { case: "literal", value: "Name" } },
 			fieldType: FieldType.TEXT,
 			visible: true,
 			value: { case: "text", value: { value: "a" } },
@@ -556,7 +570,7 @@ describe("ValueField.vue", () => {
 
 		const rangeField = create(UIValueFieldSchema, {
 			elementId: 21,
-			label: "Power",
+			label: { value: { case: "literal", value: "Power" } },
 			fieldType: FieldType.RANGE,
 			visible: true,
 			value: { case: "number", value: { value: 10, min: 0, max: 100 } },
@@ -575,7 +589,7 @@ describe("ValueField.vue", () => {
 
 		const checkField = create(UIValueFieldSchema, {
 			elementId: 22,
-			label: "Enabled",
+			label: { value: { case: "literal", value: "Enabled" } },
 			fieldType: FieldType.CHECKBOX,
 			visible: true,
 			value: { case: "boolean", value: false },
@@ -591,12 +605,18 @@ describe("ValueField.vue", () => {
 
 		const selectField = create(UIValueFieldSchema, {
 			elementId: 23,
-			label: "Band",
+			label: { value: { case: "literal", value: "Band" } },
 			fieldType: FieldType.SELECT,
 			visible: true,
 			value: {
 				case: "select",
-				value: { mapping: { 0: "R", 1: "F" }, selected: 0 },
+				value: {
+					mapping: {
+						0: { value: { case: "literal", value: "R" } },
+						1: { value: { case: "literal", value: "F" } },
+					},
+					selected: 0,
+				},
 			},
 		});
 		wrapper = mount(ValueField, { props: { field: selectField } });
@@ -610,12 +630,15 @@ describe("ValueField.vue", () => {
 
 		const customSelect = create(UIValueFieldSchema, {
 			elementId: 24,
-			label: "Port",
+			label: { value: { case: "literal", value: "Port" } },
 			fieldType: FieldType.SELECT,
 			visible: true,
 			value: {
 				case: "select",
-				value: { mapping: { 0: "USB0" }, allowCustom: true },
+				value: {
+					mapping: { 0: { value: { case: "literal", value: "USB0" } } },
+					allowCustom: true,
+				},
 			},
 		});
 		wrapper = mount(ValueField, { props: { field: customSelect } });
@@ -630,8 +653,8 @@ describe("ValueField.vue", () => {
 	it("renders inline error message with role=alert and aria-invalid", () => {
 		const field = create(UIValueFieldSchema, {
 			elementId: 25,
-			label: "Gain",
-			description: "0 to 100",
+			label: { value: { case: "literal", value: "Gain" } },
+			description: { value: { case: "literal", value: "0 to 100" } },
 			fieldType: FieldType.NUMBER,
 			visible: true,
 		});
@@ -654,7 +677,7 @@ describe("ValueField.vue", () => {
 			elementId: 1,
 			visible: true,
 			fieldType: FieldType.NUMBER,
-			label: "Limit",
+			label: { value: { case: "literal", value: "Limit" } },
 			nullable: true,
 			value: {
 				case: "number",
@@ -669,7 +692,7 @@ describe("ValueField.vue", () => {
 			elementId: 2,
 			visible: true,
 			fieldType: FieldType.DATE,
-			label: "Joined",
+			label: { value: { case: "literal", value: "Joined" } },
 			nullable: true,
 			value: { case: undefined, value: undefined },
 		});
@@ -681,12 +704,12 @@ describe("ValueField.vue", () => {
 			elementId: 3,
 			visible: true,
 			fieldType: FieldType.SELECT,
-			label: "Tier",
+			label: { value: { case: "literal", value: "Tier" } },
 			nullable: true,
 			value: {
 				case: "select",
 				value: create(SelectFieldDataSchema, {
-					mapping: { 0: "Pro" },
+					mapping: { 0: { value: { case: "literal", value: "Pro" } } },
 					selected: 0,
 				}),
 			},
@@ -699,7 +722,7 @@ describe("ValueField.vue", () => {
 			elementId: 4,
 			visible: true,
 			fieldType: FieldType.CHECKBOX,
-			label: "Opt-in",
+			label: { value: { case: "literal", value: "Opt-in" } },
 			nullable: true,
 			value: { case: "boolean", value: true },
 		});
@@ -716,7 +739,7 @@ describe("ValueField.vue", () => {
 			elementId: 5,
 			visible: true,
 			fieldType: FieldType.TEXT,
-			label: "Nickname",
+			label: { value: { case: "literal", value: "Nickname" } },
 			nullable: true,
 			value: {
 				case: "text",
@@ -731,7 +754,7 @@ describe("ValueField.vue", () => {
 			elementId: 6,
 			visible: true,
 			fieldType: FieldType.RANGE,
-			label: "Power",
+			label: { value: { case: "literal", value: "Power" } },
 			nullable: true,
 			value: {
 				case: "number",

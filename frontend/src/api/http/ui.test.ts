@@ -55,9 +55,9 @@ describe("HTTP UI API", () => {
 		fetchMock.mockResolvedValueOnce(protobufResponse(bytes));
 
 		expect(await getPages()).toStrictEqual([
-			{ elementId: 1, parentName: "home", name: "custom" },
-			{ elementId: 2, parentName: "admin", name: "tools" },
-			{ elementId: 0, parentName: "", name: "" },
+			{ elementId: 1, parentName: "home", name: "custom", title: undefined },
+			{ elementId: 2, parentName: "admin", name: "tools", title: undefined },
+			{ elementId: 0, parentName: "", name: "", title: undefined },
 		]);
 	});
 
@@ -140,9 +140,18 @@ describe("HTTP UI API", () => {
 					UIMarkdownFieldsSchema,
 					create(UIMarkdownFieldsSchema, {
 						fields: [
-							{ elementId: 0, text: "Zero" },
-							{ elementId: 100, text: "# First" },
-							{ elementId: 100, text: "# Updated" },
+							{
+								elementId: 0,
+								text: { value: { case: "literal", value: "Zero" } },
+							},
+							{
+								elementId: 100,
+								text: { value: { case: "literal", value: "# First" } },
+							},
+							{
+								elementId: 100,
+								text: { value: { case: "literal", value: "# Updated" } },
+							},
 						],
 					}),
 				),
@@ -151,8 +160,14 @@ describe("HTTP UI API", () => {
 
 		const markdown = await getMarkdownFields();
 
-		expect(markdown.get(0)?.text).toBe("Zero");
-		expect(markdown.get(100)?.text).toBe("# Updated");
+		expect(markdown.get(0)?.text?.value).toStrictEqual({
+			case: "literal",
+			value: "Zero",
+		});
+		expect(markdown.get(100)?.text?.value).toStrictEqual({
+			case: "literal",
+			value: "# Updated",
+		});
 	});
 
 	it("decodes getButtonFields including elementId 0 and duplicate-ID override", async () => {
@@ -162,9 +177,18 @@ describe("HTTP UI API", () => {
 					UIButtonFieldsSchema,
 					create(UIButtonFieldsSchema, {
 						fields: [
-							{ elementId: 0, text: "Root" },
-							{ elementId: 101, text: "Old" },
-							{ elementId: 101, text: "Save" },
+							{
+								elementId: 0,
+								text: { value: { case: "literal", value: "Root" } },
+							},
+							{
+								elementId: 101,
+								text: { value: { case: "literal", value: "Old" } },
+							},
+							{
+								elementId: 101,
+								text: { value: { case: "literal", value: "Save" } },
+							},
 						],
 					}),
 				),
@@ -173,8 +197,14 @@ describe("HTTP UI API", () => {
 
 		const buttons = await getButtonFields();
 
-		expect(buttons.get(0)?.text).toBe("Root");
-		expect(buttons.get(101)?.text).toBe("Save");
+		expect(buttons.get(0)?.text?.value).toStrictEqual({
+			case: "literal",
+			value: "Root",
+		});
+		expect(buttons.get(101)?.text?.value).toStrictEqual({
+			case: "literal",
+			value: "Save",
+		});
 	});
 
 	it("decodes getValueFields including elementId 0, constraints, and duplicate-ID override", async () => {
@@ -186,8 +216,8 @@ describe("HTTP UI API", () => {
 						fields: [
 							{
 								elementId: 0,
-								label: "Zero",
-								description: "Zero help",
+								label: { value: { case: "literal", value: "Zero" } },
+								description: { value: { case: "literal", value: "Zero help" } },
 								fieldType: FieldType.TEXT,
 								visible: true,
 								value: {
@@ -197,14 +227,16 @@ describe("HTTP UI API", () => {
 							},
 							{
 								elementId: 102,
-								label: "Stale",
+								label: { value: { case: "literal", value: "Stale" } },
 								fieldType: FieldType.NUMBER,
 								visible: false,
 							},
 							{
 								elementId: 102,
-								label: "Laps",
-								description: "Target lap count",
+								label: { value: { case: "literal", value: "Laps" } },
+								description: {
+									value: { case: "literal", value: "Target lap count" },
+								},
 								disabled: true,
 								fieldType: FieldType.NUMBER,
 								visible: true,
@@ -227,10 +259,22 @@ describe("HTTP UI API", () => {
 
 		const values = await getValueFields();
 
-		expect(values.get(0)?.label).toBe("Zero");
-		expect(values.get(0)?.description).toBe("Zero help");
-		expect(values.get(102)?.label).toBe("Laps");
-		expect(values.get(102)?.description).toBe("Target lap count");
+		expect(values.get(0)?.label?.value).toStrictEqual({
+			case: "literal",
+			value: "Zero",
+		});
+		expect(values.get(0)?.description?.value).toStrictEqual({
+			case: "literal",
+			value: "Zero help",
+		});
+		expect(values.get(102)?.label?.value).toStrictEqual({
+			case: "literal",
+			value: "Laps",
+		});
+		expect(values.get(102)?.description?.value).toStrictEqual({
+			case: "literal",
+			value: "Target lap count",
+		});
 		expect(values.get(102)?.disabled).toBe(true);
 		expect(values.get(102)?.visible).toBe(true);
 	});
@@ -294,9 +338,24 @@ describe("HTTP UI API", () => {
 						},
 					],
 				},
-				markdown: { fields: [{ elementId: 7, text: "hi" }] },
-				buttons: { fields: [{ elementId: 6, text: "Go" }] },
-				values: { fields: [{ elementId: 8, label: "Name" }] },
+				markdown: {
+					fields: [
+						{ elementId: 7, text: { value: { case: "literal", value: "hi" } } },
+					],
+				},
+				buttons: {
+					fields: [
+						{ elementId: 6, text: { value: { case: "literal", value: "Go" } } },
+					],
+				},
+				values: {
+					fields: [
+						{
+							elementId: 8,
+							label: { value: { case: "literal", value: "Name" } },
+						},
+					],
+				},
 			}),
 		);
 		fetchMock.mockResolvedValueOnce(protobufResponse(fullBytes));
@@ -305,9 +364,18 @@ describe("HTTP UI API", () => {
 
 		expect(snapshot.mappings.get("admin")).toStrictEqual([5]);
 		expect(snapshot.etrees.get(5)?.elements[0]?.elementId).toBe(6);
-		expect(snapshot.markdown.get(7)?.text).toBe("hi");
-		expect(snapshot.buttons.get(6)?.text).toBe("Go");
-		expect(snapshot.values.get(8)?.label).toBe("Name");
+		expect(snapshot.markdown.get(7)?.text?.value).toStrictEqual({
+			case: "literal",
+			value: "hi",
+		});
+		expect(snapshot.buttons.get(6)?.text?.value).toStrictEqual({
+			case: "literal",
+			value: "Go",
+		});
+		expect(snapshot.values.get(8)?.label?.value).toStrictEqual({
+			case: "literal",
+			value: "Name",
+		});
 	});
 
 	it("returns empty maps when UIData submessages are omitted", async () => {

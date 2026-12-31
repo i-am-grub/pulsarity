@@ -249,7 +249,7 @@ def test_encode_value_field_covers_all_variants() -> None:
     assert bool_msg.element_id == 4
     assert bool_msg.visible is False
     assert bool_msg.disabled is True
-    assert bool_msg.description == "Toggle"
+    assert bool_msg.description.literal == "Toggle"
     assert bool_msg.boolean is True
 
     num_msg = encode_value_field(

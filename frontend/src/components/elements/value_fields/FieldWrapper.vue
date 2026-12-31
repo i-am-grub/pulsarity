@@ -2,12 +2,18 @@
 
 <script setup lang="ts">
 	import { computed, useId } from "vue";
+	import { resolveLocalizedText } from "@/i18n";
+	import type { LocalizedText } from "@/protobuf/ui_pb";
 
-	const { description = "", error = "" } = defineProps<{
+	const {
+		label,
+		description = "",
+		error = "",
+	} = defineProps<{
 		/** Accessible label text rendered for the field control. */
-		label: string;
+		label: LocalizedText | string | undefined;
 		/** Optional help text describing the field control. */
-		description?: string;
+		description?: LocalizedText | string;
 		/** Optional validation or submission error message. */
 		error?: string;
 		/** Unique DOM id linking the label to its form control. */
@@ -24,10 +30,12 @@
 
 	const descriptionId = useId();
 	const errorId = useId();
+	const resolvedLabel = computed(() => resolveLocalizedText(label));
+	const resolvedDescription = computed(() => resolveLocalizedText(description));
 	const invalid = computed(() => Boolean(error));
 	const describedBy = computed(() => {
 		const ids: string[] = [];
-		if (description) {
+		if (resolvedDescription.value) {
 			ids.push(descriptionId);
 		}
 		if (error) {
@@ -39,11 +47,15 @@
 
 <template>
 	<div class="value-field">
-		<label :for="inputId">{{ label }}</label>
+		<label :for="inputId">{{ resolvedLabel }}</label>
 		<slot :described-by="describedBy" :invalid="invalid" />
 		<slot name="suffix" />
-		<p v-if="description" :id="descriptionId" class="value-field__description">
-			{{ description }}
+		<p
+			v-if="resolvedDescription"
+			:id="descriptionId"
+			class="value-field__description"
+		>
+			{{ resolvedDescription }}
 		</p>
 		<p v-if="error" :id="errorId" class="value-field__error" role="alert">
 			{{ error }}

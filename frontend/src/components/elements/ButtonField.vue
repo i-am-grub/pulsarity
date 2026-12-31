@@ -2,6 +2,7 @@
 
 <script setup lang="ts">
 	import { computed, useId } from "vue";
+	import { resolveLocalizedText } from "@/i18n";
 	import type { UIButtonField } from "@/protobuf/ui_pb";
 
 	const {
@@ -20,10 +21,14 @@
 
 	const descriptionId = useId();
 	const errorId = useId();
+	const buttonText = computed(() => resolveLocalizedText(field.text));
+	const buttonDescription = computed(() =>
+		resolveLocalizedText(field.description),
+	);
 	const isDisabled = computed(() => disabled || field.disabled);
 	const describedBy = computed(() => {
 		const ids: string[] = [];
-		if (field.description) {
+		if (buttonDescription.value) {
 			ids.push(descriptionId);
 		}
 		if (error) {
@@ -48,14 +53,14 @@
 			:aria-describedby="describedBy"
 			@click="onClick"
 		>
-			{{ field.text }}
+			{{ buttonText }}
 		</button>
 		<p
-			v-if="field.description"
+			v-if="buttonDescription"
 			:id="descriptionId"
 			class="button-field__description"
 		>
-			{{ field.description }}
+			{{ buttonDescription }}
 		</p>
 		<p v-if="error" :id="errorId" class="button-field__error" role="alert">
 			{{ error }}

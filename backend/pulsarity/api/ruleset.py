@@ -36,6 +36,7 @@ from pulsarity.api.fields import (
 from pulsarity.api.fields import (
     int_field as _int_field,
 )
+from pulsarity.api.localization import LocalizationKey as _LocalizationKey
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -474,8 +475,15 @@ class SoloLapsManager(Sized, ABC):
 class SoloRulesetFields(RulesetCustomFields):
     """Basic fields for solo racing."""
 
-    holeshot: bool = _bool_field(default=False, display_name="Holeshot")
-    consecutive: int = _int_field(default=3, display_name="Consecutive Laps", min=1)
+    holeshot: bool = _bool_field(
+        default=False,
+        display_name_key=_LocalizationKey("ruleset_field_holeshot_name"),
+    )
+    consecutive: int = _int_field(
+        default=3,
+        display_name_key=_LocalizationKey("ruleset_field_consecutive_name"),
+        min=1,
+    )
 
 
 class SoloRuleset[T: SoloRulesetFields, U: SoloLapsManager](

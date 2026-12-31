@@ -9,6 +9,7 @@
 		type UIValueUpdate,
 	} from "@/api/http";
 	import { isAbortError } from "@/composables/useAsyncAction";
+	import { resolveLocalizedText } from "@/i18n";
 	import {
 		type UIButtonField,
 		UIElementType,
@@ -75,7 +76,9 @@
 			? "element-tree element-tree--section"
 			: "element-tree element-tree--group",
 	);
-	const treeLabel = computed(() => uiStore.elementTreeValues.get(id)?.label);
+	const treeLabel = computed(() =>
+		resolveLocalizedText(uiStore.elementTreeValues.get(id)?.label),
+	);
 	const pendingKeys = reactive(new Set<string>());
 	const errorMessages = reactive(new Map<string, string>());
 

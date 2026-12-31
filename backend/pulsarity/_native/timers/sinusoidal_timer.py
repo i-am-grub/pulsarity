@@ -57,15 +57,17 @@ class SinusoidalTimerConfig(TimerConfig):
 
     node_count: int = int_field(
         default=4,
-        display_name="Node Count",
-        description="Number of simulated receiver nodes",
+        display_name_key=LocalizationKey("timer_mock_sinusoidal_node_count_name"),
+        description_key=LocalizationKey("timer_mock_sinusoidal_node_count_description"),
         min=1,
         max=8,
     )
     sample_rate_hz: float = float_field(
         default=10.0,
-        display_name="Sample Rate (Hz)",
-        description="Signal samples emitted per second for each node",
+        display_name_key=LocalizationKey("timer_mock_sinusoidal_sample_rate_name"),
+        description_key=LocalizationKey(
+            "timer_mock_sinusoidal_sample_rate_description"
+        ),
         min=0.5,
         max=60.0,
         step=0.5,
@@ -79,8 +81,8 @@ class SinusoidalTimerSettings(TimerSettings):
 
     frequency_hz: float = float_field(
         default=0.25,
-        display_name="Frequency (Hz)",
-        description="Oscillation frequency shared by all nodes",
+        display_name_key=LocalizationKey("timer_mock_sinusoidal_frequency_name"),
+        description_key=LocalizationKey("timer_mock_sinusoidal_frequency_description"),
         min=0.05,
         max=5.0,
         step=0.05,
@@ -95,8 +97,8 @@ class SinusoidalNodeSettings(NodeSettings):
 
     amplitude: float = float_field(
         default=_MAX_SIGNAL,
-        display_name="Amplitude (Max)",
-        description="Upper peak of the sinusoidal signal (lower bound is always 0)",
+        display_name_key=LocalizationKey("timer_mock_sinusoidal_amplitude_name"),
+        description_key=LocalizationKey("timer_mock_sinusoidal_amplitude_description"),
         min=0.0,
         max=_MAX_SIGNAL,
         step=1.0,
@@ -104,8 +106,8 @@ class SinusoidalNodeSettings(NodeSettings):
     )
     phase_deg: float = float_field(
         default=0.0,
-        display_name="Phase (deg)",
-        description="Phase offset in degrees",
+        display_name_key=LocalizationKey("timer_mock_sinusoidal_phase_name"),
+        description_key=LocalizationKey("timer_mock_sinusoidal_phase_description"),
         min=0.0,
         max=_FULL_CIRCLE_DEG,
         step=5.0,

@@ -56,24 +56,32 @@ async def _async_port_choices() -> tuple[FieldChoice[str], ...]:
 
 @field_schema
 class _FakeConfig(TimerConfig):
-    port: str = choice_field(display_name="Port", choices=_async_port_choices)
+    port: str = choice_field(
+        display_name_key=LocalizationKey("port"), choices=_async_port_choices
+    )
     initial_nodes: int = int_field(
-        default=0, display_name="Initial Nodes", min=0, max=8
+        default=0, display_name_key=LocalizationKey("initial_nodes"), min=0, max=8
     )
 
 
 @field_schema
 class _FakeTimerSettings(TimerSettings):
-    min_lap_ms: int = int_field(default=3000, display_name="Min Lap (ms)", min=0)
-    led_enabled: bool = bool_field(default=True, display_name="LED Enabled")
+    min_lap_ms: int = int_field(
+        default=3000, display_name_key=LocalizationKey("min_lap_ms"), min=0
+    )
+    led_enabled: bool = bool_field(
+        default=True, display_name_key=LocalizationKey("led_enabled")
+    )
 
 
 @field_schema
 class _FakeNodeSettings(NodeSettings):
     frequency: int = int_field(
-        default=5800, display_name="Frequency", min=5300, max=5950
+        default=5800, display_name_key=LocalizationKey("frequency"), min=5300, max=5950
     )
-    enter_at: int = int_field(default=120, display_name="Enter RSSI", min=0, max=255)
+    enter_at: int = int_field(
+        default=120, display_name_key=LocalizationKey("enter_rssi"), min=0, max=255
+    )
 
 
 class _StructuralFakeTimer:
@@ -138,11 +146,11 @@ class _StructuralFakeTimer:
         self._nodes[node_index] = settings
         self.node_settings_calls.append((node_index, settings, changed))
 
-    @timer_action(uid="calibrate", display_name="Calibrate All")
+    @timer_action(uid="calibrate", display_name_key=LocalizationKey("calibrate_all"))
     async def calibrate(self) -> None:
         self.timer_actions_called.append("calibrate")
 
-    @node_action(uid="calibrate", display_name="Calibrate Node")
+    @node_action(uid="calibrate", display_name_key=LocalizationKey("calibrate_node"))
     async def calibrate_node(self, node_index: int) -> None:
         self.node_actions_called.append(("calibrate", node_index))
 
@@ -271,9 +279,9 @@ def test_register_timer_and_lookup_contracts(
     assert ctx.timer_registry.list_registered() == (spec,)
 
     with pytest.raises(ValueError, match="non-empty string"):
-        timer_action(uid=" ", display_name="Ok")
-    with pytest.raises(ValueError, match="non-empty string"):
-        timer_action(uid="ok", display_name=" ")
+        timer_action(uid=" ", display_name_key=LocalizationKey("ok"))
+    with pytest.raises(TypeError, match="LocalizationKey"):
+        timer_action(uid="ok", display_name_key="not_a_key")  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(KeyError):
         ctx.timer_registry.get("missing_uid")
@@ -376,7 +384,7 @@ def test_register_timer_rejects_invalid_classes() -> None:
             uid="sync_t_act", display_name_key=LocalizationKey("sync_t_name")
         )
 
-        @timer_action(uid="sync_act", display_name="Sync")  # type: ignore[type-var]  # ty: ignore[invalid-argument-type]
+        @timer_action(uid="sync_act", display_name_key=LocalizationKey("sync"))  # type: ignore[type-var]  # ty: ignore[invalid-argument-type]
         def do_sync(self) -> None:
             pass
 
@@ -388,7 +396,7 @@ def test_register_timer_rejects_invalid_classes() -> None:
             uid="sync_n_act", display_name_key=LocalizationKey("sync_n_name")
         )
 
-        @node_action(uid="sync_act", display_name="Sync")  # type: ignore[type-var]  # ty: ignore[invalid-argument-type]
+        @node_action(uid="sync_act", display_name_key=LocalizationKey("sync"))  # type: ignore[type-var]  # ty: ignore[invalid-argument-type]
         def do_sync(self, node_index: int) -> None:
             pass
 
@@ -400,11 +408,11 @@ def test_register_timer_rejects_invalid_classes() -> None:
             uid="dup_t_act", display_name_key=LocalizationKey("dup_t_name")
         )
 
-        @timer_action(uid="dup", display_name="One")
+        @timer_action(uid="dup", display_name_key=LocalizationKey("one"))
         async def act_one(self) -> None:
             pass
 
-        @timer_action(uid="dup", display_name="Two")
+        @timer_action(uid="dup", display_name_key=LocalizationKey("two"))
         async def act_two(self) -> None:
             pass
 
@@ -416,11 +424,11 @@ def test_register_timer_rejects_invalid_classes() -> None:
             uid="dup_n_act", display_name_key=LocalizationKey("dup_n_name")
         )
 
-        @node_action(uid="dup", display_name="One")
+        @node_action(uid="dup", display_name_key=LocalizationKey("one"))
         async def n_one(self, node_index: int) -> None:
             pass
 
-        @node_action(uid="dup", display_name="Two")
+        @node_action(uid="dup", display_name_key=LocalizationKey("two"))
         async def n_two(self, node_index: int) -> None:
             pass
 

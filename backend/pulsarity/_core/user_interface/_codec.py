@@ -24,11 +24,14 @@ from pulsarity._core.fields import (
     FieldChoice,
     FloatFieldSpec,
     IntFieldSpec,
+    LocalizedTextValue,
     StrFieldSpec,
     TextFormat,
     TimeFieldSpec,
+    format_localized_label,
     validate_field_value,
 )
+from pulsarity._core.localization import LocalizationKey
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -59,8 +62,16 @@ _TEMPORAL_FIELD_TYPES: dict[type[FieldSpec], FieldType] = {
 class SelectOption(NamedTuple):
     """Immutable select option pairing a display label with its domain value."""
 
-    label: str
+    label: LocalizedTextValue
     value: FieldValue
+
+
+def encode_localized_text(value: LocalizedTextValue) -> ui_pb2.LocalizedText:
+    """Encode a `LocalizationKey` or literal `str` into `ui_pb2.LocalizedText`."""
+    if isinstance(value, LocalizationKey):
+        return ui_pb2.LocalizedText(key=value.qualified)
+
+    return ui_pb2.LocalizedText(literal=value)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -175,7 +186,8 @@ def resolve_select_options(
     """
     if isinstance(spec, ChoiceFieldSpec):
         if spec.value_type is None:
-            msg = f"{spec.display_name} choice field is not bound to a schema"
+            label = format_localized_label(spec.display_name)
+            msg = f"{label} choice field is not bound to a schema"
             raise TypeError(msg)
 
         if choices is not None:
@@ -191,7 +203,8 @@ def resolve_select_options(
         raise TypeError(msg)
 
     if spec.enum_type is None:
-        msg = f"{spec.display_name} enum field is not bound to a schema"
+        label = format_localized_label(spec.display_name)
+        msg = f"{label} enum field is not bound to a schema"
         raise TypeError(msg)
 
     return tuple(SelectOption(member.name, member) for member in spec.enum_type)
@@ -317,23 +330,25 @@ def _coerce_custom_choice_value(
         try:
             return int(raw.strip())
         except ValueError as exc:
-            msg = f"{spec.display_name} must be an integer"
+            msg = f"{format_localized_label(spec.display_name)} must be an integer"
             raise ValueError(msg) from exc
 
     if value_type is float:
         try:
             val = float(raw.strip())
         except ValueError as exc:
-            msg = f"{spec.display_name} must be a finite number"
+            msg = f"{format_localized_label(spec.display_name)} must be a finite number"
             raise ValueError(msg) from exc
 
         if not math.isfinite(val):
-            msg = f"{spec.display_name} must be a finite number"
+            msg = f"{format_localized_label(spec.display_name)} must be a finite number"
             raise ValueError(msg)
 
         return val
 
-    msg = f"Unsupported custom value type for {spec.display_name}"
+    msg = (
+        f"Unsupported custom value type for {format_localized_label(spec.display_name)}"
+    )
     raise TypeError(msg)
 
 
@@ -421,7 +436,10 @@ def _encode_select(
 
     message.select.CopyFrom(
         ui_pb2.SelectFieldData(
-            mapping={opt_id: opt.label for opt_id, opt in options.items()},
+            mapping={
+                opt_id: encode_localized_text(opt.label)
+                for opt_id, opt in options.items()
+            },
             selected=selected_id,
             allow_custom=allow_custom,
             custom_value=custom_value,
@@ -470,8 +488,12 @@ def encode_value_field(
     message = ui_pb2.UIValueField(
         element_id=meta.element_id,
         visible=meta.visible,
-        label=spec.display_name,
-        description=spec.description,
+        label=encode_localized_text(spec.display_name),
+        description=(
+            encode_localized_text(spec.description)
+            if spec.description is not None
+            else None
+        ),
         disabled=meta.disabled,
         nullable=spec.nullable,
         field_type=field_type,
@@ -488,7 +510,7 @@ def _decode_bool(
 ) -> bool:
     """Decode a boolean payload from `message`."""
     if which != "boolean":
-        msg = f"{spec.display_name} expects a boolean update"
+        msg = f"{format_localized_label(spec.display_name)} expects a boolean update"
         raise TypeError(msg)
 
     return message.boolean
@@ -502,16 +524,16 @@ def _decode_number(
 ) -> int | float:
     """Decode a numeric payload from `message`, enforcing finite/integer rules."""
     if which != "number":
-        msg = f"{spec.display_name} expects a numeric update"
+        msg = f"{format_localized_label(spec.display_name)} expects a numeric update"
         raise TypeError(msg)
 
     if not math.isfinite(message.number):
-        msg = f"{spec.display_name} must be finite"
+        msg = f"{format_localized_label(spec.display_name)} must be finite"
         raise ValueError(msg)
 
     if isinstance(spec, IntFieldSpec):
         if not message.number.is_integer():
-            msg = f"{spec.display_name} must be an integer"
+            msg = f"{format_localized_label(spec.display_name)} must be an integer"
             raise ValueError(msg)
 
         return int(message.number)
@@ -527,7 +549,7 @@ def _decode_text(
 ) -> str:
     """Decode a text payload from `message`."""
     if which != "text":
-        msg = f"{spec.display_name} expects a text update"
+        msg = f"{format_localized_label(spec.display_name)} expects a text update"
         raise TypeError(msg)
 
     return message.text
@@ -541,7 +563,7 @@ def _decode_temporal(
 ) -> dt.date | dt.time | dt.datetime:
     """Decode a `Timestamp` payload from `message` into a Python temporal value."""
     if which != "datetime":
-        msg = f"{spec.display_name} expects a datetime update"
+        msg = f"{format_localized_label(spec.display_name)} expects a datetime update"
         raise TypeError(msg)
 
     return _timestamp_to_temporal(spec, message.datetime)
@@ -559,19 +581,21 @@ def _decode_select(
         option = options.get(checked_id)
 
         if option is None:
-            msg = f"Option ID {checked_id} is not valid for {spec.display_name}"
+            label = format_localized_label(spec.display_name)
+            msg = f"Option ID {checked_id} is not valid for {label}"
             raise ValueError(msg)
 
         return option.value
 
     if which == "custom_value":
         if not (isinstance(spec, ChoiceFieldSpec) and spec.allow_custom):
-            msg = f"{spec.display_name} does not allow custom values"
+            label = format_localized_label(spec.display_name)
+            msg = f"{label} does not allow custom values"
             raise ValueError(msg)
 
         return _coerce_custom_choice_value(spec, message.custom_value)
 
-    msg = f"{spec.display_name} expects a selection update"
+    msg = f"{format_localized_label(spec.display_name)} expects a selection update"
     raise TypeError(msg)
 
 
@@ -619,7 +643,7 @@ def decode_protobuf_value(
             raise ValueError(msg)
 
         if not spec.nullable:
-            msg = f"{spec.display_name} is not nullable"
+            msg = f"{format_localized_label(spec.display_name)} is not nullable"
             raise ValueError(msg)
 
         return None

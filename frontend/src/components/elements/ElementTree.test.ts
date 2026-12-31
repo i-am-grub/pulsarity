@@ -51,7 +51,10 @@ function makeTree(
 		elementId,
 		visible,
 		elements: [...entries],
-		label,
+		label:
+			label !== undefined
+				? { value: { case: "literal", value: label } }
+				: undefined,
 	});
 }
 
@@ -109,7 +112,7 @@ describe("ElementTree.vue", () => {
 					create(UIMarkdownFieldSchema, {
 						elementId: 16,
 						visible: true,
-						text: "Hello Markdown",
+						text: { value: { case: "literal", value: "Hello Markdown" } },
 					}),
 				],
 				[
@@ -117,7 +120,7 @@ describe("ElementTree.vue", () => {
 					create(UIMarkdownFieldSchema, {
 						elementId: 17,
 						visible: false,
-						text: "Hidden Markdown",
+						text: { value: { case: "literal", value: "Hidden Markdown" } },
 					}),
 				],
 			]),
@@ -127,7 +130,7 @@ describe("ElementTree.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
-						text: "Start Race",
+						text: { value: { case: "literal", value: "Start Race" } },
 					}),
 				],
 				[
@@ -135,7 +138,7 @@ describe("ElementTree.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 12,
 						visible: false,
-						text: "Hidden Button",
+						text: { value: { case: "literal", value: "Hidden Button" } },
 					}),
 				],
 			]),
@@ -144,7 +147,7 @@ describe("ElementTree.vue", () => {
 					13,
 					create(UIValueFieldSchema, {
 						elementId: 13,
-						label: "Race Name",
+						label: { value: { case: "literal", value: "Race Name" } },
 						value: { case: "text", value: { value: "Finals" } },
 						fieldType: FieldType.TEXT,
 						visible: true,
@@ -154,7 +157,7 @@ describe("ElementTree.vue", () => {
 					14,
 					create(UIValueFieldSchema, {
 						elementId: 14,
-						label: "Hidden Value",
+						label: { value: { case: "literal", value: "Hidden Value" } },
 						value: { case: "text", value: { value: "Secret" } },
 						fieldType: FieldType.TEXT,
 						visible: false,
@@ -182,9 +185,20 @@ describe("ElementTree.vue", () => {
 	});
 
 	it.each([
-		{ label: "missing tree ID", id: 999 },
-		{ label: "empty tree entry list", id: 50 },
-		{ label: "hidden tree (visible: false)", id: 51 },
+		{
+			label: { value: { case: "literal", value: "missing tree ID" } },
+			id: 999,
+		},
+		{
+			label: { value: { case: "literal", value: "empty tree entry list" } },
+			id: 50,
+		},
+		{
+			label: {
+				value: { case: "literal", value: "hidden tree (visible: false)" },
+			},
+			id: 51,
+		},
 	])("renders nothing for $label", async ({ id }) => {
 		await seedUIStore({
 			etrees: new Map([
@@ -204,7 +218,9 @@ describe("ElementTree.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 60,
 						visible: true,
-						text: "Invisible Tree Button",
+						text: {
+							value: { case: "literal", value: "Invisible Tree Button" },
+						},
 					}),
 				],
 			]),
@@ -262,7 +278,7 @@ describe("ElementTree.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
-						text: "Root",
+						text: { value: { case: "literal", value: "Root" } },
 					}),
 				],
 				[
@@ -270,7 +286,7 @@ describe("ElementTree.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 20,
 						visible: true,
-						text: "Group",
+						text: { value: { case: "literal", value: "Group" } },
 					}),
 				],
 				[
@@ -278,7 +294,7 @@ describe("ElementTree.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 30,
 						visible: true,
-						text: "Too Deep",
+						text: { value: { case: "literal", value: "Too Deep" } },
 					}),
 				],
 				[
@@ -286,7 +302,7 @@ describe("ElementTree.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 90,
 						visible: true,
-						text: "Hidden Subtree",
+						text: { value: { case: "literal", value: "Hidden Subtree" } },
 					}),
 				],
 			]),
@@ -331,7 +347,7 @@ describe("ElementTree.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
-						text: "Self Safe",
+						text: { value: { case: "literal", value: "Self Safe" } },
 					}),
 				],
 			]),
@@ -364,7 +380,7 @@ describe("ElementTree.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
-						text: "Repeat",
+						text: { value: { case: "literal", value: "Repeat" } },
 					}),
 				],
 			]),
@@ -398,7 +414,7 @@ describe("ElementTree.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
-						text: "Calibrate",
+						text: { value: { case: "literal", value: "Calibrate" } },
 					}),
 				],
 			]),
@@ -407,7 +423,7 @@ describe("ElementTree.vue", () => {
 					13,
 					create(UIValueFieldSchema, {
 						elementId: 13,
-						label: "Gain",
+						label: { value: { case: "literal", value: "Gain" } },
 						fieldType: FieldType.NUMBER,
 						visible: true,
 						value: { case: "number", value: { value: 10 } },
@@ -460,7 +476,7 @@ describe("ElementTree.vue", () => {
 					case: "value",
 					value: {
 						elementId: 13,
-						label: "Gain",
+						label: { value: { case: "literal", value: "Gain" } },
 						fieldType: FieldType.NUMBER,
 						visible: true,
 						value: { case: "number", value: { value: 50 } },
@@ -511,7 +527,7 @@ describe("ElementTreeContainer.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 10,
 						visible: true,
-						text: "Visible Root",
+						text: { value: { case: "literal", value: "Visible Root" } },
 					}),
 				],
 				[
@@ -519,7 +535,7 @@ describe("ElementTreeContainer.vue", () => {
 					create(UIButtonFieldSchema, {
 						elementId: 20,
 						visible: true,
-						text: "Hidden Root",
+						text: { value: { case: "literal", value: "Hidden Root" } },
 					}),
 				],
 			]),

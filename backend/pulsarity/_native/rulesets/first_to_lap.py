@@ -20,7 +20,11 @@ from pulsarity.api.ruleset import (
 class _FirstToLapFields(SoloRulesetFields):
     """Fields for first to lap ruleset."""
 
-    goal_lap_count: int = int_field(default=3, display_name="Lap Number", min=1)
+    goal_lap_count: int = int_field(
+        default=3,
+        display_name_key=LocalizationKey("ruleset_field_goal_lap_count_name"),
+        min=1,
+    )
 
 
 @final

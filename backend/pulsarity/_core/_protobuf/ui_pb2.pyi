@@ -52,6 +52,14 @@ FIELD_TYPE_EMAIL: FieldType
 FIELD_TYPE_TEL: FieldType
 FIELD_TYPE_URL: FieldType
 
+class LocalizedText(_message.Message):
+    __slots__ = ("literal", "key")
+    LITERAL_FIELD_NUMBER: _ClassVar[int]
+    KEY_FIELD_NUMBER: _ClassVar[int]
+    literal: str
+    key: str
+    def __init__(self, literal: _Optional[str] = ..., key: _Optional[str] = ...) -> None: ...
+
 class UIElementTreeEntry(_message.Message):
     __slots__ = ("type", "element_id")
     TYPE_FIELD_NUMBER: _ClassVar[int]
@@ -69,8 +77,8 @@ class UIElementTree(_message.Message):
     element_id: int
     visible: bool
     elements: _containers.RepeatedCompositeFieldContainer[UIElementTreeEntry]
-    label: str
-    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., elements: _Optional[_Iterable[_Union[UIElementTreeEntry, _Mapping]]] = ..., label: _Optional[str] = ...) -> None: ...
+    label: LocalizedText
+    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., elements: _Optional[_Iterable[_Union[UIElementTreeEntry, _Mapping]]] = ..., label: _Optional[_Union[LocalizedText, _Mapping]] = ...) -> None: ...
 
 class UIElementTrees(_message.Message):
     __slots__ = ("etrees",)
@@ -104,8 +112,8 @@ class UIMarkdownField(_message.Message):
     TEXT_FIELD_NUMBER: _ClassVar[int]
     element_id: int
     visible: bool
-    text: str
-    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., text: _Optional[str] = ...) -> None: ...
+    text: LocalizedText
+    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., text: _Optional[_Union[LocalizedText, _Mapping]] = ...) -> None: ...
 
 class UIMarkdownFields(_message.Message):
     __slots__ = ("fields",)
@@ -122,10 +130,10 @@ class UIButtonField(_message.Message):
     DISABLED_FIELD_NUMBER: _ClassVar[int]
     element_id: int
     visible: bool
-    text: str
-    description: str
+    text: LocalizedText
+    description: LocalizedText
     disabled: bool
-    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., text: _Optional[str] = ..., description: _Optional[str] = ..., disabled: _Optional[bool] = ...) -> None: ...
+    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., text: _Optional[_Union[LocalizedText, _Mapping]] = ..., description: _Optional[_Union[LocalizedText, _Mapping]] = ..., disabled: _Optional[bool] = ...) -> None: ...
 
 class UIButtonFields(_message.Message):
     __slots__ = ("fields",)
@@ -162,8 +170,8 @@ class SelectFieldData(_message.Message):
         KEY_FIELD_NUMBER: _ClassVar[int]
         VALUE_FIELD_NUMBER: _ClassVar[int]
         key: int
-        value: str
-        def __init__(self, key: _Optional[int] = ..., value: _Optional[str] = ...) -> None: ...
+        value: LocalizedText
+        def __init__(self, key: _Optional[int] = ..., value: _Optional[_Union[LocalizedText, _Mapping]] = ...) -> None: ...
     class OptionValuesEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -176,12 +184,12 @@ class SelectFieldData(_message.Message):
     ALLOW_CUSTOM_FIELD_NUMBER: _ClassVar[int]
     CUSTOM_VALUE_FIELD_NUMBER: _ClassVar[int]
     OPTION_VALUES_FIELD_NUMBER: _ClassVar[int]
-    mapping: _containers.ScalarMap[int, str]
+    mapping: _containers.MessageMap[int, LocalizedText]
     selected: int
     allow_custom: bool
     custom_value: str
     option_values: _containers.ScalarMap[int, str]
-    def __init__(self, mapping: _Optional[_Mapping[int, str]] = ..., selected: _Optional[int] = ..., allow_custom: _Optional[bool] = ..., custom_value: _Optional[str] = ..., option_values: _Optional[_Mapping[int, str]] = ...) -> None: ...
+    def __init__(self, mapping: _Optional[_Mapping[int, LocalizedText]] = ..., selected: _Optional[int] = ..., allow_custom: _Optional[bool] = ..., custom_value: _Optional[str] = ..., option_values: _Optional[_Mapping[int, str]] = ...) -> None: ...
 
 class UIValueField(_message.Message):
     __slots__ = ("element_id", "visible", "field_type", "description", "label", "disabled", "nullable", "text", "boolean", "number", "datetime", "select")
@@ -200,8 +208,8 @@ class UIValueField(_message.Message):
     element_id: int
     visible: bool
     field_type: FieldType
-    description: str
-    label: str
+    description: LocalizedText
+    label: LocalizedText
     disabled: bool
     nullable: bool
     text: TextFieldData
@@ -209,7 +217,7 @@ class UIValueField(_message.Message):
     number: NumberFieldData
     datetime: _timestamp_pb2.Timestamp
     select: SelectFieldData
-    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., field_type: _Optional[_Union[FieldType, str]] = ..., description: _Optional[str] = ..., label: _Optional[str] = ..., disabled: _Optional[bool] = ..., nullable: _Optional[bool] = ..., text: _Optional[_Union[TextFieldData, _Mapping]] = ..., boolean: _Optional[bool] = ..., number: _Optional[_Union[NumberFieldData, _Mapping]] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., select: _Optional[_Union[SelectFieldData, _Mapping]] = ...) -> None: ...
+    def __init__(self, element_id: _Optional[int] = ..., visible: _Optional[bool] = ..., field_type: _Optional[_Union[FieldType, str]] = ..., description: _Optional[_Union[LocalizedText, _Mapping]] = ..., label: _Optional[_Union[LocalizedText, _Mapping]] = ..., disabled: _Optional[bool] = ..., nullable: _Optional[bool] = ..., text: _Optional[_Union[TextFieldData, _Mapping]] = ..., boolean: _Optional[bool] = ..., number: _Optional[_Union[NumberFieldData, _Mapping]] = ..., datetime: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., select: _Optional[_Union[SelectFieldData, _Mapping]] = ...) -> None: ...
 
 class UIValueFields(_message.Message):
     __slots__ = ("fields",)
@@ -322,14 +330,16 @@ class UIData(_message.Message):
     def __init__(self, mappings: _Optional[_Union[UIETreeMapping, _Mapping]] = ..., etrees: _Optional[_Union[UIElementTrees, _Mapping]] = ..., markdown: _Optional[_Union[UIMarkdownFields, _Mapping]] = ..., buttons: _Optional[_Union[UIButtonFields, _Mapping]] = ..., values: _Optional[_Union[UIValueFields, _Mapping]] = ...) -> None: ...
 
 class UIPage(_message.Message):
-    __slots__ = ("element_id", "parent_name", "name")
+    __slots__ = ("element_id", "parent_name", "name", "title")
     ELEMENT_ID_FIELD_NUMBER: _ClassVar[int]
     PARENT_NAME_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
     element_id: int
     parent_name: str
     name: str
-    def __init__(self, element_id: _Optional[int] = ..., parent_name: _Optional[str] = ..., name: _Optional[str] = ...) -> None: ...
+    title: LocalizedText
+    def __init__(self, element_id: _Optional[int] = ..., parent_name: _Optional[str] = ..., name: _Optional[str] = ..., title: _Optional[_Union[LocalizedText, _Mapping]] = ...) -> None: ...
 
 class UIPages(_message.Message):
     __slots__ = ("pages",)

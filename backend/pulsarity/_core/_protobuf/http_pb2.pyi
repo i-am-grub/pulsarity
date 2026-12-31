@@ -1,4 +1,4 @@
-import ui_pb2 as _ui_pb2
+from pulsarity._core._protobuf import ui_pb2 as _ui_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor

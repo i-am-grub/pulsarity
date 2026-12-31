@@ -4,6 +4,14 @@ import "google/protobuf/timestamp.proto";
 
 package pulsarity.ui;
 
+// Message modeling localized or literal display text
+message LocalizedText {
+    oneof value {
+        string literal = 1;
+        string key = 2;
+    }
+}
+
 // Enum defining the different types of user interface
 // elements
 enum UIElementType {
@@ -27,7 +35,7 @@ message UIElementTree {
     uint32 element_id = 1;
     bool visible = 2;
     repeated UIElementTreeEntry elements = 3;
-    optional string label = 4;
+    optional LocalizedText label = 4;
 }
 
 // A message modeling all stored element trees
@@ -50,7 +58,7 @@ message UIETreeMapping {
 message UIMarkdownField {
     uint32 element_id = 1;
     bool visible = 2;
-    string text = 3;
+    LocalizedText text = 3;
 }
 
 // Message modeling the stored UI markdown fields
@@ -62,8 +70,8 @@ message UIMarkdownFields {
 message UIButtonField {
     uint32 element_id = 1;
     bool visible = 2;
-    string text = 3;
-    optional string description = 4;
+    LocalizedText text = 3;
+    optional LocalizedText description = 4;
     bool disabled = 5;
 }
 
@@ -106,7 +114,7 @@ message NumberFieldData {
 
 // Message containing options and selection state for a select/choice field
 message SelectFieldData {
-    map<uint32, string> mapping = 1;
+    map<uint32, LocalizedText> mapping = 1;
     optional uint32 selected = 2;
     bool allow_custom = 3;
     optional string custom_value = 4;
@@ -118,8 +126,8 @@ message UIValueField {
     uint32 element_id = 1;
     bool visible = 2;
     FieldType field_type = 3;
-    optional string description = 4;
-    string label = 5;
+    optional LocalizedText description = 4;
+    LocalizedText label = 5;
     bool disabled = 6;
     bool nullable = 7;
 
@@ -219,6 +227,7 @@ message UIPage {
     uint32 element_id = 1;
     string parent_name = 2;
     string name = 3;
+    optional LocalizedText title = 4;
 }
 
 // Payload for user interface pages

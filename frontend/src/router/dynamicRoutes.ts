@@ -106,10 +106,20 @@ export function createDynamicRouteManager(router: Router): DynamicRouteManager {
 					continue;
 				}
 
+				const titleMeta =
+					page.title?.value.case === "key"
+						? {
+								title: page.name,
+								titleKey: `messages.${page.title.value.value}`,
+							}
+						: page.title?.value.case === "literal"
+							? { title: page.title.value.value }
+							: { title: page.name };
+
 				const remove = router.addRoute(page.parentName, {
 					path: page.name,
 					name: page.name,
-					meta: { title: page.name, isDynamic: true },
+					meta: { ...titleMeta, isDynamic: true },
 					component: () => import("@/views/BlankView.vue"),
 				});
 				dynamicRouteRemovers.push(remove);

@@ -207,3 +207,50 @@ describe("useLocalizedMessage", () => {
 		wrapper.unmount();
 	});
 });
+
+describe("resolveLocalizedText", () => {
+	it("resolves literal, key with locale fallback, and missing keys", async () => {
+		const { create } = await import("@bufbuild/protobuf");
+		const { LocalizedTextSchema } = await import("@/protobuf/ui_pb");
+		const { i18n, resolveLocalizedText } = await loadFreshI18nModule();
+
+		i18n.global.setLocaleMessage("en-us", {
+			messages: { "ext:label": "External EN" },
+		});
+		i18n.global.setLocaleMessage("es-es", {
+			messages: { "ext:es_only": "Solo ES" },
+		});
+		i18n.global.locale.value = "es-es";
+
+		expect(resolveLocalizedText(undefined)).toBe("");
+		expect(resolveLocalizedText("Plain")).toBe("Plain");
+		expect(
+			resolveLocalizedText(
+				create(LocalizedTextSchema, {
+					value: { case: "literal", value: "Literal Value" },
+				}),
+			),
+		).toBe("Literal Value");
+		expect(
+			resolveLocalizedText(
+				create(LocalizedTextSchema, {
+					value: { case: "key", value: "ext:es_only" },
+				}),
+			),
+		).toBe("Solo ES");
+		expect(
+			resolveLocalizedText(
+				create(LocalizedTextSchema, {
+					value: { case: "key", value: "ext:label" },
+				}),
+			),
+		).toBe("External EN");
+		expect(
+			resolveLocalizedText(
+				create(LocalizedTextSchema, {
+					value: { case: "key", value: "ext:missing" },
+				}),
+			),
+		).toBe("ext:missing");
+	});
+});

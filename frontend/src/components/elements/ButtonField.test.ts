@@ -16,7 +16,7 @@ describe("ButtonField.vue", () => {
 		const field = create(UIButtonFieldSchema, {
 			elementId: 1,
 			visible: true,
-			text: "Start Heat",
+			text: { value: { case: "literal", value: "Start Heat" } },
 		});
 
 		wrapper = mount(ButtonField, { props: { field } });
@@ -32,7 +32,7 @@ describe("ButtonField.vue", () => {
 		const field = create(UIButtonFieldSchema, {
 			elementId: 2,
 			visible: true,
-			text: "Locked",
+			text: { value: { case: "literal", value: "Locked" } },
 		});
 
 		wrapper = mount(ButtonField, { props: { field, disabled: true } });
@@ -45,7 +45,7 @@ describe("ButtonField.vue", () => {
 		const field = create(UIButtonFieldSchema, {
 			elementId: 3,
 			visible: true,
-			text: "Calibrate",
+			text: { value: { case: "literal", value: "Calibrate" } },
 			disabled: true,
 		});
 
@@ -59,8 +59,13 @@ describe("ButtonField.vue", () => {
 		const field = create(UIButtonFieldSchema, {
 			elementId: 4,
 			visible: true,
-			text: "Reset Node",
-			description: "Reboots the receiver firmware on this node",
+			text: { value: { case: "literal", value: "Reset Node" } },
+			description: {
+				value: {
+					case: "literal",
+					value: "Reboots the receiver firmware on this node",
+				},
+			},
 		});
 
 		wrapper = mount(ButtonField, { props: { field } });
@@ -78,7 +83,7 @@ describe("ButtonField.vue", () => {
 		const field = create(UIButtonFieldSchema, {
 			elementId: 5,
 			visible: true,
-			text: "Calibrate",
+			text: { value: { case: "literal", value: "Calibrate" } },
 		});
 
 		wrapper = mount(ButtonField, { props: { field } });
@@ -94,8 +99,8 @@ describe("ButtonField.vue", () => {
 		const field = create(UIButtonFieldSchema, {
 			elementId: 6,
 			visible: true,
-			text: "Calibrate",
-			description: "Help text",
+			text: { value: { case: "literal", value: "Calibrate" } },
+			description: { value: { case: "literal", value: "Help text" } },
 		});
 
 		wrapper = mount(ButtonField, {
