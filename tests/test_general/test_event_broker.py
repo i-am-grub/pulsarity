@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events.broker import EventBroker, SlowSubscriberError
 from pulsarity._core.events.server import (
     PilotAdd,
@@ -515,7 +515,7 @@ async def test_subscribe_scopes_filters_unauthorized_events() -> None:
     restricted_ui_evt = UIElementUpdate(ui_element=restricted_btn)
 
     async with (
-        broker.subscribe(scopes={SystemDefaultPerms.READ_WEBSOCKET}) as filtered,
+        broker.subscribe(scopes={SystemPerms.EVENTS_READ}) as filtered,
         broker.subscribe() as unfiltered,
     ):
         broker.publish(pilot_evt)
@@ -538,7 +538,7 @@ async def test_unauthorized_events_do_not_fill_queue_or_disconnect_subscriber(
     broker = EventBroker(subscriber_queue_size=1, max_consecutive_drops=2)
     allowed_evt = SystemHeartBeat()
 
-    async with broker.subscribe(scopes={SystemDefaultPerms.READ_WEBSOCKET}) as stream:
+    async with broker.subscribe(scopes={SystemPerms.EVENTS_READ}) as stream:
         with caplog.at_level(logging.WARNING):
             for pilot_id in range(5):
                 broker.publish(PilotAdd(pilot_id=pilot_id))

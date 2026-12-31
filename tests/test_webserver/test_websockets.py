@@ -1,4 +1,4 @@
-"""Tests for simplex and duplex WebSocket endpoints."""
+"""Tests for simplex and duplex WebSocket endpoints and live revocation."""
 
 import asyncio
 import uuid
@@ -10,9 +10,10 @@ from httpx2 import AsyncClient
 from httpx2.websockets import ASGIWebSocketTransport, WebSocketDisconnect
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2, websocket_pb2
-from pulsarity._core.database import User
+from pulsarity._core.database import Role, SystemPerms, User
+from pulsarity._core.database.role import UNAUTHENTICATED_ROLE
 from pulsarity._core.events import EventBroker
-from pulsarity._core.events.server import SystemHeartBeat
+from pulsarity._core.events.server import PilotAdd, SystemHeartBeat
 from pulsarity._core.fields import StrFieldSpec
 from pulsarity._core.user_interface.elements import UIElementTree
 from pulsarity._core.user_interface.value_field import UITextField
@@ -46,14 +47,122 @@ async def _ws_client(
 
 
 async def test_websocket_duplex_rejects_unauthenticated() -> None:
-    """Unauthenticated clients are disconnected from /ws/duplex."""
+    """Unauthenticated clients are disconnected from /ws/duplex with 4403."""
     async with _ws_client() as client:
         with pytest.raises(
             WebSocketDisconnect,
-            check=lambda x: x.code == 1000 and x.reason == "",
+            check=lambda x: x.code == WebSocketStatusCodes.PERMISSIONS_REVOKED,
         ):
             async with client.websocket("https://localhost/ws/duplex"):
                 pass
+
+
+async def test_websocket_simplex_allows_guest_and_rejects_empty_unauth_with_4403() -> (
+    None
+):
+    """Guests can open /ws/simplex when permitted and get 4403 when stripped."""
+    server_evt = SystemHeartBeat()
+
+    async with (
+        _ws_client() as client,
+        client.websocket("https://localhost/ws/simplex") as ws,
+    ):
+        ctx.event_broker.publish(server_evt)
+
+        async with asyncio.timeout(5.0):
+            data = await ws.receive_bytes()
+            received = websocket_pb2.WebsocketEvent.FromString(data)
+
+    assert received.event_id == websocket_pb2.EVENT_HEARTBEAT
+
+    unauth_role = await Role.get(name=UNAUTHENTICATED_ROLE)
+    await unauth_role.set_permissions(())
+
+    async with _ws_client() as client:
+        with pytest.raises(
+            WebSocketDisconnect,
+            check=lambda x: x.code == WebSocketStatusCodes.PERMISSIONS_REVOKED,
+        ):
+            async with client.websocket("https://localhost/ws/simplex"):
+                pass
+
+
+async def test_websocket_derived_access_gates_simplex_vs_duplex() -> None:
+    """Domain permissions without client events allow simplex but reject duplex."""
+    role = await Role.create(name="Timer Tech")
+    await role.set_permissions((SystemPerms.TIMERS_WRITE,))
+    user = await User.create(username="ws_tech")
+    await user.roles.add(role)
+
+    async with _ws_client(("ws_tech", "")) as client:
+        async with client.websocket("https://localhost/ws/simplex") as ws:
+            evt = SystemHeartBeat()
+            ctx.event_broker.publish(evt)
+
+            async with asyncio.timeout(5.0):
+                received = websocket_pb2.WebsocketEvent.FromString(
+                    await ws.receive_bytes()
+                )
+            assert received.event_id == websocket_pb2.EVENT_HEARTBEAT
+
+        with pytest.raises(
+            WebSocketDisconnect,
+            check=lambda x: x.code == WebSocketStatusCodes.PERMISSIONS_REVOKED,
+        ):
+            async with client.websocket("https://localhost/ws/duplex"):
+                pass
+
+
+async def test_websocket_live_revocation_closes_duplex_with_4403() -> None:
+    """Revoking write-WS permissions immediately closes open /ws/duplex with 4403."""
+    role = await Role.create(name="Director")
+    await role.set_permissions((SystemPerms.RACE_CONTROL,))
+    user = await User.create(username="director")
+    await user.roles.add(role)
+
+    async with (
+        _ws_client(("director", "")) as client,
+        client.websocket("https://localhost/ws/duplex") as ws,
+    ):
+        await role.set_permissions((SystemPerms.EVENTS_READ,))
+
+        with pytest.raises(
+            WebSocketDisconnect,
+            check=lambda exc: exc.code == WebSocketStatusCodes.PERMISSIONS_REVOKED,
+        ):
+            async with asyncio.timeout(5.0):
+                await ws.receive_bytes()
+
+
+async def test_websocket_live_scope_update_notifies_and_updates_filtering() -> None:
+    """Granting permissions pushes EVENT_PERMISSIONS_UPDATE and updates live filter."""
+    role = await Role.create(name="Viewer")
+    await role.set_permissions((SystemPerms.EVENTS_READ,))
+    user = await User.create(username="viewer")
+    await user.roles.add(role)
+
+    async with (
+        _ws_client(("viewer", "")) as client,
+        client.websocket("https://localhost/ws/simplex") as ws,
+    ):
+        # Initially filtered out because viewer lacks pilots:read
+        ctx.event_broker.publish(PilotAdd(pilot_id=1))
+
+        # Grant pilots:read while connected
+        await role.set_permissions((SystemPerms.EVENTS_READ, SystemPerms.PILOTS_READ))
+
+        async with asyncio.timeout(5.0):
+            perm_evt = websocket_pb2.WebsocketEvent.FromString(await ws.receive_bytes())
+            assert perm_evt.event_id == websocket_pb2.EVENT_PERMISSIONS_UPDATE
+
+        # Subsequent PilotAdd passes the live-updated scope filter
+        ctx.event_broker.publish(PilotAdd(pilot_id=2))
+        async with asyncio.timeout(5.0):
+            pilot_evt = websocket_pb2.WebsocketEvent.FromString(
+                await ws.receive_bytes()
+            )
+        assert pilot_evt.event_id == websocket_pb2.EVENT_PILOT_ADD
+        assert pilot_evt.pilot_add.pilot_id == 2
 
 
 async def test_websocket_duplex_echoes_heartbeat(

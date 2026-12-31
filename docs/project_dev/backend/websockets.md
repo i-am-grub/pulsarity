@@ -10,29 +10,31 @@ WebSocket routes are defined in
 `backend/pulsarity/_core/webserver/websockets.py` (`ROUTES`) and mounted under
 `backend/pulsarity/_core/webserver/application.py`:
 
-| Endpoint | Handler | Required Permissions (`SystemDefaultPerms`) | Direction | Receive Loop |
+| Endpoint | Handler | Access Gate (`_auth.py`) | Direction | Receive Loop |
 | :--- | :--- | :--- | :--- | :--- |
-| `/api/ws/simplex` | `simplex_ws` | `READ_WEBSOCKET` | Server → Client | `simplex_recieve_event_data()` (monitors for `websocket.disconnect` only) |
-| `/api/ws/duplex` | `duplex_ws` | `READ_WEBSOCKET`, `WRITE_WEBSOCKET` | Bidirectional | `duplex_recieve_event_data()` (parses incoming `WebsocketEvent` frames) |
+| `/api/ws/simplex` | `simplex_ws` | `can_read_websocket(scopes)` (any non-empty scope set) | Server → Client | `simplex_recieve_event_data()` (monitors for `websocket.disconnect` only) |
+| `/api/ws/duplex` | `duplex_ws` | `can_read_websocket(scopes)` and `can_write_websocket(scopes)` (any `client_evt_registry` permission) | Bidirectional | `duplex_recieve_event_data()` (parses incoming `WebsocketEvent` frames) |
 
 Both endpoints share the same connection lifecycle via `ws_connection()`:
 
-1.  **Authorization:** The `@requires(...)` decorator
-    (`backend/pulsarity/_core/webserver/_auth.py`) checks
+1.  **Authorization:** Each endpoint checks derived WebSocket access from
     `websocket.auth.scopes` before accepting the handshake and closes
-    unauthorized connections immediately.
+    unauthorized attempts immediately with
+    `WebSocketStatusCodes.PERMISSIONS_REVOKED` (`4403`).
 2.  **Shutdown guard:** If `ctx.shutdown_app.is_set()`, the endpoint closes the
     socket with `WebSocketStatusCodes.GOING_AWAY` (`1001`) and returns.
-3.  **Tracking & context:** Active connections enter `ctx.ws_conn_tracker`
-    (`WebsocketConnTracker` in `backend/pulsarity/_core/utils/connections.py`).
-    `ws_connection()` accepts the socket with header
-    `Content-Type: application/x-protobuf` and binds `ctx.websocket_ctx` and
-    `ctx.user_permissions_ctx` (`ContextVar`s in
-    `backend/pulsarity/_core/ctx.py`).
+3.  **Tracking & context:** Active connections register with
+    `ctx.ws_conn_tracker.track(conn)`
+    (`WebsocketConnTracker` in `backend/pulsarity/_core/utils/connections.py`),
+    accept the socket with `Content-Type: application/x-protobuf`, and bind
+    `ctx.websocket_ctx` and a live-updatable `_LiveScopes` view to
+    `ctx.user_permissions_ctx`. When role/user permissions change via
+    `ctx.auth_cache`, sockets whose WS mode is no longer allowed are closed
+    with `PERMISSIONS_REVOKED` (`4403`), while remaining sockets update their
+    scopes in place and receive `SystemPermissionUpdate`.
 4.  **Concurrent send/receive:** An `asyncio.TaskGroup` runs the endpoint's
-    receive coroutine alongside `send_event_data()`. When `ctx.shutdown_app` is
-    set, both tasks are cancelled and the socket is closed with `GOING_AWAY`
-    (`1001`).
+    receive coroutine alongside `send_event_data()` while awaiting
+    `ctx.shutdown_app` or revocation.
 5.  **Disconnect & error handling:** `WebSocketDisconnect` closes with
     `NORMAL_CLOSURE` (`1000`); unexpected exceptions close with `INTERNAL_ERROR`
     (`1011`) and re-raise.
@@ -152,7 +154,7 @@ Event abstractions live in `backend/pulsarity/_core/events/_base.py`.
     `client_evt_registry[cls.event_id]`. Duplicate `event_id` registrations
     raise `ValueError`.
 -   Each handler defines `event_id: ClassVar[EventID]` and
-    `permission: ClassVar[UserPermission]`.
+    `permission: ClassVar[SystemPerms | str | None]`.
 -   `from_ws_event(cls, msg: WebsocketEvent) -> Self` parses
     `UUID(bytes=msg.uuid)` by default. Handlers that accept a `oneof event_data`
     payload override `from_ws_event()` to extract and validate fields (raising
@@ -165,14 +167,14 @@ Registered handlers in `backend/pulsarity/_core/events/client.py`:
 
 | Class | `EventID` | Required Permission | `oneof` Payload | `execute()` Behavior |
 | :--- | :--- | :--- | :--- | :--- |
-| `ClientHeartbeat` | `EVENT_HEARTBEAT` | `WRITE_WEBSOCKET` | — | Echoes `SystemHeartBeat(uuid=self.uuid)` on `ctx.websocket_ctx` |
+| `ClientHeartbeat` | `EVENT_HEARTBEAT` | `None` | — | Echoes `SystemHeartBeat(uuid=self.uuid)` on `ctx.websocket_ctx` |
 | `ClientServerShutdown` | `EVENT_SHUTDOWN` | `SYSTEM_CONTROL` | — | Sets `ctx.shutdown_app` |
 | `ClientServerRestart` | `EVENT_RESTART` | `SYSTEM_CONTROL` | — | Sets `ctx.restart_app = True` and `ctx.shutdown_app` |
 | `ClientScheduleRace` | `EVENT_RACE_SCHEDULE` | `RACE_CONTROL` | — | Raises `NotImplementedError` |
 | `ClientStopRace` | `EVENT_RACE_STOP` | `RACE_CONTROL` | — | Calls `ctx.race_manager.stop_race()` |
-| `ClientPilotAdd` | `EVENT_PILOT_ADD` | `WRITE_PILOTS` | `pilot_add.pilot_id` | Raises `NotImplementedError` |
-| `ClientPilotAlter` | `EVENT_PILOT_ALTER` | `WRITE_PILOTS` | `pilot_alter.pilot_id` | Raises `NotImplementedError` |
-| `ClientPilotDelete` | `EVENT_PILOT_DELETE` | `WRITE_PILOTS` | `pilot_delete.pilot_id` | Raises `NotImplementedError` |
+| `ClientPilotAdd` | `EVENT_PILOT_ADD` | `PILOTS_WRITE` | `pilot_add.pilot_id` | Raises `NotImplementedError` |
+| `ClientPilotAlter` | `EVENT_PILOT_ALTER` | `PILOTS_WRITE` | `pilot_alter.pilot_id` | Raises `NotImplementedError` |
+| `ClientPilotDelete` | `EVENT_PILOT_DELETE` | `PILOTS_WRITE` | `pilot_delete.pilot_id` | Raises `NotImplementedError` |
 
 ### Outbound: `@server_event`, `ServerEventData`, & `EventBroker`
 
@@ -181,7 +183,7 @@ Registered handlers in `backend/pulsarity/_core/events/client.py`:
     converted into frozen, slotted dataclasses.
 -   Each class defines `event_id: ClassVar[EventID]`,
     `priority: ClassVar[EvtPriority]` (`HIGHEST` = `1` through `LOWEST` = `7`),
-    and `permission: ClassVar[UserPermission]`.
+    and `permission: ClassVar[SystemPerms | str | None]`.
 -   `message_dump_protobuf()` calls `serialize_message()` once and caches the
     serialized bytes in `_cached_message` so broadcasts to multiple clients
     avoid re-serializing.
@@ -206,23 +208,23 @@ Server event classes in `backend/pulsarity/_core/events/server.py`:
 
 | Class | `EventID` | `EvtPriority` | Required Permission | Payload / Serialization |
 | :--- | :--- | :--- | :--- | :--- |
-| `SystemHeartBeat` | `EVENT_HEARTBEAT` | `LOW` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `SystemPermissionUpdate` | `EVENT_PERMISSIONS_UPDATE` | `HIGH` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `ServerStartup` | `EVENT_STARTUP` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `ServerShutdown` | `EVENT_SHUTDOWN` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `ServerRestart` | `EVENT_RESTART` | `LOW` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `UIElementUpdate` | `EVENT_UI_ELEMENT_UPDATE` | `LOW` | `READ_WEBSOCKET` | `uuid` + `ui_element_update` |
-| `UIETreeMappingUpdate` | `EVENT_UI_MAPPING_UPDATE` | `LOW` | `READ_WEBSOCKET` | `uuid` + `ui_mapping_update` |
-| `RaceSchedule` | `EVENT_RACE_SCHEDULE` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `RaceStage` | `EVENT_RACE_STAGE` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `RaceStart` | `EVENT_RACE_START` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `RaceFinish` | `EVENT_RACE_FINISH` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `RaceStop` | `EVENT_RACE_STOP` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `RacePause` | `EVENT_RACE_PAUSE` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `RaceResume` | `EVENT_RACE_RESUME` | `HIGHEST` | `READ_WEBSOCKET` | `uuid` + `event_id` |
-| `PilotAdd` | `EVENT_PILOT_ADD` | `MEDIUM` | `READ_PILOTS` | `pilot_add.pilot_id` |
-| `PilotAlter` | `EVENT_PILOT_ALTER` | `MEDIUM` | `READ_PILOTS` | `pilot_alter.pilot_id` |
-| `PilotDelete` | `EVENT_PILOT_DELETE` | `MEDIUM` | `READ_PILOTS` | `pilot_delete.pilot_id` |
+| `SystemHeartBeat` | `EVENT_HEARTBEAT` | `LOW` | `None` | `uuid` + `event_id` |
+| `SystemPermissionUpdate` | `EVENT_PERMISSIONS_UPDATE` | `HIGH` | `None` | `uuid` + `event_id` |
+| `ServerStartup` | `EVENT_STARTUP` | `HIGHEST` | `None` | `uuid` + `event_id` |
+| `ServerShutdown` | `EVENT_SHUTDOWN` | `HIGHEST` | `None` | `uuid` + `event_id` |
+| `ServerRestart` | `EVENT_RESTART` | `LOW` | `None` | `uuid` + `event_id` |
+| `UIElementUpdate` | `EVENT_UI_ELEMENT_UPDATE` | `LOW` | `None` (element-scoped) | `uuid` + `ui_element_update` |
+| `UIETreeMappingUpdate` | `EVENT_UI_MAPPING_UPDATE` | `LOW` | `None` | `uuid` + `ui_mapping_update` |
+| `RaceSchedule` | `EVENT_RACE_SCHEDULE` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
+| `RaceStage` | `EVENT_RACE_STAGE` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
+| `RaceStart` | `EVENT_RACE_START` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
+| `RaceFinish` | `EVENT_RACE_FINISH` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
+| `RaceStop` | `EVENT_RACE_STOP` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
+| `RacePause` | `EVENT_RACE_PAUSE` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
+| `RaceResume` | `EVENT_RACE_RESUME` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
+| `PilotAdd` | `EVENT_PILOT_ADD` | `MEDIUM` | `PILOTS_READ` | `pilot_add.pilot_id` |
+| `PilotAlter` | `EVENT_PILOT_ALTER` | `MEDIUM` | `PILOTS_READ` | `pilot_alter.pilot_id` |
+| `PilotDelete` | `EVENT_PILOT_DELETE` | `MEDIUM` | `PILOTS_READ` | `pilot_delete.pilot_id` |
 
 ---
 

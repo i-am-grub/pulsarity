@@ -12,8 +12,8 @@ from pulsarity._core._protobuf.ui_pb2 import (
     UIData,
     UIValueUpdateRequest,
 )
-from pulsarity._core.database import Permission, Role, User
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database import Role, User
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events.server import UIElementUpdate, UIETreeMappingUpdate
 from pulsarity._core.fields import (
     FieldChoice,
@@ -206,7 +206,7 @@ async def test_timer_ui_binding_creation_permissions_and_teardown(
             "binding_fake_timer", {"initial_nodes": 2}
         )
 
-        with _with_permissions({SystemDefaultPerms.WRITE_TIMERS}):
+        with _with_permissions({SystemPerms.TIMERS_WRITE}):
             mappings = ctx.ui_registry.mappings_to_message().mapping
             assert TIMERS_PAGE_NAME in mappings
             root_ids = list(mappings[TIMERS_PAGE_NAME].element_ids)
@@ -218,12 +218,12 @@ async def test_timer_ui_binding_creation_permissions_and_teardown(
         root_tree = ctx.ui_registry.get_tree(root_ids[0])
         assert root_tree is not None
         assert root_tree.label == "Fake Timer #1"
-        assert root_tree.permission is SystemDefaultPerms.WRITE_TIMERS
+        assert root_tree.permission is SystemPerms.TIMERS_WRITE
 
         child_trees = [elem for elem in root_tree if isinstance(elem, UIElementTree)]
         assert [child.label for child in child_trees] == ["Node 1", "Node 2"]
         for child in child_trees:
-            assert child.permission is SystemDefaultPerms.WRITE_TIMERS
+            assert child.permission is SystemPerms.TIMERS_WRITE
 
         # All projected value fields and buttons carry WRITE_TIMERS
         assert len(ctx.ui_registry.value_fields) == 2 + (2 * 2)
@@ -232,7 +232,7 @@ async def test_timer_ui_binding_creation_permissions_and_teardown(
             *ctx.ui_registry.value_fields.values(),
             *ctx.ui_registry.button_fields.values(),
         ):
-            assert elem.permission is SystemDefaultPerms.WRITE_TIMERS
+            assert elem.permission is SystemPerms.TIMERS_WRITE
 
         await ctx.timer_manager.remove_timer(timer_id)
         _assert_ui_stores_empty()
@@ -272,7 +272,7 @@ async def test_timer_ui_binding_live_sync_and_connection_status_disable(
         assert min_lap_fields[0].value == 1750
 
         # Same-count hardware node update syncs in place without changing tree UIDs
-        with _with_permissions({SystemDefaultPerms.WRITE_TIMERS}):
+        with _with_permissions({SystemPerms.TIMERS_WRITE}):
             root_id = (
                 ctx.ui_registry.mappings_to_message()
                 .mapping[TIMERS_PAGE_NAME]
@@ -314,7 +314,7 @@ async def test_timer_ui_binding_rebuilds_nodes_on_count_change_including_async_c
         await ctx.timer_manager.create_timer("binding_fake_timer", {"initial_nodes": 0})
         timer = binding_timer_cls.instances[-1]
 
-        with _with_permissions({SystemDefaultPerms.WRITE_TIMERS}):
+        with _with_permissions({SystemPerms.TIMERS_WRITE}):
             root_id = (
                 ctx.ui_registry.mappings_to_message()
                 .mapping[TIMERS_PAGE_NAME]
@@ -471,7 +471,7 @@ async def test_timer_ui_binding_reorder_and_insert_at_zero(
             "binding_fake_timer", {"initial_nodes": 0}, index=0
         )
 
-        with _with_permissions({SystemDefaultPerms.WRITE_TIMERS}):
+        with _with_permissions({SystemPerms.TIMERS_WRITE}):
             root_ids = list(
                 ctx.ui_registry.mappings_to_message()
                 .mapping[TIMERS_PAGE_NAME]
@@ -652,12 +652,15 @@ async def test_vertical_slice_http_writeback_and_rbac_for_active_timer(
         assert resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
         assert timer.timer_settings.min_lap_ms == 2200
 
-        # Revoking WRITE_TIMERS blocks access with 403
+        # Revoking TIMERS_WRITE blocks access with 403
         timer.emitter.set_connection_status(ConnectionStatus.CONNECTED)
-        write_perm = await Permission.get(value=SystemDefaultPerms.WRITE_TIMERS)
-        for role in await Role.all():
-            await role.permissions.remove(write_perm)
-        User.get_authentication_by_uuid.cache_clear()
+        viewer_role = await Role.create(name="TimerViewer")
+        await viewer_role.set_permissions((SystemPerms.TIMERS_READ,))
+        admin_role = await Role.get(name="SYSTEM_ADMIN")
+        backup_admin = await User.create(username="backup_admin")
+        await backup_admin.set_roles((admin_role,))
+        default_admin = await User.get(persistent=True)
+        await default_admin.set_roles((viewer_role,))
 
         resp = await authed_client.post(
             f"/value-fields/{min_lap_id}",

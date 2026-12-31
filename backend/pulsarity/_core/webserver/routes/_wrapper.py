@@ -27,8 +27,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import Response
 
 from pulsarity._core import ctx
-from pulsarity._core.database.permission import SystemDefaultPerms, UserPermission
-from pulsarity._core.webserver._auth import PulsarityRequest, requires
+from pulsarity._core.webserver._auth import PulsarityRequest, has_required_scope
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
 if TYPE_CHECKING:
@@ -36,6 +35,8 @@ if TYPE_CHECKING:
 
     from starlette.background import BackgroundTask
     from starlette.requests import Request
+
+    from pulsarity._core.database.permission import SystemPerms
 
 
 logger = logging.getLogger(__name__)
@@ -190,7 +191,7 @@ class _ValModels(NamedTuple):
 
 
 def endpoint(
-    *permissions: UserPermission,
+    *permissions: SystemPerms | str,
     requires_auth: bool = True,
     request_model: type[RequestModelType] | None = None,
     query_model: type[QueryDataModelType] | None = None,
@@ -202,12 +203,14 @@ def endpoint(
     """Decorator for validating request data, user permissions, and response data.
 
     Args:
-        permissions: The permissions required to access the route
-        requires_auth: Whether authentication is required or not. Defaults to True.
+        permissions: The permissions required to access the route. Enforced even
+            when ``requires_auth`` is ``False`` (e.g., against ``UNAUTHENTICATED``).
+        requires_auth: Whether authentication is required. Defaults to ``True``.
         request_model: The model to use to validate the request.
         query_model: The adapter model to use to validate the query parameters.
-        path_model: The adapter model to use to validate the query parameters.
+        path_model: The adapter model to use to validate the path parameters.
     """
+    required_perms = tuple(permissions)
 
     def inner(
         func: Callable[..., Coroutine[None, None, Response]],
@@ -236,40 +239,24 @@ def endpoint(
             _build_mapping_spec(path_model) if path_model is not None else None,
         )
 
-        if requires_auth:
-
-            @functools.wraps(func)
-            @requires(
-                SystemDefaultPerms.AUTHENTICATED,
-                status_code=HTTPStatusCodes.UNAUTHORIZED,
-            )
-            @requires(permissions, status_code=HTTPStatusCodes.FORBIDDEN)
-            async def auth_wrapper(request: PulsarityRequest) -> Response:
-                request_token = ctx.request_ctx.set(request)
-                perm_token = ctx.user_permissions_ctx.set(request.auth.scopes)
-
-                try:
-                    return await _process_request(func, request, models)
-
-                finally:
-                    ctx.request_ctx.reset(request_token)
-                    ctx.user_permissions_ctx.reset(perm_token)
-
-            return auth_wrapper
-
         @functools.wraps(func)
-        async def no_auth_wrapper(request: PulsarityRequest) -> Response:
+        async def wrapper(request: PulsarityRequest) -> Response:
+            if requires_auth and not request.user.is_authenticated:
+                raise HTTPException(status_code=HTTPStatusCodes.UNAUTHORIZED)
+
+            if required_perms and not has_required_scope(request, required_perms):
+                raise HTTPException(status_code=HTTPStatusCodes.FORBIDDEN)
+
             request_token = ctx.request_ctx.set(request)
             perm_token = ctx.user_permissions_ctx.set(request.auth.scopes)
 
             try:
                 return await _process_request(func, request, models)
-
             finally:
                 ctx.request_ctx.reset(request_token)
                 ctx.user_permissions_ctx.reset(perm_token)
 
-        return no_auth_wrapper
+        return wrapper
 
     return inner
 

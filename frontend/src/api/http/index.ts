@@ -7,6 +7,7 @@ export {
 	type AuthStatus,
 	type LoginResult,
 	type UserInfo,
+	type WebSocketAccessLevel,
 } from "./auth";
 export {
 	getHeat,

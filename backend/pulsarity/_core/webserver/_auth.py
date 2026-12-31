@@ -1,10 +1,9 @@
-"""Authorization and permission enforcement."""
+"""Authorization, scope caching, and WebSocket access helpers."""
 
-import functools
-import inspect
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, ParamSpec, final, override
-from urllib.parse import urlencode
+from typing import TYPE_CHECKING, final, override
 from uuid import UUID
 
 from starlette.authentication import (
@@ -12,126 +11,67 @@ from starlette.authentication import (
     AuthenticationBackend,
     BaseUser,
 )
-from starlette.exceptions import HTTPException
 from starlette.requests import HTTPConnection, Request, StateT
-from starlette.responses import RedirectResponse
 from starlette.websockets import WebSocket
 
-from pulsarity._core.database import Role
+from pulsarity._core import ctx, events
+from pulsarity._core._protobuf import http_pb2
+from pulsarity._core.database.role import (
+    SYSTEM_ADMIN_ROLE,
+    UNAUTHENTICATED_ROLE,
+    Role,
+)
 from pulsarity._core.database.user import User
-from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Iterable
+    from collections.abc import Set as AbstractSet
 
     from starlette.datastructures import State
 
-
-_P = ParamSpec("_P")
+    from pulsarity._core.utils.connections import ManagedWebSocket
 
 
 @final
 class PulsarityCredentials(AuthCredentials):
-    """Reimplementation of starlette's `AuthCredentials`."""
+    """Immutable permission scope container attached to Starlette connections."""
 
     __slots__ = ("scopes",)
 
-    def __init__(self, scopes: set[str] | None = None):
-        self.scopes: set[str] = set() if scopes is None else scopes
+    def __init__(self, scopes: Iterable[str] | None = None) -> None:
+        self.scopes: frozenset[str] = (
+            frozenset() if scopes is None else frozenset(scopes)
+        )
 
 
 def has_required_scope(conn: HTTPConnection[StateT], scopes: Iterable[str]) -> bool:
-    """Reimplementation of starlette's `has_required_scope`.
-
-    Assumes that the connection scope container is set based.
-    """
+    """Return whether ``conn`` holds every permission scope in ``scopes``."""
     auth: PulsarityCredentials = conn.auth  # ty: ignore[unsound-assignment]
     return auth.scopes.issuperset(scopes)
 
 
-def requires(  # noqa: C901
-    scopes: str | Iterable[str],
-    status_code: int = HTTPStatusCodes.FORBIDDEN,
-    redirect: str | None = None,
-) -> Callable[[Callable[_P, Any]], Callable[_P, Any]]:
-    """Reimplementation of starlette's `requires` decorator."""
-    scopes_list = (scopes,) if isinstance(scopes, str) else tuple(scopes)
+def can_read_websocket(scopes: AbstractSet[str]) -> bool:
+    """Return whether ``scopes`` authorizes opening a simplex WebSocket."""
+    return bool(scopes)
 
-    def decorator(  # noqa: C901
-        func: Callable[_P, Any],
-    ) -> Callable[_P, Any]:
-        sig = inspect.signature(func)
-        idx = -1
-        for parameter in sig.parameters.values():
-            idx += 1
-            if parameter.name in ("request", "websocket"):
-                type_ = parameter.name
-                break
-        else:
-            msg = f'No "request" or "websocket" argument on function "{func}"'
-            raise RuntimeError(msg)
 
-        if type_ == "websocket":
+def can_write_websocket(scopes: AbstractSet[str]) -> bool:
+    """Return whether ``scopes`` authorizes opening a duplex WebSocket."""
+    return any(
+        evt.permission is not None and evt.permission in scopes
+        for evt in events.client_evt_registry.values()
+    )
 
-            @functools.wraps(func)
-            async def websocket_wrapper(*args: _P.args, **kwargs: _P.kwargs) -> None:
-                websocket = kwargs.get(
-                    "websocket",
-                    args[idx] if idx < len(args) else None,
-                )
-                if isinstance(websocket, WebSocket):
-                    if not has_required_scope(websocket, scopes_list):
-                        await websocket.close()
-                    else:
-                        await func(*args, **kwargs)
-                else:
-                    msg = "Websocket object not provided as valid arg"
-                    raise TypeError(msg)
 
-            return websocket_wrapper
+def resolve_websocket_access(scopes: AbstractSet[str]) -> http_pb2.WebSocketAccess:
+    """Derive the wire ``WebSocketAccess`` level from effective ``scopes``."""
+    if not can_read_websocket(scopes):
+        return http_pb2.WEBSOCKET_ACCESS_NONE
 
-        if inspect.iscoroutinefunction(func):
+    if can_write_websocket(scopes):
+        return http_pb2.WEBSOCKET_ACCESS_DUPLEX
 
-            @functools.wraps(func)
-            async def async_wrapper(*args: _P.args, **kwargs: _P.kwargs) -> Any:
-                request = kwargs.get("request", args[idx] if idx < len(args) else None)
-                if isinstance(request, Request):
-                    if not has_required_scope(request, scopes_list):
-                        if redirect is not None:
-                            orig_request_qparam = urlencode({"next": str(request.url)})
-                            next_url = (
-                                f"{request.url_for(redirect)}?{orig_request_qparam}"
-                            )
-                            return RedirectResponse(
-                                url=next_url, status_code=HTTPStatusCodes.SEE_OTHER
-                            )
-                        raise HTTPException(status_code=status_code)
-                    return await func(*args, **kwargs)
-                msg = "Request object not provided as valid arg"
-                raise TypeError(msg)
-
-            return async_wrapper
-
-        @functools.wraps(func)
-        def sync_wrapper(*args: _P.args, **kwargs: _P.kwargs) -> Any:
-            request = kwargs.get("request", args[idx] if idx < len(args) else None)
-            if isinstance(request, Request):
-                if not has_required_scope(request, scopes_list):
-                    if redirect is not None:
-                        orig_request_qparam = urlencode({"next": str(request.url)})
-                        next_url = f"{request.url_for(redirect)}?{orig_request_qparam}"
-                        return RedirectResponse(
-                            url=next_url, status_code=HTTPStatusCodes.SEE_OTHER
-                        )
-                    raise HTTPException(status_code=status_code)
-                return func(*args, **kwargs)
-
-            msg = "Request object not provided as valid arg"
-            raise TypeError(msg)
-
-        return sync_wrapper
-
-    return decorator
+    return http_pb2.WEBSOCKET_ACCESS_SIMPLEX
 
 
 class PulsarityUser(BaseUser, ABC):
@@ -177,7 +117,7 @@ class PulsarityAuthenticatedUser(PulsarityUser):
 
 @final
 class PulsarityUnauthenticatedUser(PulsarityUser):
-    """An unauthenticated user."""
+    """An unauthenticated guest user."""
 
     __slots__ = ()
 
@@ -202,9 +142,128 @@ class PulsarityUnauthenticatedUser(PulsarityUser):
         return ""
 
 
+async def _apply_ws_scope_update(
+    conn: ManagedWebSocket,
+    new_scopes: frozenset[str],
+) -> None:
+    """Revoke or push updated scopes to an active WebSocket connection."""
+    still_allowed = can_read_websocket(new_scopes) and (
+        not conn.is_duplex or can_write_websocket(new_scopes)
+    )
+
+    if not still_allowed:
+        conn.revoke()
+        return
+
+    if new_scopes != conn.current_scopes:
+        conn.update_scopes(new_scopes)
+        await conn.notify_permissions_updated()
+
+
+@final
+class AuthScopeCache:
+    """In-memory cache of resolved user and guest permission scopes."""
+
+    __slots__ = ("_unauth_scopes", "_user_cache")
+
+    def __init__(self) -> None:
+        self._user_cache: dict[
+            UUID, tuple[PulsarityAuthenticatedUser, frozenset[str]]
+        ] = {}
+        self._unauth_scopes: frozenset[str] | None = None
+
+    def resolve_user_scopes(self, user: User) -> frozenset[str]:
+        """Compute effective scopes for a ``User`` with roles/permissions loaded."""
+        role_names = {role.name for role in user.roles}
+
+        if SYSTEM_ADMIN_ROLE in role_names:
+            return frozenset(ctx.permission_registry.specs.keys())
+
+        raw = {perm.value for role in user.roles for perm in role.permissions}
+        return ctx.permission_registry.resolve_scopes(raw)
+
+    async def get_user(
+        self,
+        auth_id: UUID,
+    ) -> tuple[PulsarityAuthenticatedUser, frozenset[str]] | None:
+        """Return cached ``(PulsarityAuthenticatedUser, scopes)`` or load from DB."""
+        if (cached := self._user_cache.get(auth_id)) is not None:
+            return cached
+
+        user = (
+            await User.get_or_none(auth_id=auth_id)
+            .prefetch_related("roles__permissions")
+            .only("id", "auth_id", "username", "first_name", "last_name")
+        )
+
+        if user is None:
+            return None
+
+        entry = (PulsarityAuthenticatedUser(user), self.resolve_user_scopes(user))
+        self._user_cache[auth_id] = entry
+        return entry
+
+    async def get_unauthenticated_scopes(self) -> frozenset[str]:
+        """Return cached effective scopes for the ``UNAUTHENTICATED`` role."""
+        if self._unauth_scopes is None:
+            role = await Role.get_or_none(name=UNAUTHENTICATED_ROLE).prefetch_related(
+                "permissions"
+            )
+            raw = (
+                {perm.value for perm in role.permissions} if role is not None else set()
+            )
+            self._unauth_scopes = ctx.permission_registry.resolve_scopes(raw)
+
+        return self._unauth_scopes
+
+    def invalidate_user(self, auth_id: UUID) -> None:
+        """Evict cached scopes for a single user."""
+        self._user_cache.pop(auth_id, None)
+
+    def invalidate_all(self) -> None:
+        """Evict all cached user and guest scopes."""
+        self._user_cache.clear()
+        self._unauth_scopes = None
+
+    async def sync_user_permissions(self, auth_id: UUID) -> None:
+        """Invalidate a user's cache entry and update or revoke active sockets."""
+        self.invalidate_user(auth_id)
+        active = [
+            conn
+            for conn in ctx.ws_conn_tracker.active_connections
+            if conn.auth_id == auth_id
+        ]
+
+        if not active:
+            return
+
+        entry = await self.get_user(auth_id)
+        new_scopes = entry[1] if entry is not None else frozenset()
+
+        for conn in active:
+            await _apply_ws_scope_update(conn, new_scopes)
+
+    async def sync_all_permissions(self) -> None:
+        """Invalidate all cached scopes and update or revoke active sockets."""
+        self.invalidate_all()
+        active = ctx.ws_conn_tracker.active_connections
+
+        if not active:
+            return
+
+        for conn in active:
+            if conn.auth_id is None:
+                new_scopes = await self.get_unauthenticated_scopes()
+            else:
+                entry = await self.get_user(conn.auth_id)
+                new_scopes = entry[1] if entry is not None else frozenset()
+
+            await _apply_ws_scope_update(conn, new_scopes)
+
+
 @final
 class PulsarityAuthBackend(AuthenticationBackend):
-    """Authentication middleware."""
+    """Authentication middleware resolving cached user or guest scopes."""
 
     __slots__ = ()
 
@@ -212,28 +271,23 @@ class PulsarityAuthBackend(AuthenticationBackend):
     async def authenticate(
         self, conn: HTTPConnection[State]
     ) -> tuple[AuthCredentials, BaseUser]:
-        """Checks session info to verify if the user is authenticated or not."""
+        """Resolve session user and expanded permission scopes for ``conn``."""
         if (uuid_hex := conn.session.get("auth_id")) is not None:
             user_uuid = UUID(hex=uuid_hex)
-            user: User | None = await User.get_authentication_by_uuid(user_uuid)
+            entry = await ctx.auth_cache.get_user(user_uuid)
 
-            if user is not None:  # ty: ignore[redundant-condition-strict]
-                return PulsarityCredentials(
-                    user.permissions,
-                ), PulsarityAuthenticatedUser(user)
+            if entry is not None:
+                auth_user, scopes = entry
+                return PulsarityCredentials(scopes), auth_user
 
-            User.get_authentication_by_uuid.cache_invalidate(user_uuid)
+            ctx.auth_cache.invalidate_user(user_uuid)
 
-        role = await Role.get(name="UNAUTHENTICATED").prefetch_related("permissions")
-        unauth_perms = {perm.value for perm in role.permissions}
-        return PulsarityCredentials(unauth_perms), PulsarityUnauthenticatedUser()
+        unauth_scopes = await ctx.auth_cache.get_unauthenticated_scopes()
+        return PulsarityCredentials(unauth_scopes), PulsarityUnauthenticatedUser()
 
 
 class PulsarityRequest(Request):
-    """Subclass of Starlette's Request class.
-
-    Used for typing hinting
-    """
+    """Subclass of Starlette's Request class for type hinting."""
 
     @property
     @override
@@ -247,10 +301,7 @@ class PulsarityRequest(Request):
 
 
 class PulsarityWebsocket(WebSocket):
-    """Subclass of Starlette's WebSocket class.
-
-    Used for typing hinting
-    """
+    """Subclass of Starlette's WebSocket class for type hinting."""
 
     @property
     @override

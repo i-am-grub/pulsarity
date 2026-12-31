@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
-from pulsarity._core.database import Permission, Role, SystemDefaultPerms, User
+from pulsarity._core.database import PermissionSpec, Role, SystemPerms, User
 from pulsarity._core.database import user as user_mod
+from pulsarity._core.database.role import SYSTEM_ADMIN_ROLE, UNAUTHENTICATED_ROLE
+from pulsarity._core.localization import LocalizationKey
 from pulsarity._core.utils import config as config_mod
 from pulsarity._core.utils.asyncio import (
     compute_pool_worker_count,
@@ -380,21 +382,15 @@ def test_resolve_client_ip(
 
 
 async def test_webserver_unauthorized(client: AsyncClient) -> None:
-    """Accessing a privileged route without logging in returns 401."""
-    response = await client.get("/pilots")
+    """Accessing an authenticated-only route without logging in returns 401."""
+    response = await client.get("/timers")
     assert response.status_code == HTTPStatusCodes.UNAUTHORIZED
 
 
 async def test_webserver_lack_permissions(client: AsyncClient) -> None:
     """Authenticated access without the required permission returns 403."""
-    permissions = [
-        permission
-        for permission in await Permission.all()
-        if permission.value != SystemDefaultPerms.READ_PILOTS
-    ]
-
     role = await Role.create(name="TEST")
-    await role.add_permissions(*permissions)
+    await role.set_permissions((SystemPerms.EVENTS_READ,))
 
     user = await User.create(username="foo")
     await user.roles.add(role)
@@ -412,6 +408,123 @@ async def test_webserver_lack_permissions(client: AsyncClient) -> None:
 
     pilots_resp = await client.get("/pilots")
     assert pilots_resp.status_code == HTTPStatusCodes.FORBIDDEN
+
+
+async def test_unauthenticated_guest_permissions_enforced_and_invalidated(
+    client: AsyncClient,
+) -> None:
+    """Guest routes allow UNAUTHENTICATED defaults and enforce edits immediately."""
+    assert (await client.get("/pilots")).status_code == HTTPStatusCodes.OK
+    assert (await client.get("/events")).status_code == HTTPStatusCodes.OK
+
+    unauth_role = await Role.get(name=UNAUTHENTICATED_ROLE)
+    await unauth_role.set_permissions((SystemPerms.EVENTS_READ,))
+
+    assert (await client.get("/pilots")).status_code == HTTPStatusCodes.FORBIDDEN
+    assert (await client.get("/events")).status_code == HTTPStatusCodes.OK
+
+
+async def test_auth_check_and_login_return_websocket_access_and_implied_scopes(
+    client: AsyncClient,
+) -> None:
+    """Auth payloads include implied permissions and derived WebSocketAccess."""
+    guest_resp = http_pb2.AuthenticatedResponse.FromString(
+        (await client.get("/auth-check")).content
+    )
+    assert guest_resp.userinfo.authenticated is False
+    assert guest_resp.userinfo.websocket_access == http_pb2.WEBSOCKET_ACCESS_SIMPLEX
+    assert set(guest_resp.userinfo.permissions) == {
+        SystemPerms.EVENTS_READ,
+        SystemPerms.PILOTS_READ,
+    }
+
+    # Removing all UNAUTHENTICATED permissions drops WS access to NONE
+    unauth_role = await Role.get(name=UNAUTHENTICATED_ROLE)
+    await unauth_role.set_permissions(())
+    guest_none = http_pb2.AuthenticatedResponse.FromString(
+        (await client.get("/auth-check")).content
+    )
+    assert guest_none.userinfo.websocket_access == http_pb2.WEBSOCKET_ACCESS_NONE
+
+    # User with timers:write gets timers:read implied and SIMPLEX WS access
+    tech_role = await Role.create(name="Hardware Tech")
+    await tech_role.set_permissions((SystemPerms.TIMERS_WRITE,))
+    tech_user = await User.create(username="tech")
+    await tech_user.roles.add(tech_role)
+    await User.update_user_password(tech_user.auth_id, "secret")
+
+    tech_login = http_pb2.LoginResponse.FromString(
+        (
+            await client.post(
+                "/login",
+                content=http_pb2.LoginRequest(
+                    username="tech", password="secret"
+                ).SerializeToString(),
+                headers=_PB_HEADER,
+            )
+        ).content
+    )
+    assert set(tech_login.userinfo.permissions) == {
+        SystemPerms.TIMERS_WRITE,
+        SystemPerms.TIMERS_READ,
+    }
+    assert tech_login.userinfo.websocket_access == http_pb2.WEBSOCKET_ACCESS_SIMPLEX
+
+    # Granting race:control adds implied read scopes and upgrades to DUPLEX
+    await tech_role.set_permissions((SystemPerms.RACE_CONTROL,))
+    check_after = http_pb2.AuthenticatedResponse.FromString(
+        (await client.get("/auth-check")).content
+    )
+    assert set(check_after.userinfo.permissions) == {
+        SystemPerms.RACE_CONTROL,
+        SystemPerms.EVENTS_READ,
+        SystemPerms.PILOTS_READ,
+    }
+    assert check_after.userinfo.websocket_access == http_pb2.WEBSOCKET_ACCESS_DUPLEX
+
+
+async def test_system_admin_resolves_dynamic_plugin_permissions(
+    authed_client: AsyncClient,
+) -> None:
+    """SYSTEM_ADMIN automatically receives dynamically registered plugin permissions."""
+    ctx.permission_registry.register(
+        PermissionSpec(
+            key="obs:manage",
+            domain="obs",
+            label_key=LocalizationKey("perm_events_read"),
+        )
+    )
+    ctx.auth_cache.invalidate_all()
+
+    resp = http_pb2.AuthenticatedResponse.FromString(
+        (await authed_client.get("/auth-check")).content
+    )
+    assert "obs:manage" in resp.userinfo.permissions
+    assert resp.userinfo.websocket_access == http_pb2.WEBSOCKET_ACCESS_DUPLEX
+
+
+async def test_role_permission_change_invalidates_cached_http_access(
+    client: AsyncClient,
+) -> None:
+    """Editing role permissions takes effect on the next HTTP request."""
+    role = await Role.create(name="Timer Viewer")
+    await role.set_permissions((SystemPerms.TIMERS_READ,))
+    user = await User.create(username="tviewer")
+    await user.roles.add(role)
+    await User.update_user_password(user.auth_id, "pw")
+
+    await client.post(
+        "/login",
+        content=http_pb2.LoginRequest(
+            username="tviewer", password="pw"
+        ).SerializeToString(),
+        headers=_PB_HEADER,
+    )
+    assert (await client.get("/timers")).status_code == HTTPStatusCodes.OK
+
+    await role.set_permissions(())
+    assert (await client.get("/timers")).status_code == HTTPStatusCodes.FORBIDDEN
+    _ = SYSTEM_ADMIN_ROLE
 
 
 async def test_webserver_authorized(authed_client: AsyncClient) -> None:

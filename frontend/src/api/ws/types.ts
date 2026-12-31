@@ -63,6 +63,9 @@ export type WorkerToClientMessage =
 	| {
 			readonly action: "event";
 			readonly payload: Uint8Array<ArrayBuffer>;
+	  }
+	| {
+			readonly action: "permissions_revoked";
 	  };
 
 /**

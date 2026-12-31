@@ -1,5 +1,6 @@
-import pulsarity._core._protobuf.ui_pb2 as _ui_pb2
+import ui_pb2 as _ui_pb2
 from google.protobuf.internal import containers as _containers
+from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
 from collections.abc import Iterable as _Iterable, Mapping as _Mapping
@@ -7,19 +8,32 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
+class WebSocketAccess(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    WEBSOCKET_ACCESS_UNSPECIFIED: _ClassVar[WebSocketAccess]
+    WEBSOCKET_ACCESS_NONE: _ClassVar[WebSocketAccess]
+    WEBSOCKET_ACCESS_SIMPLEX: _ClassVar[WebSocketAccess]
+    WEBSOCKET_ACCESS_DUPLEX: _ClassVar[WebSocketAccess]
+WEBSOCKET_ACCESS_UNSPECIFIED: WebSocketAccess
+WEBSOCKET_ACCESS_NONE: WebSocketAccess
+WEBSOCKET_ACCESS_SIMPLEX: WebSocketAccess
+WEBSOCKET_ACCESS_DUPLEX: WebSocketAccess
+
 class UserInfo(_message.Message):
-    __slots__ = ("authenticated", "auth_id", "username", "dispay_name", "permissions")
+    __slots__ = ("authenticated", "auth_id", "username", "dispay_name", "permissions", "websocket_access")
     AUTHENTICATED_FIELD_NUMBER: _ClassVar[int]
     AUTH_ID_FIELD_NUMBER: _ClassVar[int]
     USERNAME_FIELD_NUMBER: _ClassVar[int]
     DISPAY_NAME_FIELD_NUMBER: _ClassVar[int]
     PERMISSIONS_FIELD_NUMBER: _ClassVar[int]
+    WEBSOCKET_ACCESS_FIELD_NUMBER: _ClassVar[int]
     authenticated: bool
     auth_id: str
     username: str
     dispay_name: str
     permissions: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, authenticated: _Optional[bool] = ..., auth_id: _Optional[str] = ..., username: _Optional[str] = ..., dispay_name: _Optional[str] = ..., permissions: _Optional[_Iterable[str]] = ...) -> None: ...
+    websocket_access: WebSocketAccess
+    def __init__(self, authenticated: _Optional[bool] = ..., auth_id: _Optional[str] = ..., username: _Optional[str] = ..., dispay_name: _Optional[str] = ..., permissions: _Optional[_Iterable[str]] = ..., websocket_access: _Optional[_Union[WebSocketAccess, str]] = ...) -> None: ...
 
 class AuthenticatedResponse(_message.Message):
     __slots__ = ("status", "userinfo")

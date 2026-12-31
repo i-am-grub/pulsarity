@@ -17,6 +17,7 @@ import {
 } from "./types";
 
 export type WsEventDispatcher = (message: WebsocketEvent) => void;
+export type WsPermissionsRevokedHandler = () => void;
 
 const wsModeState = shallowRef<WebSocketModeType>(WebSocketMode.OFF);
 const wsConnectionStateRef = shallowRef<WebSocketConnectionStateType>(
@@ -24,6 +25,7 @@ const wsConnectionStateRef = shallowRef<WebSocketConnectionStateType>(
 );
 
 let eventDispatcher: WsEventDispatcher | null = null;
+let permissionsRevokedHandler: WsPermissionsRevokedHandler | null = null;
 
 /**
  * Active WebSocket access mode (`OFF`, `SIMPLEX`, or `DUPLEX`).
@@ -50,6 +52,16 @@ export const isDuplexConnected = computed(
  */
 export function setEventDispatcher(dispatcher: WsEventDispatcher | null): void {
 	eventDispatcher = dispatcher;
+}
+
+/**
+ * Register a callback invoked when the server closes the WebSocket with code
+ * 4403 due to revoked or insufficient permissions.
+ */
+export function setPermissionsRevokedHandler(
+	handler: WsPermissionsRevokedHandler | null,
+): void {
+	permissionsRevokedHandler = handler;
 }
 
 function applyStatus(
@@ -130,6 +142,9 @@ function createSharedWorkerTransport(): WsTransport {
 			case "event":
 				dispatchEventPayload(message.payload);
 				break;
+			case "permissions_revoked":
+				permissionsRevokedHandler?.();
+				break;
 			default:
 				assertNever(message);
 		}
@@ -196,6 +211,9 @@ function createDirectTransport(): WsTransport {
 		},
 		onEventPayload(payload) {
 			dispatchEventPayload(payload);
+		},
+		onPermissionsRevoked() {
+			permissionsRevokedHandler?.();
 		},
 	});
 

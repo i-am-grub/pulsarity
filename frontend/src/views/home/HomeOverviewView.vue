@@ -5,7 +5,7 @@
 	const eventName = "2026-06-14 Whoop Race at Generator";
 	const timerLogo = rhLogo;
 
-	//  v-if="authStore.hasPermission('read_events')"
+	//  v-if="authStore.hasPermission('events:read')"
 </script>
 
 <template>

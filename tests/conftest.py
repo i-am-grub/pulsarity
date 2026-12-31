@@ -21,6 +21,7 @@ from pulsarity._core.database import (
 )
 from pulsarity._core.database import user as user_mod
 from pulsarity._core.database.attributes import AttributeRegistry
+from pulsarity._core.database.permission import PermissionRegistry
 from pulsarity._core.events import EventBroker
 from pulsarity._core.localization import LocalizationRegistry
 from pulsarity._core.race.manager import RaceManager
@@ -32,7 +33,9 @@ from pulsarity._core.utils import config
 from pulsarity._core.utils.asyncio import create_compute_executor
 from pulsarity._core.utils.background import BackgroundTaskManager
 from pulsarity._core.utils.config import PulsarityConfig
+from pulsarity._core.utils.connections import WebsocketConnTracker
 from pulsarity._core.webserver import application
+from pulsarity._core.webserver._auth import AuthScopeCache
 from pulsarity._core.webserver._rate_limit import AuthRateLimiter
 from pulsarity._core.webserver.routes import auth as auth_routes
 from starsessions import CookieStore, JsonSerializer
@@ -63,6 +66,7 @@ async def authenticate_client(client: AsyncClient, auth_id_hex: str) -> None:
 # that run @register_ruleset / @register_timer succeed before fixtures execute.
 ctx.attribute_registry = AttributeRegistry()
 ctx.localization_registry = LocalizationRegistry()
+ctx.permission_registry = PermissionRegistry()
 ctx.ruleset_registry = RulesetRegistry()
 ctx.timer_registry = TimerRegistry()
 
@@ -74,14 +78,17 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     ctx.compute_executor = create_compute_executor()
     auth_routes.auth_rate_limiter = AuthRateLimiter()
     ctx.attribute_registry = AttributeRegistry()
+    ctx.auth_cache = AuthScopeCache()
     ctx.background_tasks = BackgroundTaskManager()
     ctx.event_broker = EventBroker()
     ctx.localization_registry = LocalizationRegistry()
+    ctx.permission_registry = PermissionRegistry()
     ctx.race_manager = RaceManager()
     ctx.ruleset_registry = RulesetRegistry()
     ctx.timer_manager = TimerInterfaceManager()
     ctx.timer_registry = TimerRegistry()
     ctx.ui_registry = UIRegistry()
+    ctx.ws_conn_tracker = WebsocketConnTracker()
     ctx.restart_app = False
     ctx.shutdown_app = asyncio.Event()
 
@@ -89,9 +96,10 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
 
     await ctx.background_tasks.shutdown(5)
     ctx.compute_executor.shutdown(wait=True)
-    User.get_authentication_by_uuid.cache_clear()
+    ctx.auth_cache.invalidate_all()
     ctx.attribute_registry.clear()
     ctx.localization_registry.clear()
+    ctx.permission_registry.clear()
     ctx.ruleset_registry.clear()
     ctx.timer_registry.clear()
     ctx.ui_registry.clear()

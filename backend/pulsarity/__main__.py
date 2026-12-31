@@ -19,6 +19,7 @@ from starlette.middleware.cors import CORSMiddleware
 import pulsarity
 from pulsarity._core import ctx
 from pulsarity._core.database.attributes import AttributeRegistry
+from pulsarity._core.database.permission import PermissionRegistry
 from pulsarity._core.events import EventBroker
 from pulsarity._core.localization import LocalizationRegistry
 from pulsarity._core.race.manager import RaceManager
@@ -30,6 +31,7 @@ from pulsarity._core.utils import config
 from pulsarity._core.utils.asyncio import create_compute_executor
 from pulsarity._core.utils.background import BackgroundTaskManager
 from pulsarity._core.webserver import application
+from pulsarity._core.webserver._auth import AuthScopeCache
 
 if TYPE_CHECKING:
     from starlette.types import ASGIApp
@@ -125,10 +127,12 @@ def main() -> None:
     Path("logs").mkdir(exist_ok=True)
 
     ctx.attribute_registry = AttributeRegistry()
+    ctx.auth_cache = AuthScopeCache()
     ctx.background_tasks = BackgroundTaskManager()
     ctx.compute_executor = create_compute_executor()
     ctx.event_broker = EventBroker()
     ctx.localization_registry = LocalizationRegistry()
+    ctx.permission_registry = PermissionRegistry()
     ctx.race_manager = RaceManager()
     ctx.ruleset_registry = RulesetRegistry()
     ctx.timer_manager = TimerInterfaceManager()

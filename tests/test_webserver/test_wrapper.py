@@ -468,3 +468,54 @@ async def test_endpoint_typed_coercion_error_status_codes(
     """Return 400 on bad scalar literals and 422 on non-finite or invalid values."""
     resp = await typed_wrapper_client.get(url)
     assert resp.status_code == expected_status
+
+
+async def test_endpoint_enforces_permissions_even_when_requires_auth_is_false() -> None:
+    """requires_auth=False still checks declared permissions with 403 FORBIDDEN."""
+
+    @endpoint("events:read", requires_auth=False)
+    async def _public_scoped() -> Response:
+        return Response("ok")
+
+    @endpoint("events:read", requires_auth=True)
+    async def _authed_scoped() -> Response:
+        return Response("ok")
+
+    inner_app = Starlette(
+        routes=[
+            Route("/guest-scoped", _public_scoped),
+            Route("/authed-scoped", _authed_scoped),
+        ]
+    )
+    active_auth: dict[str, Any] = {
+        "authenticated": False,
+        "scopes": frozenset(),
+    }
+
+    async def _attach_auth(scope: Any, receive: Any, send: Any) -> None:
+        scope["auth"] = type("_Auth", (), {"scopes": active_auth["scopes"]})()
+        scope["user"] = type(
+            "_User", (), {"is_authenticated": active_auth["authenticated"]}
+        )()
+        await inner_app(scope, receive, send)
+
+    transport = ASGITransport(app=_attach_auth)
+    async with AsyncClient(transport=transport, base_url="https://localhost") as client:
+        # Guest lacking events:read gets 403 on requires_auth=False, 401 on True
+        assert (
+            await client.get("/guest-scoped")
+        ).status_code == HTTPStatusCodes.FORBIDDEN
+        assert (
+            await client.get("/authed-scoped")
+        ).status_code == HTTPStatusCodes.UNAUTHORIZED
+
+        # Guest with events:read passes requires_auth=False, still 401 on True
+        active_auth["scopes"] = frozenset({"events:read"})
+        assert (await client.get("/guest-scoped")).status_code == HTTPStatusCodes.OK
+        assert (
+            await client.get("/authed-scoped")
+        ).status_code == HTTPStatusCodes.UNAUTHORIZED
+
+        # Authenticated user with events:read passes both
+        active_auth["authenticated"] = True
+        assert (await client.get("/authed-scoped")).status_code == HTTPStatusCodes.OK

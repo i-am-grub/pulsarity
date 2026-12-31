@@ -7,26 +7,31 @@ import {
 	resetPassword,
 	type HttpRequestOptions,
 	type UserInfo,
+	type WebSocketAccessLevel,
 } from "@/api/http";
 import { setWebsocketMode } from "@/api/ws/client";
 import { WebSocketMode, type WebSocketModeType } from "@/api/ws/types";
 import { isAbortError } from "@/composables/useAsyncAction";
 
+const WS_ACCESS_MODE_MAP = {
+	none: WebSocketMode.OFF,
+	simplex: WebSocketMode.SIMPLEX,
+	duplex: WebSocketMode.DUPLEX,
+} as const satisfies Record<WebSocketAccessLevel, WebSocketModeType>;
+
 /**
- * Derive the WebSocket connection mode from the user's permission set.
+ * Derive the WebSocket connection mode from the server-computed access level.
  *
  * Note: The server enforces actual connection permissions; this only selects
  * the client mode to request.
  */
 export function resolveWebSocketMode(
-	permissions: ReadonlySet<string>,
+	access: WebSocketAccessLevel | null | undefined,
 ): WebSocketModeType {
-	if (!permissions.has("read_websocket")) {
+	if (access === null || access === undefined) {
 		return WebSocketMode.OFF;
 	}
-	return permissions.has("write_websocket")
-		? WebSocketMode.DUPLEX
-		: WebSocketMode.SIMPLEX;
+	return WS_ACCESS_MODE_MAP[access];
 }
 
 /**
@@ -54,7 +59,7 @@ export const useAuthenticationStore = defineStore("authStore", () => {
 	function applySession(nextUser: UserInfo | null, resetRequired: boolean) {
 		userState.value = nextUser;
 		passwordResetRequiredState.value = resetRequired;
-		setWebsocketMode(resolveWebSocketMode(permissions.value));
+		setWebsocketMode(resolveWebSocketMode(nextUser?.websocketAccess));
 	}
 
 	/**

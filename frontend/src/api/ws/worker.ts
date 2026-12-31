@@ -80,6 +80,12 @@ const connection = createWebSocketConnection({
 			payload,
 		});
 	},
+	onPermissionsRevoked() {
+		for (const state of ports.values()) {
+			state.mode = WebSocketMode.OFF;
+		}
+		broadcast({ action: "permissions_revoked" });
+	},
 });
 
 function syncEffectiveMode(): void {

@@ -5,6 +5,7 @@ import {
 	LoginRequestSchema,
 	LoginResponseSchema,
 	ResetPasswordRequestSchema,
+	WebSocketAccess,
 } from "@/protobuf/http_pb";
 import { authCheck, loginUser, logoutUser, resetPassword } from "./auth";
 import { HttpErrorCode } from "./client";
@@ -33,7 +34,8 @@ describe("HTTP auth API", () => {
 					authId: "a-1",
 					username: "ace",
 					dispayName: "Ace Pilot",
-					permissions: ["read_websocket", "write_websocket"],
+					permissions: ["events:read", "pilots:write"],
+					websocketAccess: WebSocketAccess.WEBSOCKET_ACCESS_DUPLEX,
 				},
 			}),
 		);
@@ -46,7 +48,8 @@ describe("HTTP auth API", () => {
 				authId: "a-1",
 				username: "ace",
 				displayName: "Ace Pilot",
-				permissions: ["read_websocket", "write_websocket"],
+				permissions: ["events:read", "pilots:write"],
+				websocketAccess: "duplex",
 			},
 		});
 	});
@@ -76,9 +79,33 @@ describe("HTTP auth API", () => {
 				username: "",
 				displayName: "",
 				permissions: [],
+				websocketAccess: "none",
 			},
 		});
 	});
+
+	it.each<{ wire: WebSocketAccess; expected: string }>([
+		{ wire: WebSocketAccess.WEBSOCKET_ACCESS_UNSPECIFIED, expected: "none" },
+		{ wire: WebSocketAccess.WEBSOCKET_ACCESS_NONE, expected: "none" },
+		{ wire: WebSocketAccess.WEBSOCKET_ACCESS_SIMPLEX, expected: "simplex" },
+		{ wire: WebSocketAccess.WEBSOCKET_ACCESS_DUPLEX, expected: "duplex" },
+		{ wire: 99 as WebSocketAccess, expected: "none" },
+	])(
+		"authCheck maps WebSocketAccess $wire to $expected",
+		async ({ wire, expected }) => {
+			const encoded = toBinary(
+				AuthenticatedResponseSchema,
+				create(AuthenticatedResponseSchema, {
+					status: true,
+					userinfo: { websocketAccess: wire },
+				}),
+			);
+			fetchMock.mockResolvedValueOnce(protobufResponse(encoded));
+
+			const result = await authCheck();
+			expect(result.user?.websocketAccess).toBe(expected);
+		},
+	);
 
 	it("loginUser encodes credentials and decodes LoginResponse", async () => {
 		const responseBytes = toBinary(
@@ -90,7 +117,8 @@ describe("HTTP auth API", () => {
 					authId: "a-2",
 					username: "admin",
 					dispayName: "Administrator",
-					permissions: ["read_websocket"],
+					permissions: ["events:read"],
+					websocketAccess: WebSocketAccess.WEBSOCKET_ACCESS_SIMPLEX,
 				},
 			}),
 		);
@@ -105,7 +133,8 @@ describe("HTTP auth API", () => {
 				authId: "a-2",
 				username: "admin",
 				displayName: "Administrator",
-				permissions: ["read_websocket"],
+				permissions: ["events:read"],
+				websocketAccess: "simplex",
 			},
 		});
 

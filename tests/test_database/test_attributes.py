@@ -12,7 +12,7 @@ from pulsarity._core.database import (
     PilotAttribute,
     RaceEvent,
     SystemAttribute,
-    SystemDefaultPerms,
+    SystemPerms,
 )
 from pulsarity._core.fields import (
     FieldChoice,
@@ -105,8 +105,8 @@ def test_registration_validation_and_metadata() -> None:
     info = ctx.attribute_registry.get_entity_schema(EntityTarget.PILOT, "multigp.sync")
     assert info.fields["mgp_id"].options.unique is True
     assert info.fields["mgp_id"].options.visibility is FieldVisibility.READ_ONLY
-    assert info.fields["mgp_id"].read_permission == SystemDefaultPerms.READ_PILOTS
-    assert info.fields["mgp_id"].write_permission == SystemDefaultPerms.WRITE_PILOTS
+    assert info.fields["mgp_id"].read_permission == SystemPerms.PILOTS_READ
+    assert info.fields["mgp_id"].write_permission == SystemPerms.PILOTS_WRITE
     assert info.fields["active"].options.visibility is FieldVisibility.EDITABLE
 
     registered_sys = register_system_fields(
@@ -118,9 +118,7 @@ def test_registration_validation_and_metadata() -> None:
     sys_info = ctx.attribute_registry.get_system_schema("multigp.sync")
     assert sys_info.fields["api_key"].read_permission == "custom.read"
     assert sys_info.fields["api_key"].write_permission == "custom.write"
-    assert (
-        sys_info.fields["enabled"].read_permission == SystemDefaultPerms.SYSTEM_CONTROL
-    )
+    assert sys_info.fields["enabled"].read_permission == SystemPerms.SYSTEM_CONTROL
 
     # Duplicate registrations fail
     with pytest.raises(RuntimeError, match="already registered"):

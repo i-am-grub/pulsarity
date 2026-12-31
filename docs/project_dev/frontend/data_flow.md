@@ -64,7 +64,9 @@ Real-time server events and client updates flow through `frontend/src/api/ws/`
     discriminated unions, and `resolveEffectiveMode()`.
 -   `connection.ts`: Reusable WebSocket state machine managing `/api/ws/simplex`
     and `/api/ws/duplex`, capped exponential backoff with jitter (1 s to 30 s),
-    clean mode switching, and `EVENT_HEARTBEAT` filtering.
+    clean mode switching, `EVENT_HEARTBEAT` filtering, and handling close code
+    `4403` (`PERMISSIONS_REVOKED`) by resetting to `OFF` and triggering a session
+    re-check instead of reconnecting.
 -   `worker.ts`: `SharedWorker` host that shares a single WebSocket connection
     across browser tabs, resolves the active mode as the highest privilege
     requested across open tabs (`DUPLEX > SIMPLEX > OFF`), and prunes closed or

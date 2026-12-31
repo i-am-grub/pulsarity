@@ -9,6 +9,7 @@ import {
 	logoutUser,
 	resetPassword,
 	type UserInfo,
+	type WebSocketAccessLevel,
 } from "@/api/http";
 import { setWebsocketMode } from "@/api/ws/client";
 import { WebSocketMode, type WebSocketModeType } from "@/api/ws/types";
@@ -41,7 +42,8 @@ function makeUser(overrides: Partial<UserInfo> = {}): UserInfo {
 		authId: "u-1",
 		username: "viewer",
 		displayName: "Viewer",
-		permissions: ["read_websocket"],
+		permissions: ["events:read"],
+		websocketAccess: "simplex",
 		...overrides,
 	};
 }
@@ -53,60 +55,36 @@ function createAbortError(): DOMException {
 describe("resolveWebSocketMode", () => {
 	it.each<{
 		label: string;
-		permissions: readonly string[];
+		access: WebSocketAccessLevel | null | undefined;
 		expected: WebSocketModeType;
 	}>([
 		{
-			label: "empty permissions",
-			permissions: [],
+			label: "null access",
+			access: null,
 			expected: WebSocketMode.OFF,
 		},
 		{
-			label: "unrelated permissions only",
-			permissions: ["admin", "manage_race"],
+			label: "undefined access",
+			access: undefined,
 			expected: WebSocketMode.OFF,
 		},
 		{
-			label: "write_websocket without read_websocket",
-			permissions: ["write_websocket"],
+			label: "none access",
+			access: "none",
 			expected: WebSocketMode.OFF,
 		},
 		{
-			label: "case-mismatched permission key",
-			permissions: ["READ_WEBSOCKET", "WRITE_WEBSOCKET"],
-			expected: WebSocketMode.OFF,
-		},
-		{
-			label: "whitespace-padded permission key",
-			permissions: ["read_websocket "],
-			expected: WebSocketMode.OFF,
-		},
-		{
-			label: "read_websocket only",
-			permissions: ["read_websocket"],
+			label: "simplex access",
+			access: "simplex",
 			expected: WebSocketMode.SIMPLEX,
 		},
 		{
-			label: "read_websocket with unrelated permissions",
-			permissions: ["admin", "read_websocket"],
-			expected: WebSocketMode.SIMPLEX,
-		},
-		{
-			label: "read_websocket and write_websocket",
-			permissions: ["read_websocket", "write_websocket"],
+			label: "duplex access",
+			access: "duplex",
 			expected: WebSocketMode.DUPLEX,
 		},
-		{
-			label: "read_websocket, write_websocket, and unrelated permissions",
-			permissions: ["admin", "write_websocket", "read_websocket"],
-			expected: WebSocketMode.DUPLEX,
-		},
-	])("returns expected mode for $label", ({ permissions, expected }) => {
-		const permissionSet = new Set(permissions);
-		const snapshot = Array.from(permissionSet);
-
-		expect(resolveWebSocketMode(permissionSet)).toBe(expected);
-		expect(Array.from(permissionSet)).toStrictEqual(snapshot);
+	])("returns expected mode for $label", ({ access, expected }) => {
+		expect(resolveWebSocketMode(access)).toBe(expected);
 	});
 });
 
@@ -123,7 +101,8 @@ describe("useAuthenticationStore", () => {
 				authId: "u-2",
 				username: "admin",
 				displayName: "Admin",
-				permissions: ["read_websocket", "write_websocket"],
+				permissions: ["events:read", "race:control"],
+				websocketAccess: "duplex",
 			}),
 		});
 
@@ -134,7 +113,7 @@ describe("useAuthenticationStore", () => {
 		expect(store.authId).toBe("u-2");
 		expect(store.username).toBe("admin");
 		expect(store.displayName).toBe("Admin");
-		expect(store.hasPermission("write_websocket")).toBe(true);
+		expect(store.hasPermission("race:control")).toBe(true);
 		expect(store.hasPermission("nonexistent")).toBe(false);
 		expect(mockedSetWebsocketMode).toHaveBeenCalledWith(WebSocketMode.DUPLEX);
 	});
@@ -179,7 +158,8 @@ describe("useAuthenticationStore", () => {
 	it("clears passwordResetRequired and refreshes session on runPasswordReset", async () => {
 		const store = useAuthenticationStore();
 		const admin = makeUser({
-			permissions: ["read_websocket", "write_websocket"],
+			permissions: ["events:read", "race:control"],
+			websocketAccess: "duplex",
 		});
 		mockedLoginUser.mockResolvedValueOnce({
 			passwordResetRequired: true,
@@ -284,7 +264,8 @@ describe("useAuthenticationStore", () => {
 		mockedLoginUser.mockResolvedValueOnce({
 			passwordResetRequired: true,
 			user: makeUser({
-				permissions: ["read_websocket", "write_websocket"],
+				permissions: ["events:read", "race:control"],
+				websocketAccess: "duplex",
 			}),
 		});
 		await store.runLoginUser("admin", "pw");

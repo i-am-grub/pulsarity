@@ -13,7 +13,7 @@ than importing `_core` directly.
 | `timing_interface/timer_interface.py` (`TimerInterface`, `TimerEmitter`, `TimerMeta`, `FullLapData`, `FullSignalData`) | Internal | `asyncio`-native `Protocol` contract, `@timer_action` / `@node_action` decorators, `ConnectionStatus`, and ordered frozen records |
 | `timing_interface/registry.py` (`TimerRegistry`, `RegisteredTimerSpec`, `register_timer`) | Internal | Structural registration (`ctx.timer_registry`), `TimerMeta` / `@field_schema` validation, and `@timer_action` / `@node_action` indexing |
 | `timing_interface/timer_manager.py` (`TimerInterfaceManager`, `_TimerSink`) | Internal | Contiguous `0..N-1` track indexing, per-instance `_TimerSink` dispatch, live UI binding lifecycle, and lifecycle error isolation |
-| `timing_interface/_ui_bindings.py` (`TIMERS_PAGE_NAME`, `TimerBindingContext`, `TimerUIBinding`, `sync_timers_page_order`) | Internal | Owns per-timer depth-0/1 `LiveSchemaBinding`s, coalesced async node rebuilds, and `"timers"` page ordering under `SystemDefaultPerms.WRITE_TIMERS` |
+| `timing_interface/_ui_bindings.py` (`TIMERS_PAGE_NAME`, `TimerBindingContext`, `TimerUIBinding`, `sync_timers_page_order`) | Internal | Owns per-timer depth-0/1 `LiveSchemaBinding`s, coalesced async node rebuilds, and `"timers"` page ordering under `SystemPerms.TIMERS_WRITE` |
 | `pulsarity.api.timing` | Public | Re-exports the timing contract, `ConnectionStatus`, schema bases, emitter, and action decorators for plugins (pair with `pulsarity.api.fields` for `@field_schema` declarations) |
 
 ```mermaid
@@ -90,7 +90,7 @@ flowchart LR
     -   After `await instance.start()` succeeds, `create_timer()` projects a
         depth-0 `LiveSchemaBinding` for `timer_settings` + `timer_actions` and
         depth-1 child `LiveSchemaBinding`s for each node in `nodes` +
-        `node_actions`, all guarded by `SystemDefaultPerms.WRITE_TIMERS` and
+        `node_actions`, all guarded by `SystemPerms.TIMERS_WRITE` and
         mapped to the `"timers"` page. Binding failures roll back cleanly and
         shut down the timer with zero UI store leaks.
     -   `_on_settings_changed` syncs updated `timer_settings` into live fields,

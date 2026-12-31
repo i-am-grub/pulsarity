@@ -47,6 +47,7 @@ function makeUser(overrides: Partial<UserInfo> = {}): UserInfo {
 		username: "pilot",
 		displayName: "Ace Pilot",
 		permissions: [],
+		websocketAccess: "none",
 		...overrides,
 	};
 }

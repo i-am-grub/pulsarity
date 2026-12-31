@@ -5,7 +5,7 @@ from starlette.routing import BaseRoute, Route
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.fields import has_dynamic_choices, resolve_schema_choices
 from pulsarity._core.user_interface.projection import SchemaFormProjection
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
@@ -22,7 +22,7 @@ from pulsarity._core.webserver.routes._wrapper import (
 )
 
 
-@endpoint(SystemDefaultPerms.READ_TIMERS)
+@endpoint(SystemPerms.TIMERS_READ)
 async def get_registered_timers() -> Response:
     """List metadata for all registered `TimerInterface` types."""
     timers = (
@@ -41,7 +41,7 @@ async def get_registered_timers() -> Response:
     return ProtobufResponse(http_pb2.RegisteredTimers(timers=timers))
 
 
-@endpoint(SystemDefaultPerms.READ_TIMERS, path_model=UidParams)
+@endpoint(SystemPerms.TIMERS_READ, path_model=UidParams)
 async def get_timer_config_form(path: UidParams) -> Response:
     """Project a registered timer's `TimerConfig` schema into a `UIFormSchema`."""
     try:
@@ -61,7 +61,7 @@ async def get_timer_config_form(path: UidParams) -> Response:
     return ProtobufResponse(form.to_message())
 
 
-@endpoint(SystemDefaultPerms.READ_TIMERS)
+@endpoint(SystemPerms.TIMERS_READ)
 async def get_active_timers() -> Response:
     """List snapshots of all active timer instances in track order."""
     timers = []
@@ -82,7 +82,7 @@ async def get_active_timers() -> Response:
     return ProtobufResponse(http_pb2.ActiveTimers(timers=timers))
 
 
-@endpoint(SystemDefaultPerms.WRITE_TIMERS, request_model=CreateTimerRequest)
+@endpoint(SystemPerms.TIMERS_WRITE, request_model=CreateTimerRequest)
 async def create_timer(request: CreateTimerRequest) -> Response:
     """Validate timer configuration atomically and start a new timer instance."""
     try:
@@ -113,7 +113,7 @@ async def create_timer(request: CreateTimerRequest) -> Response:
     )
 
 
-@endpoint(SystemDefaultPerms.WRITE_TIMERS, path_model=TimerIdParams)
+@endpoint(SystemPerms.TIMERS_WRITE, path_model=TimerIdParams)
 async def remove_timer(path: TimerIdParams) -> Response:
     """Decommission and remove an active timer instance."""
     try:
@@ -124,7 +124,7 @@ async def remove_timer(path: TimerIdParams) -> Response:
     return Response(status_code=HTTPStatusCodes.NO_CONTENT)
 
 
-@endpoint(SystemDefaultPerms.WRITE_TIMERS, request_model=ReorderTimersRequest)
+@endpoint(SystemPerms.TIMERS_WRITE, request_model=ReorderTimersRequest)
 async def reorder_timers(request: ReorderTimersRequest) -> Response:
     """Reorder active timer instances."""
     try:

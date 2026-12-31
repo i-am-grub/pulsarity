@@ -1,21 +1,29 @@
-"""ORM classes for Role data."""
+"""ORM classes and invariants for Role data."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final, override
 
 from tortoise import fields
 from tortoise.models import Model
 
+from pulsarity._core import ctx
 from pulsarity._core.database._base import PulsarityBase
-from pulsarity._core.database.permission import Permission, SystemDefaultPerms
+from pulsarity._core.database.permission import Permission, SystemPerms
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from tortoise.backends.base.client import BaseDBAsyncClient
+
     from pulsarity._core.database.user import User
+
+SYSTEM_ADMIN_ROLE: Final[str] = "SYSTEM_ADMIN"
+UNAUTHENTICATED_ROLE: Final[str] = "UNAUTHENTICATED"
 
 
 class Role(PulsarityBase):
-    """Role for the application."""
+    """Role grouping permissions assignable to users."""
 
     class Meta(Model.Meta):
         """Tortoise ORM metadata."""
@@ -24,59 +32,126 @@ class Role(PulsarityBase):
         table = "role"
 
     name = fields.CharField(max_length=64, unique=True)
-    """Name of role"""
+    """Unique name of the role."""
     users: fields.ManyToManyRelation[User]
-    """Users role is assigned to"""
+    """Users assigned to this role."""
     permissions: fields.ManyToManyRelation[Permission] = fields.ManyToManyField(
         "system.Permission",
         related_name="roles",
         through="role_permission",
     )
-    """Permissions granted to a role"""
+    """Permissions granted to this role."""
     persistent = fields.BooleanField(default=False)
-    """Entry is persistent in database"""
+    """Whether this role is a protected built-in system role."""
 
     async def get_permissions(self) -> set[str]:
-        """Gets the permissions for the role.
+        """Return the set of permission keys directly assigned to this role.
 
-        Should be ran while the database session is still active.
-
-        Returns:
-            The set of permissions
+        Should be run while the database session is active.
         """
         return set(await self.permissions.all().values_list("value", flat=True))
 
-    async def add_permissions(self, *permissions: Permission) -> None:
-        """Set the permissions for a role. Overwrites any previous values.
+    async def set_permissions(self, perm_keys: Iterable[str]) -> None:
+        """Replace the permissions granted to this role with validation.
 
         Args:
-            permissions: The permission(s) to set
+            perm_keys: Permission identifier strings to assign to this role.
+
+        Raises:
+            ValueError: If attempting to modify ``SYSTEM_ADMIN``, if any key is
+                not registered in ``ctx.permission_registry``, or if assigning a
+                disallowed permission to ``UNAUTHENTICATED``.
         """
+        if self.name == SYSTEM_ADMIN_ROLE:
+            msg = f"{SYSTEM_ADMIN_ROLE} permissions cannot be modified"
+            raise ValueError(msg)
+
+        keys = set(perm_keys)
+        specs = ctx.permission_registry.specs
+        unknown = keys - specs.keys()
+
+        if unknown:
+            msg = f"Unknown permission(s): {sorted(unknown)}"
+            raise ValueError(msg)
+
+        if self.name == UNAUTHENTICATED_ROLE:
+            disallowed = sorted(
+                key for key in keys if not specs[key].allow_unauthenticated
+            )
+
+            if disallowed:
+                msg = (
+                    f"Permissions not allowed for {UNAUTHENTICATED_ROLE}: {disallowed}"
+                )
+                raise ValueError(msg)
+
+        perms = await Permission.filter(value__in=keys) if keys else []
         await self.permissions.clear()
-        await self.permissions.add(*permissions)
+
+        if perms:
+            await self.permissions.add(*perms)
+
+        await ctx.auth_cache.sync_all_permissions()
+
+    async def rename(self, new_name: str) -> None:
+        """Rename a non-persistent role.
+
+        Args:
+            new_name: Replacement unique role name.
+
+        Raises:
+            ValueError: If this role is persistent or ``new_name`` is blank.
+        """
+        if self.persistent:
+            msg = f"Persistent role '{self.name}' cannot be renamed"
+            raise ValueError(msg)
+
+        cleaned = new_name.strip()
+
+        if not cleaned:
+            msg = "Role name must not be empty"
+            raise ValueError(msg)
+
+        self.name = cleaned
+        await self.save()
+
+    @override
+    async def delete(self, using_db: BaseDBAsyncClient | None = None) -> None:
+        """Delete a non-persistent role and synchronize active user scopes.
+
+        Raises:
+            ValueError: If this role is persistent.
+        """
+        if self.persistent:
+            msg = f"Persistent role '{self.name}' cannot be deleted"
+            raise ValueError(msg)
+
+        await super().delete(using_db=using_db)
+        await ctx.auth_cache.sync_all_permissions()
 
     @classmethod
-    async def verify_persistant(cls) -> None:
-        """Verify all system roles are in the user database."""
-        admin_role, _ = await cls.get_or_create(name="SYSTEM_ADMIN", persistent=True)
+    async def verify_persistent(cls) -> None:
+        """Ensure built-in ``SYSTEM_ADMIN`` and ``UNAUTHENTICATED`` roles exist."""
+        admin_role, _ = await cls.get_or_create(
+            name=SYSTEM_ADMIN_ROLE,
+            persistent=True,
+        )
+        all_permissions = await Permission.all()
 
-        permissions = await Permission.all()
-
-        await admin_role.permissions.add(*permissions)
+        if all_permissions:
+            await admin_role.permissions.add(*all_permissions)
 
         unauth_role, created = await cls.get_or_create(
-            name="UNAUTHENTICATED",
+            name=UNAUTHENTICATED_ROLE,
             persistent=True,
         )
 
         if created:
-            perm_values = [
-                SystemDefaultPerms.READ_PILOTS,
-                SystemDefaultPerms.READ_EVENTS,
-                SystemDefaultPerms.READ_RACECLASS,
-                SystemDefaultPerms.READ_ROUND,
-                SystemDefaultPerms.READ_HEAT,
-                SystemDefaultPerms.READ_WEBSOCKET,
-            ]
-            permissions = await Permission.filter(value__in=perm_values)
-            await unauth_role.permissions.add(*permissions)
+            perm_values = (
+                SystemPerms.EVENTS_READ,
+                SystemPerms.PILOTS_READ,
+            )
+            default_perms = await Permission.filter(value__in=perm_values)
+
+            if default_perms:
+                await unauth_role.permissions.add(*default_perms)

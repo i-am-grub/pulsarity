@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, override
 
 import pytest
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events._base import (
     ClientEventData,
     EvtPriority,
@@ -24,17 +24,17 @@ if TYPE_CHECKING:
 def _isolated_unspecified_event_id() -> Generator[EventID]:
     """Reserve EVENT_UNSPECIFIED for test-only events and restore registries after."""
     test_id = EventID.EVENT_UNSPECIFIED
-    had_server = test_id in server_evt_registry
+    had_server = server_evt_registry.get(test_id)
     prev_client = client_evt_registry.get(test_id)
-    server_evt_registry.discard(test_id)
+    server_evt_registry.pop(test_id, None)
     client_evt_registry.pop(test_id, None)
     try:
         yield test_id
     finally:
-        if had_server:
-            server_evt_registry.add(test_id)
+        if had_server is not None:
+            server_evt_registry[test_id] = had_server
         else:
-            server_evt_registry.discard(test_id)
+            server_evt_registry.pop(test_id, None)
         if prev_client is not None:
             client_evt_registry[test_id] = prev_client
         else:
@@ -70,10 +70,11 @@ def test_server_event_ordering_and_protobuf_caching(
     class _SampleServerEvent(ServerEventData):
         event_id = test_id
         priority = EvtPriority.MEDIUM
-        permission = SystemDefaultPerms.READ_WEBSOCKET
+        permission = None
 
     evt1 = _SampleServerEvent()
     evt2 = _SampleServerEvent()
+    assert evt1.is_authorized(frozenset()) is True
     assert evt1 < evt2
     assert not (evt2 < evt1)
     assert evt1.to_callback_data() == {"uuid": evt1.uuid}
@@ -99,7 +100,7 @@ def test_server_event_decorator_rejects_duplicate_id(
     class _FirstServerEvent(ServerEventData):
         event_id = test_id
         priority = EvtPriority.MEDIUM
-        permission = SystemDefaultPerms.READ_WEBSOCKET
+        permission = SystemPerms.EVENTS_READ
 
     with pytest.raises(ValueError, match="already registered"):
 
@@ -107,7 +108,7 @@ def test_server_event_decorator_rejects_duplicate_id(
         class _DuplicateServerEvent(ServerEventData):
             event_id = test_id
             priority = EvtPriority.LOW
-            permission = SystemDefaultPerms.READ_WEBSOCKET
+            permission = SystemPerms.EVENTS_READ
 
 
 def test_server_event_decorator_rejects_non_subclass(
@@ -132,7 +133,7 @@ def test_client_event_decorator_registers_and_parses_ws_event(
     @client_event
     class _SampleClientEvent(ClientEventData):
         event_id = test_id
-        permission = SystemDefaultPerms.WRITE_WEBSOCKET
+        permission = SystemPerms.RACE_CONTROL
 
         @override
         async def execute(self) -> None:
@@ -160,7 +161,7 @@ def test_client_event_decorator_rejects_duplicate_id(
     @client_event
     class _FirstClientEvent(ClientEventData):
         event_id = test_id
-        permission = SystemDefaultPerms.WRITE_WEBSOCKET
+        permission = SystemPerms.RACE_CONTROL
 
         @override
         async def execute(self) -> None:
@@ -171,7 +172,7 @@ def test_client_event_decorator_rejects_duplicate_id(
         @client_event
         class _DuplicateClientEvent(ClientEventData):
             event_id = test_id
-            permission = SystemDefaultPerms.WRITE_WEBSOCKET
+            permission = SystemPerms.RACE_CONTROL
 
             @override
             async def execute(self) -> None:

@@ -8,7 +8,6 @@ import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2, ui_pb2
 from pulsarity._core.database import Permission, RaceFormat, Role, RulesetField, User
-from pulsarity._core.database.permission import SystemDefaultPerms
 from pulsarity._core.fields import (
     FieldChoice,
     FieldSchema,
@@ -52,6 +51,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from httpx2 import AsyncClient
+    from pulsarity._core.database.permission import SystemPerms
     from pulsarity._core.fields import FieldValue
     from pulsarity._core.timing_interface.timer_interface import FullLapData
 
@@ -208,12 +208,12 @@ class _DemoRuleset:
 
 
 async def _login_restricted_user(
-    client: AsyncClient, permissions: Sequence[SystemDefaultPerms]
+    client: AsyncClient, permissions: Sequence[SystemPerms]
 ) -> None:
-    """Create and authenticate a user with only `AUTHENTICATED` plus `permissions`."""
+    """Create and authenticate a user with only `permissions`."""
     role = await Role.create(name=f"role-{uuid.uuid4().hex[:8]}")
 
-    for perm_val in (SystemDefaultPerms.AUTHENTICATED, *permissions):
+    for perm_val in permissions:
         perm = await Permission.get(value=perm_val)
         await role.permissions.add(perm)
 

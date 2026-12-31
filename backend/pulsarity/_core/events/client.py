@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events._base import ClientEventData, client_event
 from pulsarity._core.events.server import SystemHeartBeat
 
@@ -15,7 +15,7 @@ class ClientHeartbeat(ClientEventData):
     """Client heartbeat."""
 
     event_id = EventID.EVENT_HEARTBEAT
-    permission = SystemDefaultPerms.WRITE_WEBSOCKET
+    permission = None
 
     @override
     async def execute(self):
@@ -29,7 +29,7 @@ class ClientServerShutdown(ClientEventData):
     """Client commanded system shutdown."""
 
     event_id = EventID.EVENT_SHUTDOWN
-    permission = SystemDefaultPerms.SYSTEM_CONTROL
+    permission = SystemPerms.SYSTEM_CONTROL
 
     @override
     async def execute(self):
@@ -41,7 +41,7 @@ class ClientServerRestart(ClientEventData):
     """Client commanded system restart."""
 
     event_id = EventID.EVENT_RESTART
-    permission = SystemDefaultPerms.SYSTEM_CONTROL
+    permission = SystemPerms.SYSTEM_CONTROL
 
     @override
     async def execute(self):
@@ -54,7 +54,7 @@ class ClientScheduleRace(ClientEventData):
     """Client commanded race schedule."""
 
     event_id = EventID.EVENT_RACE_SCHEDULE
-    permission = SystemDefaultPerms.RACE_CONTROL
+    permission = SystemPerms.RACE_CONTROL
 
     @override
     async def execute(self) -> None:
@@ -66,7 +66,7 @@ class ClientStopRace(ClientEventData):
     """Client commanded race stop."""
 
     event_id = EventID.EVENT_RACE_STOP
-    permission = SystemDefaultPerms.RACE_CONTROL
+    permission = SystemPerms.RACE_CONTROL
 
     @override
     async def execute(self) -> None:
@@ -78,7 +78,7 @@ class ClientPilotAdd(ClientEventData):
     """Client commanded pilot add."""
 
     event_id = EventID.EVENT_PILOT_ADD
-    permission = SystemDefaultPerms.WRITE_PILOTS
+    permission = SystemPerms.PILOTS_WRITE
 
     pilot_id: int
 
@@ -98,7 +98,7 @@ class ClientPilotAlter(ClientEventData):
     """Client commanded pilot alter."""
 
     event_id = EventID.EVENT_PILOT_ALTER
-    permission = SystemDefaultPerms.WRITE_PILOTS
+    permission = SystemPerms.PILOTS_WRITE
 
     pilot_id: int
 
@@ -118,7 +118,7 @@ class ClientPilotDelete(ClientEventData):
     """Client commanded pilot delete event."""
 
     event_id = EventID.EVENT_PILOT_DELETE
-    permission = SystemDefaultPerms.WRITE_PILOTS
+    permission = SystemPerms.PILOTS_WRITE
 
     pilot_id: int
 

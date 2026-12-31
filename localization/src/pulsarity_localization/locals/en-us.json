@@ -33,7 +33,27 @@
         "ruleset_first_to_lap_name": "First to Lap",
         "ruleset_first_to_lap_description": "Ranks pilots by who reaches the target lap count first. Pilots who do not reach the target are ordered by laps completed, then earliest last-lap timestamp.",
         "timer_mock_sinusoidal_name": "Sinusoidal Mock Timer",
-        "timer_mock_sinusoidal_description": "Mock timer generating sinusoidal signals in [0, 255] for each node."
+        "timer_mock_sinusoidal_description": "Mock timer generating sinusoidal signals in [0, 255] for each node.",
+        "perm_events_read": "View events and schedules",
+        "perm_events_read_description": "View race events, classes, rounds, heats, laps, and race formats.",
+        "perm_events_write": "Manage events and schedules",
+        "perm_events_write_description": "Create and modify race events, schedules, and race formats.",
+        "perm_pilots_read": "View pilots",
+        "perm_pilots_read_description": "View pilot roster entries and attributes.",
+        "perm_pilots_write": "Manage pilots",
+        "perm_pilots_write_description": "Add, edit, and remove pilot roster entries.",
+        "perm_timers_read": "View timers",
+        "perm_timers_read_description": "View configured timers, statuses, and node settings.",
+        "perm_timers_write": "Manage timers",
+        "perm_timers_write_description": "Add, configure, reorder, and remove timing hardware.",
+        "perm_race_control": "Control races",
+        "perm_race_control_description": "Start, stage, pause, resume, and stop active races.",
+        "perm_users_read": "View users and roles",
+        "perm_users_read_description": "View user accounts, assigned roles, and role permissions.",
+        "perm_users_write": "Manage users and roles",
+        "perm_users_write_description": "Create and modify users, role assignments, and role permissions.",
+        "perm_system_control": "System administration",
+        "perm_system_control_description": "Configure system settings and control server shutdown or restart."
     },
     "pluralization": {
         "pilot": "no pilots | one pilot | {n} pilots"

@@ -3,16 +3,18 @@ import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UIElementType } from "@/protobuf/ui_pb";
 import { EventID, WebsocketEventSchema } from "@/protobuf/websocket_pb";
+import { useAuthenticationStore } from "@/stores/auth";
 import { useUIElementStore } from "@/stores/ui_elements";
 import * as wsClient from "./client";
 import { initWebsocketRouter, routeWebsocketEvent } from "./router";
 
-const uiHandledEventIds = new Set<number>([
+const customHandledEventIds = new Set<number>([
+	EventID.EVENT_PERMISSIONS_UPDATE,
 	EventID.EVENT_UI_ELEMENT_UPDATE,
 	EventID.EVENT_UI_MAPPING_UPDATE,
 ]);
 const placeholderEventIds = Object.values(EventID).filter(
-	(id) => !uiHandledEventIds.has(id),
+	(id) => !customHandledEventIds.has(id),
 );
 
 describe("routeWebsocketEvent", () => {
@@ -72,6 +74,21 @@ describe("routeWebsocketEvent", () => {
 		expect(store.elementTreeMapping.get("timers")).toStrictEqual([7]);
 	});
 
+	it("routes EVENT_PERMISSIONS_UPDATE to authStore.checkUserAuthenticated()", () => {
+		const authStore = useAuthenticationStore();
+		const checkSpy = vi
+			.spyOn(authStore, "checkUserAuthenticated")
+			.mockResolvedValueOnce(undefined);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, {
+				eventId: EventID.EVENT_PERMISSIONS_UPDATE,
+			}),
+		);
+
+		expect(checkSpy).toHaveBeenCalledTimes(1);
+	});
+
 	it.each([
 		{ label: "out-of-range positive ID", eventId: 9999 },
 		{ label: "negative ID", eventId: -1 },
@@ -129,13 +146,26 @@ describe("routeWebsocketEvent", () => {
 });
 
 describe("initWebsocketRouter", () => {
-	it("registers routeWebsocketEvent as the WebSocket client event dispatcher", () => {
+	it("registers routeWebsocketEvent and permissions-revoked handler", () => {
+		setActivePinia(createPinia());
+		const authStore = useAuthenticationStore();
+		const checkSpy = vi
+			.spyOn(authStore, "checkUserAuthenticated")
+			.mockResolvedValue(undefined);
 		const setDispatcherSpy = vi
 			.spyOn(wsClient, "setEventDispatcher")
+			.mockImplementation(() => undefined);
+		const setRevokedSpy = vi
+			.spyOn(wsClient, "setPermissionsRevokedHandler")
 			.mockImplementation(() => undefined);
 
 		initWebsocketRouter();
 
 		expect(setDispatcherSpy).toHaveBeenCalledWith(routeWebsocketEvent);
+		expect(setRevokedSpy).toHaveBeenCalledTimes(1);
+		const handler = setRevokedSpy.mock.calls[0]?.[0];
+		expect(handler).toBeTypeOf("function");
+		handler?.();
+		expect(checkSpy).toHaveBeenCalledTimes(1);
 	});
 });

@@ -9,7 +9,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import FieldType
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events import server as server_evts
 from pulsarity._core.fields import (
     ChoiceFieldSpec,
@@ -272,7 +272,7 @@ async def test_live_schema_binding_bidirectional_writeback_and_sync() -> None:
         resolved_choices=resolved_choices,
         options=UIProjectionOptions(
             label="Node 1",
-            permission=SystemDefaultPerms.SYSTEM_CONTROL,
+            permission=SystemPerms.SYSTEM_CONTROL,
         ),
     )
 

@@ -1,6 +1,7 @@
 import { EventID, type WebsocketEvent } from "@/protobuf/websocket_pb";
+import { useAuthenticationStore } from "@/stores/auth";
 import { useUIElementStore } from "@/stores/ui_elements";
-import { setEventDispatcher } from "./client";
+import { setEventDispatcher, setPermissionsRevokedHandler } from "./client";
 
 export type WsEventHandler = (message: WebsocketEvent) => void;
 
@@ -17,6 +18,10 @@ export function logWebsocketEvent(message: WebsocketEvent): void {
 	console.log(
 		`Processed websocket message with event id ${String(message.eventId)}`,
 	);
+}
+
+function handlePermissionsUpdate(): void {
+	void useAuthenticationStore().checkUserAuthenticated();
 }
 
 function handleUIElementUpdate(message: WebsocketEvent): void {
@@ -41,7 +46,7 @@ const wsRoutes: Readonly<Record<KnownEventID, WsEventHandler>> = {
 	// System Events
 	// Filtered in `connection.ts` before reaching `router.ts`; kept for exhaustiveness.
 	[EventID.EVENT_HEARTBEAT]: logWebsocketEvent,
-	[EventID.EVENT_PERMISSIONS_UPDATE]: logWebsocketEvent,
+	[EventID.EVENT_PERMISSIONS_UPDATE]: handlePermissionsUpdate,
 	[EventID.EVENT_STARTUP]: logWebsocketEvent,
 	[EventID.EVENT_RESTART]: logWebsocketEvent,
 	[EventID.EVENT_SHUTDOWN]: logWebsocketEvent,
@@ -98,4 +103,7 @@ export function routeWebsocketEvent(message: WebsocketEvent): void {
  */
 export function initWebsocketRouter(): void {
 	setEventDispatcher(routeWebsocketEvent);
+	setPermissionsRevokedHandler(() => {
+		void useAuthenticationStore().checkUserAuthenticated();
+	});
 }

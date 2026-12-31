@@ -17,7 +17,7 @@ from pulsarity._core.fields import validate_bool_value, validate_str_value
 if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
 
-    from pulsarity._core.database.permission import SystemDefaultPerms
+    from pulsarity._core.database.permission import SystemPerms
     from pulsarity._core.user_interface.pages import UIPage
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,7 @@ class UIElement[T: Message](ABC):
     auto_register: InitVar[bool] = field(default=False, kw_only=True)
     """Whether to register the element automatically after initialization."""
 
-    permission: SystemDefaultPerms | str | None = field(default=None, kw_only=True)
+    permission: SystemPerms | str | None = field(default=None, kw_only=True)
     """Optional permission scope required to view or interact with this element."""
 
     def __post_init__(self, auto_register: bool) -> None:

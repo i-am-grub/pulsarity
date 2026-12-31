@@ -2,7 +2,12 @@
 
 from pulsarity._core.database.heat import Heat, HeatAttribute
 from pulsarity._core.database.lap import Lap, LapAttribute
-from pulsarity._core.database.permission import Permission, SystemDefaultPerms
+from pulsarity._core.database.permission import (
+    Permission,
+    PermissionRegistry,
+    PermissionSpec,
+    SystemPerms,
+)
 from pulsarity._core.database.pilot import Pilot, PilotAttribute
 from pulsarity._core.database.raceclass import RaceClass, RaceClassAttribute
 from pulsarity._core.database.raceevent import RaceEvent, RaceEventAttribute
@@ -20,6 +25,8 @@ __all__ = [
     "Lap",
     "LapAttribute",
     "Permission",
+    "PermissionRegistry",
+    "PermissionSpec",
     "Pilot",
     "PilotAttribute",
     "RaceClass",
@@ -35,13 +42,13 @@ __all__ = [
     "Slot",
     "SlotAttribute",
     "SystemAttribute",
-    "SystemDefaultPerms",
+    "SystemPerms",
     "User",
 ]
 
 
-async def setup_default_objects():
+async def setup_default_objects() -> None:
     """Setup the default objects in the system database."""
-    await Permission.verify_persistant()
-    await Role.verify_persistant()
-    await User.verify_persistant()
+    await Permission.verify_persistent()
+    await Role.verify_persistent()
+    await User.verify_persistent()

@@ -4,6 +4,7 @@ import { EventID, WebsocketEventSchema } from "@/protobuf/websocket_pb";
 import {
 	computeReconnectDelayMs,
 	createWebSocketConnection,
+	WS_CLOSE_CODE_PERMISSIONS_REVOKED,
 } from "./connection";
 import {
 	WebSocketConnectionState,
@@ -282,6 +283,30 @@ describe("createWebSocketConnection", () => {
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(FakeWebSocket.instances).toHaveLength(4);
 		expect(warnSpy).toHaveBeenCalled();
+	});
+
+	it("resets to OFF without reconnecting and invokes onPermissionsRevoked on close code 4403", async () => {
+		const statuses: WebSocketStatus[] = [];
+		const onPermissionsRevoked = vi.fn();
+		const conn = createWebSocketConnection({
+			onStatusChange: (status) => statuses.push(status),
+			onEventPayload: () => undefined,
+			onPermissionsRevoked,
+		});
+
+		conn.setMode(WebSocketMode.DUPLEX);
+		const first = FakeWebSocket.instances[0];
+		first?.emitOpen();
+		first?.emitClose(WS_CLOSE_CODE_PERMISSIONS_REVOKED, "permissions revoked");
+
+		expect(onPermissionsRevoked).toHaveBeenCalledTimes(1);
+		expect(conn.getStatus()).toStrictEqual({
+			mode: WebSocketMode.OFF,
+			connectionState: WebSocketConnectionState.DISCONNECTED,
+		});
+
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(FakeWebSocket.instances).toHaveLength(1);
 	});
 
 	it("logs error and closes active socket on onerror to trigger reconnect", async () => {

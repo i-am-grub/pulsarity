@@ -13,7 +13,7 @@ from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import FieldType, UIElementType
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events import server as server_evts
 from pulsarity._core.fields import (
     BoolFieldSpec,
@@ -206,7 +206,7 @@ def test_ui_page_auto_register_attaches_to_parent() -> None:
     [
         pytest.param(set(), ["advanced"], id="without-required-permission"),
         pytest.param(
-            {SystemDefaultPerms.READ_PILOTS},
+            {SystemPerms.PILOTS_READ},
             ["settings", "advanced"],
             id="with-required-permission",
         ),
@@ -216,9 +216,7 @@ def test_ui_page_pages_to_message_filters_by_permission(
     permissions: set[str], expected_pages: list[str]
 ) -> None:
     """UIRegistry.pages_to_message omits pages whose permission is not held."""
-    parent = UIPage(
-        "settings", permission=SystemDefaultPerms.READ_PILOTS, auto_register=True
-    )
+    parent = UIPage("settings", permission=SystemPerms.PILOTS_READ, auto_register=True)
     UIPage("advanced", parent=parent, auto_register=True)
 
     with _with_permissions(permissions):
@@ -901,15 +899,13 @@ def test_ui_element_tree_warnings_and_permission_filtered_mappings(
     assert "unregistered UIElementTree" in caplog.text
     assert "unregistered element" in caplog.text
 
-    gated_tree = UIElementTree(
-        permission=SystemDefaultPerms.READ_PILOTS, auto_register=True
-    )
+    gated_tree = UIElementTree(permission=SystemPerms.PILOTS_READ, auto_register=True)
     gated_tree.map_to_page("secret-page")
     public_tree = UIElementTree(auto_register=True)
     public_leaf = UITextField(spec=StrFieldSpec(display_name="Public"))
     gated_leaf = UITextField(
         spec=StrFieldSpec(display_name="Restricted"),
-        permission=SystemDefaultPerms.READ_PILOTS,
+        permission=SystemPerms.PILOTS_READ,
     )
     public_tree.add_element(public_leaf, publish=False)
     public_tree.add_element(gated_leaf, publish=False)
@@ -926,7 +922,7 @@ def test_ui_element_tree_warnings_and_permission_filtered_mappings(
         assert [e.element_id for e in public_tree.element_to_message().elements] == [
             public_leaf.uid
         ]
-    with _with_permissions({SystemDefaultPerms.READ_PILOTS}):
+    with _with_permissions({SystemPerms.PILOTS_READ}):
         assert list(
             ctx.ui_registry.mappings_to_message().mapping["secret-page"].element_ids
         ) == [gated_tree.uid]
@@ -941,7 +937,7 @@ def test_ui_element_tree_warnings_and_permission_filtered_mappings(
     [
         pytest.param(set(), [], id="without-permission"),
         pytest.param(
-            {SystemDefaultPerms.READ_PILOTS},
+            {SystemPerms.PILOTS_READ},
             ["**hello**"],
             id="with-permission",
         ),
@@ -953,7 +949,7 @@ def test_ui_markdown_fields_to_message_filters_by_permission(
     """markdown_fields_to_message filters fields by active user permissions."""
     markdown = UIMarkdownField(
         text="**hello**",
-        permission=SystemDefaultPerms.READ_PILOTS,
+        permission=SystemPerms.PILOTS_READ,
         auto_register=True,
     )
 
@@ -1220,7 +1216,7 @@ def test_ui_element_update_and_mapping_update_enforce_per_subscriber_rbac() -> N
     """Tree and mapping events filter per subscriber without cross-cache leakage."""
     restricted = UITextField(
         spec=StrFieldSpec(display_name="Secret"),
-        permission=SystemDefaultPerms.WRITE_TIMERS,
+        permission=SystemPerms.TIMERS_WRITE,
         auto_register=True,
     )
     public = UITextField(spec=StrFieldSpec(display_name="Public"), auto_register=True)
@@ -1230,29 +1226,27 @@ def test_ui_element_update_and_mapping_update_enforce_per_subscriber_rbac() -> N
 
     restricted_evt = server_evts.UIElementUpdate(ui_element=restricted)
     assert restricted.is_authorized(set()) is False
-    assert restricted.is_authorized({SystemDefaultPerms.WRITE_TIMERS}) is True
+    assert restricted.is_authorized({SystemPerms.TIMERS_WRITE}) is True
     assert public.is_authorized(set()) is True
     with pytest.raises(LookupError):
         restricted.is_authorized()
     with _with_permissions(set()):
         assert restricted.is_authorized() is False
-    with _with_permissions({SystemDefaultPerms.WRITE_TIMERS}):
+    with _with_permissions({SystemPerms.TIMERS_WRITE}):
         assert restricted.is_authorized() is True
 
-    assert restricted_evt.is_authorized({SystemDefaultPerms.READ_WEBSOCKET}) is False
+    assert restricted_evt.is_authorized({SystemPerms.EVENTS_READ}) is False
     assert (
         restricted_evt.is_authorized(
-            {SystemDefaultPerms.READ_WEBSOCKET, SystemDefaultPerms.WRITE_TIMERS}
+            {SystemPerms.EVENTS_READ, SystemPerms.TIMERS_WRITE}
         )
         is True
     )
 
     tree_evt = server_evts.UIElementUpdate(ui_element=tree)
-    with _with_permissions({SystemDefaultPerms.READ_WEBSOCKET}):
+    with _with_permissions({SystemPerms.EVENTS_READ}):
         wire_without = WebsocketEvent.FromString(tree_evt.message_dump_protobuf())
-    with _with_permissions(
-        {SystemDefaultPerms.READ_WEBSOCKET, SystemDefaultPerms.WRITE_TIMERS}
-    ):
+    with _with_permissions({SystemPerms.EVENTS_READ, SystemPerms.TIMERS_WRITE}):
         wire_with = WebsocketEvent.FromString(tree_evt.message_dump_protobuf())
 
     assert [e.element_id for e in wire_without.ui_element_update.etree.elements] == [
@@ -1265,18 +1259,16 @@ def test_ui_element_update_and_mapping_update_enforce_per_subscriber_rbac() -> N
 
     gated_tree = UIElementTree(
         label="Gated",
-        permission=SystemDefaultPerms.WRITE_TIMERS,
+        permission=SystemPerms.TIMERS_WRITE,
         auto_register=True,
     )
     mapping_evt = server_evts.UIETreeMappingUpdate(
         page_name="timers",
         trees=(tree, gated_tree),
     )
-    with _with_permissions({SystemDefaultPerms.READ_WEBSOCKET}):
+    with _with_permissions({SystemPerms.EVENTS_READ}):
         map_without = WebsocketEvent.FromString(mapping_evt.message_dump_protobuf())
-    with _with_permissions(
-        {SystemDefaultPerms.READ_WEBSOCKET, SystemDefaultPerms.WRITE_TIMERS}
-    ):
+    with _with_permissions({SystemPerms.EVENTS_READ, SystemPerms.TIMERS_WRITE}):
         map_with = WebsocketEvent.FromString(mapping_evt.message_dump_protobuf())
 
     assert map_without.event_id == EventID.EVENT_UI_MAPPING_UPDATE
@@ -1494,15 +1486,13 @@ async def test_apply_value_update_message_rejects_bad_payloads() -> None:
 
 def test_ui_registry_snapshots_lookups_and_clear() -> None:
     """UIRegistry exposes typed views, lookups, serialized snapshots, and clear()."""
-    page = UIPage(
-        "dashboard", permission=SystemDefaultPerms.READ_PILOTS, auto_register=True
-    )
+    page = UIPage("dashboard", permission=SystemPerms.PILOTS_READ, auto_register=True)
     tree = UIElementTree(label="Panel", auto_register=True)
     md = UIMarkdownField("Notes", auto_register=True)
     btn = UIButtonField(
         "Run",
         lambda: None,
-        permission=SystemDefaultPerms.READ_PILOTS,
+        permission=SystemPerms.PILOTS_READ,
         auto_register=True,
     )
     val = UITextField(
@@ -1540,7 +1530,7 @@ def test_ui_registry_snapshots_lookups_and_clear() -> None:
         assert list(all_without.buttons.fields) == []
         assert [f.element_id for f in all_without.markdown.fields] == [md.uid]
 
-    with _with_permissions({SystemDefaultPerms.READ_PILOTS}):
+    with _with_permissions({SystemPerms.PILOTS_READ}):
         all_with = ctx.ui_registry.all_elements_to_message()
         assert [b.element_id for b in all_with.buttons.fields] == [btn.uid]
         assert list(all_with.mappings.mapping["dashboard"].element_ids) == [tree.uid]

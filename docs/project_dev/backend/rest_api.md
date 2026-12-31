@@ -23,12 +23,12 @@ are served behind three Starlette middleware layers (outermost to innermost):
 2.  **`SessionAutoloadMiddleware`**: Automatically loads session data for
     incoming requests.
 3.  **`AuthenticationMiddleware`** (`PulsarityAuthBackend` in `_auth.py`): Reads
-    `conn.session.get("auth_id")`, loads the cached `User` via
-    `User.get_authentication_by_uuid()`, and attaches
-    `PulsarityCredentials(user.permissions)` and
-    `PulsarityAuthenticatedUser(user)`. If unauthenticated (or invalid UUID), it
-    falls back to the `UNAUTHENTICATED` role's permissions and
-    `PulsarityUnauthenticatedUser`.
+    `conn.session.get("auth_id")`, resolves cached `(user, scopes)` via
+    `ctx.auth_cache` (`AuthScopeCache`, expanding `implies` rules and granting
+    all registered permissions to `SYSTEM_ADMIN`), and attaches
+    `PulsarityCredentials(scopes)` and `PulsarityAuthenticatedUser(user)`. If
+    unauthenticated (or invalid UUID), it resolves cached `UNAUTHENTICATED`
+    scopes and attaches `PulsarityUnauthenticatedUser`.
 
 > **Note:** Routes in `routes.ROUTES` are defined relative to the API
 > sub-application (e.g., `/login`, `/pilots/{id:int}`), so they are exposed at
@@ -52,7 +52,7 @@ sequenceDiagram
 
     Client->>MW: HTTP Request (session cookie + optional Protobuf body)
     MW->>Ep: PulsarityRequest (user + auth.scopes)
-    Ep->>Ep: Check AUTHENTICATED (401) & permissions (403) if requires_auth=True
+    Ep->>Ep: Check is_authenticated (401 if requires_auth=True) & permissions (403)
     Ep->>Ep: Set ctx.request_ctx & ctx.user_permissions_ctx
     alt request_model configured
         Ep->>Ep: Verify Content-Type == application/x-protobuf (else 415)
@@ -119,7 +119,7 @@ background).
 | `204` | `NO_CONTENT` | Entity lookup by ID or localization pack key not found, or successful mutation without body. |
 | `400` | `BAD_REQUEST` | Protobuf `DecodeError`, `TypeError` in query/path model, or invalid password reset input. |
 | `401` | `UNAUTHORIZED` | Missing authentication (`requires_auth=True`) or invalid login/reset credentials. |
-| `403` | `FORBIDDEN` | Authenticated user lacks one or more required `UserPermission` scopes. |
+| `403` | `FORBIDDEN` | Caller (authenticated or guest) lacks one or more required `SystemPerms` / plugin scopes. |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | `request_model` is configured, but `Content-Type` is not `application/x-protobuf`. |
 | `422` | `UNPROCESSABLE_CONTENT` | `ValueError` raised during `from_protobuf()` or dataclass `__post_init__` validation. |
 | `429` | `TOO_MANY_REQUESTS` | Authentication rate limit or account lockout exceeded (`Retry-After` header set in seconds). |
@@ -181,20 +181,22 @@ against timing-based user enumeration, brute-force, and credential stuffing:
 Single-record endpoints use `LookupParams` (`id: int > 0`) and
 `Model.get_by_id_with_attributes(path.id)` → `to_message()` (or
 `204 NO_CONTENT`). List endpoints use `PaginationParams` (`cursor: int = 0`,
-`limit: int = 10`) and `Model.iterable_to_message(...)`.
+`limit: int = 10`) and `Model.iterable_to_message(...)`. All routes below set
+`requires_auth=False` so `UNAUTHENTICATED` guest permissions apply while still
+enforcing the declared `SystemPerms` scope.
 
-| Method & Path | Handler | Permission (`SystemDefaultPerms`) | Params Model | Response Message (`database_pb2`) |
+| Method & Path | Handler | Permission (`SystemPerms`) | Params Model | Response Message (`database_pb2`) |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET /pilots/{id:int}` | `get_pilot` | `READ_PILOTS` | `LookupParams` | `Pilot` (or `204`) |
-| `GET /pilots` | `get_pilots` | `READ_PILOTS` | `PaginationParams` | `Pilots` |
-| `GET /events/{id:int}` | `get_event` | `READ_EVENTS` | `LookupParams` | `RaceEvent` (or `204`) |
-| `GET /events` | `get_events` | `READ_EVENTS` | `PaginationParams` | `RaceEvents` |
-| `GET /events/{id:int}/raceclasses` | `get_raceclasses_for_event` | `READ_RACECLASS` | `LookupParams`, `PaginationParams` | `RaceClasses` |
-| `GET /raceclasses/{id:int}` | `get_raceclass` | `READ_RACECLASS` | `LookupParams` | `RaceClass` (or `204`) |
-| `GET /raceclasses/{id:int}/rounds` | `get_rounds_for_raceclass` | `READ_ROUND` | `LookupParams`, `PaginationParams` | `Rounds` |
-| `GET /rounds/{id:int}` | `get_round` | `READ_ROUND` | `LookupParams` | `Round` (or `204`) |
-| `GET /rounds/{id:int}/heats` | `get_heats_for_round` | `READ_HEAT` | `LookupParams`, `PaginationParams` | `Heats` |
-| `GET /heats/{id:int}` | `get_heat` | `READ_HEAT` | `LookupParams` | `Heat` (or `204`) |
+| `GET /pilots/{id:int}` | `get_pilot` | `PILOTS_READ` | `LookupParams` | `Pilot` (or `204`) |
+| `GET /pilots` | `get_pilots` | `PILOTS_READ` | `PaginationParams` | `Pilots` |
+| `GET /events/{id:int}` | `get_event` | `EVENTS_READ` | `LookupParams` | `RaceEvent` (or `204`) |
+| `GET /events` | `get_events` | `EVENTS_READ` | `PaginationParams` | `RaceEvents` |
+| `GET /events/{id:int}/raceclasses` | `get_raceclasses_for_event` | `EVENTS_READ` | `LookupParams`, `PaginationParams` | `RaceClasses` |
+| `GET /raceclasses/{id:int}` | `get_raceclass` | `EVENTS_READ` | `LookupParams` | `RaceClass` (or `204`) |
+| `GET /raceclasses/{id:int}/rounds` | `get_rounds_for_raceclass` | `EVENTS_READ` | `LookupParams`, `PaginationParams` | `Rounds` |
+| `GET /rounds/{id:int}` | `get_round` | `EVENTS_READ` | `LookupParams` | `Round` (or `204`) |
+| `GET /rounds/{id:int}/heats` | `get_heats_for_round` | `EVENTS_READ` | `LookupParams`, `PaginationParams` | `Heats` |
+| `GET /heats/{id:int}` | `get_heat` | `EVENTS_READ` | `LookupParams` | `Heat` (or `204`) |
 
 ### UI Configuration (`protobuf/ui.proto` → `ui_pb2`)
 
@@ -219,20 +221,20 @@ Timer and race format form endpoints project `@field_schema` definitions via
 `SchemaFormProjection` without touching `ctx.ui_registry`. Validation failures
 (`TypeError` / `ValueError`) surface as `422` via `UserValidationError`.
 
-| Method & Path | Handler | Permission (`SystemDefaultPerms`) | Request / Path Model | Response Payload |
+| Method & Path | Handler | Permission (`SystemPerms`) | Request / Path Model | Response Payload |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET /timers/registered` | `get_registered_timers` | `READ_TIMERS` | — | `http_pb2.RegisteredTimers` |
-| `GET /timers/registered/{uid:str}/config-form` | `get_timer_config_form` | `READ_TIMERS` | `UidParams` | `ui_pb2.UIFormSchema` (or `404`) |
-| `GET /timers` | `get_active_timers` | `READ_TIMERS` | — | `http_pb2.ActiveTimers` |
-| `POST /timers` | `create_timer` | `WRITE_TIMERS` | `CreateTimerRequest` | `http_pb2.CreateTimerResponse` (`201`, or `404`/`422`) |
-| `DELETE /timers/{id:str}` | `remove_timer` | `WRITE_TIMERS` | `TimerIdParams` | `204` (or `404`/`422`) |
-| `PUT /timers/order` | `reorder_timers` | `WRITE_TIMERS` | `ReorderTimersRequest` | `204` (or `422`) |
-| `GET /rulesets` | `get_registered_rulesets` | `READ_RACEFORMAT` | — | `http_pb2.RegisteredRulesets` |
-| `GET /rulesets/{uid:str}/form` | `get_ruleset_form` | `READ_RACEFORMAT` | `UidParams` | `ui_pb2.UIFormSchema` (or `404`) |
-| `GET /raceformats` | `get_raceformats` | `READ_RACEFORMAT` | — | `http_pb2.RaceFormats` |
-| `GET /raceformats/{id:int}/form` | `get_raceformat_form` | `READ_RACEFORMAT` | `LookupParams` | `ui_pb2.UIFormSchema` (or `404`) |
-| `POST /raceformats` | `create_raceformat` | `WRITE_RACEFORMAT` | `RaceFormatRequest` | `http_pb2.RaceFormatData` (`201`, or `422`) |
-| `PUT /raceformats/{id:int}` | `update_raceformat` | `WRITE_RACEFORMAT` | `LookupParams`, `RaceFormatRequest` | `http_pb2.RaceFormatData` (`200`, or `404`/`422`) |
+| `GET /timers/registered` | `get_registered_timers` | `TIMERS_READ` | — | `http_pb2.RegisteredTimers` |
+| `GET /timers/registered/{uid:str}/config-form` | `get_timer_config_form` | `TIMERS_READ` | `UidParams` | `ui_pb2.UIFormSchema` (or `404`) |
+| `GET /timers` | `get_active_timers` | `TIMERS_READ` | — | `http_pb2.ActiveTimers` |
+| `POST /timers` | `create_timer` | `TIMERS_WRITE` | `CreateTimerRequest` | `http_pb2.CreateTimerResponse` (`201`, or `404`/`422`) |
+| `DELETE /timers/{id:str}` | `remove_timer` | `TIMERS_WRITE` | `TimerIdParams` | `204` (or `404`/`422`) |
+| `PUT /timers/order` | `reorder_timers` | `TIMERS_WRITE` | `ReorderTimersRequest` | `204` (or `422`) |
+| `GET /rulesets` | `get_registered_rulesets` | `EVENTS_READ` | — | `http_pb2.RegisteredRulesets` |
+| `GET /rulesets/{uid:str}/form` | `get_ruleset_form` | `EVENTS_READ` | `UidParams` | `ui_pb2.UIFormSchema` (or `404`) |
+| `GET /raceformats` | `get_raceformats` | `EVENTS_READ` | — | `http_pb2.RaceFormats` |
+| `GET /raceformats/{id:int}/form` | `get_raceformat_form` | `EVENTS_READ` | `LookupParams` | `ui_pb2.UIFormSchema` (or `404`) |
+| `POST /raceformats` | `create_raceformat` | `EVENTS_WRITE` | `RaceFormatRequest` | `http_pb2.RaceFormatData` (`201`, or `422`) |
+| `PUT /raceformats/{id:int}` | `update_raceformat` | `EVENTS_WRITE` | `LookupParams`, `RaceFormatRequest` | `http_pb2.RaceFormatData` (`200`, or `404`/`422`) |
 
 ---
 
@@ -249,9 +251,9 @@ Timer and race format form endpoints project `@field_schema` definitions via
     `pulsarity._core.fields` (raising `ValueError` for constraint failures and
     `TypeError` for improper types).
 3.  **Implement the handler** with `@endpoint(...)`, specifying required
-    `SystemDefaultPerms` / `UserPermission` scopes, `requires_auth`, and
-    matching `request` / `query` / `path` arguments. Return
-    `ProtobufResponse(message)` or `Response(status_code=...)`.
+    `SystemPerms` / plugin scopes, `requires_auth`, and matching `request` /
+    `query` / `path` arguments. Return `ProtobufResponse(message)` or
+    `Response(status_code=...)`.
 4.  **Register the `Route`** in `ROUTES` in the matching module under
     `backend/pulsarity/_core/webserver/routes/` (aggregated by `__init__.py`,
     specifying `methods=[...]` for non-`GET` routes).

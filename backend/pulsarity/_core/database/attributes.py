@@ -24,7 +24,7 @@ from tortoise.transactions import in_transaction
 
 from pulsarity._core.database.heat import Heat, HeatAttribute
 from pulsarity._core.database.lap import Lap, LapAttribute
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.database.pilot import Pilot, PilotAttribute
 from pulsarity._core.database.raceclass import RaceClass, RaceClassAttribute
 from pulsarity._core.database.raceevent import RaceEvent, RaceEventAttribute
@@ -164,56 +164,56 @@ _ENTITY_TARGETS: dict[EntityTarget, _TargetSpec] = {
         attr_model=PilotAttribute,
         fk_field="pilot",
         fk_id_field="pilot_id",
-        default_read_perm=SystemDefaultPerms.READ_PILOTS,
-        default_write_perm=SystemDefaultPerms.WRITE_PILOTS,
+        default_read_perm=SystemPerms.PILOTS_READ,
+        default_write_perm=SystemPerms.PILOTS_WRITE,
     ),
     EntityTarget.RACE_EVENT: _TargetSpec(
         parent_model=RaceEvent,
         attr_model=RaceEventAttribute,
         fk_field="event",
         fk_id_field="event_id",
-        default_read_perm=SystemDefaultPerms.READ_EVENTS,
-        default_write_perm=SystemDefaultPerms.WRITE_EVENTS,
+        default_read_perm=SystemPerms.EVENTS_READ,
+        default_write_perm=SystemPerms.EVENTS_WRITE,
     ),
     EntityTarget.RACE_CLASS: _TargetSpec(
         parent_model=RaceClass,
         attr_model=RaceClassAttribute,
         fk_field="raceclass",
         fk_id_field="raceclass_id",
-        default_read_perm=SystemDefaultPerms.READ_RACECLASS,
-        default_write_perm=SystemDefaultPerms.WRITE_RACECLASS,
+        default_read_perm=SystemPerms.EVENTS_READ,
+        default_write_perm=SystemPerms.EVENTS_WRITE,
     ),
     EntityTarget.ROUND: _TargetSpec(
         parent_model=Round,
         attr_model=RoundAttribute,
         fk_field="round",
         fk_id_field="round_id",
-        default_read_perm=SystemDefaultPerms.READ_ROUND,
-        default_write_perm=SystemDefaultPerms.WRITE_ROUND,
+        default_read_perm=SystemPerms.EVENTS_READ,
+        default_write_perm=SystemPerms.EVENTS_WRITE,
     ),
     EntityTarget.HEAT: _TargetSpec(
         parent_model=Heat,
         attr_model=HeatAttribute,
         fk_field="heat",
         fk_id_field="heat_id",
-        default_read_perm=SystemDefaultPerms.READ_HEAT,
-        default_write_perm=SystemDefaultPerms.WRITE_HEAT,
+        default_read_perm=SystemPerms.EVENTS_READ,
+        default_write_perm=SystemPerms.EVENTS_WRITE,
     ),
     EntityTarget.SLOT: _TargetSpec(
         parent_model=Slot,
         attr_model=SlotAttribute,
         fk_field="slot",
         fk_id_field="slot_id",
-        default_read_perm=SystemDefaultPerms.READ_HEAT,
-        default_write_perm=SystemDefaultPerms.WRITE_HEAT,
+        default_read_perm=SystemPerms.EVENTS_READ,
+        default_write_perm=SystemPerms.EVENTS_WRITE,
     ),
     EntityTarget.LAP: _TargetSpec(
         parent_model=Lap,
         attr_model=LapAttribute,
         fk_field="lap",
         fk_id_field="lap_id",
-        default_read_perm=SystemDefaultPerms.READ_HEAT,
-        default_write_perm=SystemDefaultPerms.WRITE_HEAT,
+        default_read_perm=SystemPerms.EVENTS_READ,
+        default_write_perm=SystemPerms.EVENTS_WRITE,
     ),
 }
 
@@ -705,8 +705,8 @@ class AttributeRegistry:
 
         compiled_fields = _build_registered_fields(
             schema,
-            default_read_perm=SystemDefaultPerms.SYSTEM_CONTROL,
-            default_write_perm=SystemDefaultPerms.SYSTEM_CONTROL,
+            default_read_perm=SystemPerms.SYSTEM_CONTROL,
+            default_write_perm=SystemPerms.SYSTEM_CONTROL,
             allow_unique=False,
         )
         info = RegisteredSchemaInfo(

@@ -12,6 +12,12 @@ const INITIAL_RECONNECT_DELAY_MS = 1_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 const RECONNECT_JITTER_RATIO = 0.25;
 
+/**
+ * Application-defined WebSocket close code sent when permissions are revoked
+ * or insufficient for the requested endpoint.
+ */
+export const WS_CLOSE_CODE_PERMISSIONS_REVOKED = 4403;
+
 type ActiveWebSocketMode = Exclude<WebSocketModeType, typeof WebSocketMode.OFF>;
 
 const WS_ENDPOINTS = {
@@ -38,6 +44,7 @@ export function computeReconnectDelayMs(
 export interface WebSocketConnectionCallbacks {
 	readonly onStatusChange: (status: WebSocketStatus) => void;
 	readonly onEventPayload: (payload: Uint8Array<ArrayBuffer>) => void;
+	readonly onPermissionsRevoked?: () => void;
 }
 
 export interface WebSocketConnection {
@@ -193,6 +200,14 @@ export function createWebSocketConnection(
 			if (targetMode === WebSocketMode.OFF) {
 				connectionState = WebSocketConnectionState.DISCONNECTED;
 				emitStatusIfChanged();
+				return;
+			}
+
+			if (evt.code === WS_CLOSE_CODE_PERMISSIONS_REVOKED) {
+				targetMode = WebSocketMode.OFF;
+				connectionState = WebSocketConnectionState.DISCONNECTED;
+				emitStatusIfChanged();
+				callbacks.onPermissionsRevoked?.();
 				return;
 			}
 

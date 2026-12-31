@@ -4,12 +4,20 @@ import "ui.proto";
 
 package pulsarity.http;
 
+enum WebSocketAccess {
+    WEBSOCKET_ACCESS_UNSPECIFIED = 0;
+    WEBSOCKET_ACCESS_NONE = 1;
+    WEBSOCKET_ACCESS_SIMPLEX = 2;
+    WEBSOCKET_ACCESS_DUPLEX = 3;
+}
+
 message UserInfo {
     bool authenticated = 1;
     string auth_id = 2;
     string username = 3;
     string dispay_name = 4;
     repeated string permissions = 5;
+    WebSocketAccess websocket_access = 6;
 }
 
 message AuthenticatedResponse {

@@ -12,7 +12,7 @@ from pulsarity._core._protobuf.websocket_pb2 import (
     PilotDeleteData,
     WebsocketEvent,
 )
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events._base import EvtPriority, ServerEventData, server_event
 
 if TYPE_CHECKING:
@@ -27,16 +27,16 @@ class SystemHeartBeat(ServerEventData):
 
     event_id = EventID.EVENT_HEARTBEAT
     priority = EvtPriority.LOW
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = None
 
 
 @server_event
 class SystemPermissionUpdate(ServerEventData):
-    """Permission update."""
+    """Permission update notification."""
 
     event_id = EventID.EVENT_PERMISSIONS_UPDATE
     priority = EvtPriority.HIGH
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = None
 
 
 @server_event
@@ -45,7 +45,7 @@ class ServerStartup(ServerEventData):
 
     event_id = EventID.EVENT_STARTUP
     priority = EvtPriority.HIGHEST
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = None
 
 
 @server_event
@@ -54,7 +54,7 @@ class ServerShutdown(ServerEventData):
 
     event_id = EventID.EVENT_SHUTDOWN
     priority = EvtPriority.HIGHEST
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = None
 
 
 @server_event
@@ -63,7 +63,7 @@ class ServerRestart(ServerEventData):
 
     event_id = EventID.EVENT_RESTART
     priority = EvtPriority.LOW
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = None
 
 
 @server_event
@@ -72,14 +72,14 @@ class UIElementUpdate(ServerEventData):
 
     event_id = EventID.EVENT_UI_ELEMENT_UPDATE
     priority = EvtPriority.LOW
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = None
 
     ui_element: UIElement[Any]
     removed: bool = False
 
     @override
     def is_authorized(self, scopes: AbstractSet[str]) -> bool:
-        return self.permission in scopes and self.ui_element.is_authorized(scopes)
+        return self.ui_element.is_authorized(scopes)
 
     @override
     def serialize_message(self) -> bytes:
@@ -115,7 +115,7 @@ class UIETreeMappingUpdate(ServerEventData):
 
     event_id = EventID.EVENT_UI_MAPPING_UPDATE
     priority = EvtPriority.LOW
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = None
 
     page_name: str
     trees: tuple[UIElementTree, ...]
@@ -146,7 +146,7 @@ class RaceSchedule(ServerEventData):
 
     event_id = EventID.EVENT_RACE_SCHEDULE
     priority = EvtPriority.HIGHEST
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = SystemPerms.EVENTS_READ
 
 
 @server_event
@@ -155,25 +155,25 @@ class RaceStage(ServerEventData):
 
     event_id = EventID.EVENT_RACE_STAGE
     priority = EvtPriority.HIGHEST
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = SystemPerms.EVENTS_READ
 
 
 @server_event
 class RaceStart(ServerEventData):
-    """Race schedule event."""
+    """Race start event."""
 
     event_id = EventID.EVENT_RACE_START
     priority = EvtPriority.HIGHEST
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = SystemPerms.EVENTS_READ
 
 
 @server_event
 class RaceFinish(ServerEventData):
-    """Race stop event."""
+    """Race finish event."""
 
     event_id = EventID.EVENT_RACE_FINISH
     priority = EvtPriority.HIGHEST
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = SystemPerms.EVENTS_READ
 
 
 @server_event
@@ -182,25 +182,25 @@ class RaceStop(ServerEventData):
 
     event_id = EventID.EVENT_RACE_STOP
     priority = EvtPriority.HIGHEST
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = SystemPerms.EVENTS_READ
 
 
 @server_event
 class RacePause(ServerEventData):
-    """Race stop event."""
+    """Race pause event."""
 
     event_id = EventID.EVENT_RACE_PAUSE
     priority = EvtPriority.HIGHEST
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = SystemPerms.EVENTS_READ
 
 
 @server_event
 class RaceResume(ServerEventData):
-    """Race stop event."""
+    """Race resume event."""
 
     event_id = EventID.EVENT_RACE_RESUME
     priority = EvtPriority.HIGHEST
-    permission = SystemDefaultPerms.READ_WEBSOCKET
+    permission = SystemPerms.EVENTS_READ
 
 
 @server_event
@@ -209,7 +209,7 @@ class PilotAdd(ServerEventData):
 
     event_id = EventID.EVENT_PILOT_ADD
     priority = EvtPriority.MEDIUM
-    permission = SystemDefaultPerms.READ_PILOTS
+    permission = SystemPerms.PILOTS_READ
 
     pilot_id: int
 
@@ -229,7 +229,7 @@ class PilotAlter(ServerEventData):
 
     event_id = EventID.EVENT_PILOT_ALTER
     priority = EvtPriority.MEDIUM
-    permission = SystemDefaultPerms.READ_PILOTS
+    permission = SystemPerms.PILOTS_READ
 
     pilot_id: int
 
@@ -249,7 +249,7 @@ class PilotDelete(ServerEventData):
 
     event_id = EventID.EVENT_PILOT_DELETE
     priority = EvtPriority.MEDIUM
-    permission = SystemDefaultPerms.READ_PILOTS
+    permission = SystemPerms.PILOTS_READ
 
     pilot_id: int
 

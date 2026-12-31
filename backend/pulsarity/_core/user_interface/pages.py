@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final, final
 from pulsarity._core import ctx
 
 if TYPE_CHECKING:
-    from pulsarity._core.database.permission import SystemDefaultPerms
+    from pulsarity._core.database.permission import SystemPerms
 
 _PAGE_NAME_RE: Final = re.compile(r"[A-Za-z0-9._~-]+")
 
@@ -29,7 +29,7 @@ class UIPage:
     parent_name: str = field(default="admin", init=False)
     """Resolved route name of the parent page."""
 
-    permission: SystemDefaultPerms | str | None = field(default=None, kw_only=True)
+    permission: SystemPerms | str | None = field(default=None, kw_only=True)
     """Optional permission scope required to access this page."""
 
     auto_register: InitVar[bool] = field(default=False, kw_only=True)

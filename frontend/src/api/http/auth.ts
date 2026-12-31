@@ -5,6 +5,7 @@ import {
 	LoginResponseSchema,
 	ResetPasswordRequestSchema,
 	type UserInfo as UserInfoProto,
+	WebSocketAccess,
 } from "@/protobuf/http_pb";
 import {
 	fetchProtobuf,
@@ -16,6 +17,11 @@ import {
 } from "./client";
 
 /**
+ * Server-computed WebSocket access capability for the current session.
+ */
+export type WebSocketAccessLevel = "none" | "simplex" | "duplex";
+
+/**
  * Authenticated user profile and permission set.
  */
 export interface UserInfo {
@@ -24,6 +30,7 @@ export interface UserInfo {
 	readonly username: string;
 	readonly displayName: string;
 	readonly permissions: readonly string[];
+	readonly websocketAccess: WebSocketAccessLevel;
 }
 
 /**
@@ -60,6 +67,19 @@ const RESET_PASSWORD_ERROR_MAP = {
 	},
 } as const satisfies Record<number, StatusErrorEntry>;
 
+function toWebSocketAccess(access: WebSocketAccess): WebSocketAccessLevel {
+	switch (access) {
+		case WebSocketAccess.WEBSOCKET_ACCESS_DUPLEX:
+			return "duplex";
+		case WebSocketAccess.WEBSOCKET_ACCESS_SIMPLEX:
+			return "simplex";
+		case WebSocketAccess.WEBSOCKET_ACCESS_NONE:
+		case WebSocketAccess.WEBSOCKET_ACCESS_UNSPECIFIED:
+		default:
+			return "none";
+	}
+}
+
 function toUserInfo(wire: UserInfoProto | undefined): UserInfo | null {
 	if (!wire) {
 		return null;
@@ -70,6 +90,7 @@ function toUserInfo(wire: UserInfoProto | undefined): UserInfo | null {
 		username: wire.username,
 		displayName: wire.dispayName,
 		permissions: [...wire.permissions],
+		websocketAccess: toWebSocketAccess(wire.websocketAccess),
 	};
 }
 

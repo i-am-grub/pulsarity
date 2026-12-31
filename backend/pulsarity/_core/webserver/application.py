@@ -239,6 +239,26 @@ def _warn_missing_localization_keys() -> None:
                 meta.description_key.qualified,
             )
 
+    for perm_spec in ctx.permission_registry.specs.values():
+        if not ctx.localization_registry.has_default_message(perm_spec.label_key):
+            logger.warning(
+                "Permission '%s' references missing en-us label_key '%s'",
+                perm_spec.key,
+                perm_spec.label_key.qualified,
+            )
+
+        if (
+            perm_spec.description_key is not None
+            and not ctx.localization_registry.has_default_message(
+                perm_spec.description_key
+            )
+        ):
+            logger.warning(
+                "Permission '%s' references missing en-us description_key '%s'",
+                perm_spec.key,
+                perm_spec.description_key.qualified,
+            )
+
 
 async def server_starup_workflow() -> None:
     """Startup workflow."""

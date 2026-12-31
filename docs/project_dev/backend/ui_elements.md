@@ -171,7 +171,7 @@ as `<fieldset>` groups):
 ```python
 from functools import partial
 
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.fields import has_dynamic_choices, resolve_schema_choices
 from pulsarity._core.user_interface.projection import (
     BoundAction,
@@ -216,7 +216,7 @@ async def attach_timer_panel(manager, timer_id, page_name: str = "timers"):
         resolved_choices=timer_choices,
         options=UIProjectionOptions(
             label=f"{resolved_display_name} #{entry.index + 1}",
-            permission=SystemDefaultPerms.WRITE_TIMERS,
+            permission=SystemPerms.TIMERS_WRITE,
             auto_register=True,
         ),
     )
@@ -235,7 +235,7 @@ async def attach_timer_panel(manager, timer_id, page_name: str = "timers"):
             resolved_choices=node_choices,
             options=UIProjectionOptions(
                 label=f"Node {node_idx + 1}",
-                permission=SystemDefaultPerms.WRITE_TIMERS,
+                permission=SystemPerms.TIMERS_WRITE,
                 auto_register=True,
             ),
         )

@@ -75,9 +75,9 @@ erDiagram
 
 | Model | Table | Base | Key Behavior & Constraints | Source |
 | :--- | :--- | :--- | :--- | :--- |
-| `User` | `user` | `PulsarityBase` | Argon2 password hashing via executor; `get_authentication_by_uuid()` caches prefetched `roles__permissions` (`alru_cache`, TTL 300s, jitter 60s); `verify_persistant()` ensures default admin user with `SYSTEM_ADMIN` role. | `user.py` |
-| `Role` | `role` | `PulsarityBase` | M2M to `User` (through `user_role`) and `Permission` (through `role_permission`). `verify_persistant()` ensures `SYSTEM_ADMIN` (all permissions) and `UNAUTHENTICATED` (default read permissions). | `role.py` |
-| `Permission` | `permission` | `PulsarityBase` | Populated in `verify_persistant()` from all `UserPermission(StrEnum)` subclasses (built-in `SystemDefaultPerms` has `persistent=True`; plugins can subclass `UserPermission`). | `permission.py` |
+| `User` | `user` | `PulsarityBase` | Argon2 password hashing via executor; `set_roles()` blocks `UNAUTHENTICATED` assignment and last-admin removal while syncing `ctx.auth_cache`; `verify_persistent()` ensures default admin user with `SYSTEM_ADMIN` role. | `user.py` |
+| `Role` | `role` | `PulsarityBase` | M2M to `User` (through `user_role`) and `Permission` (through `role_permission`). `set_permissions()`, `rename()`, and `delete()` protect `SYSTEM_ADMIN` and `UNAUTHENTICATED` invariants; `verify_persistent()` ensures default roles. | `role.py` |
+| `Permission` | `permission` | `PulsarityBase` | Populated in `verify_persistent()` from `ctx.permission_registry` (`PermissionRegistry` holding `SystemPerms` and plugin `PermissionSpec` entries with `domain`, localization keys, `implies`, and `allow_unauthenticated`). | `permission.py` |
 | `SystemAttribute` | `system_attr` | `TypedValueModel` | Stores persistent global plugin/subsystem settings keyed by `(namespace, name)`. | `system_attr.py` |
 
 ---

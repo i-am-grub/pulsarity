@@ -10,7 +10,6 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Final, Self
 from uuid import UUID, uuid4
 
-import async_lru
 from argon2 import PasswordHasher
 from argon2.exceptions import (
     HashingError,
@@ -21,13 +20,18 @@ from argon2.exceptions import (
 from tortoise import fields
 from tortoise.models import Model
 
+from pulsarity._core import ctx
 from pulsarity._core.database._base import PulsarityBase
-from pulsarity._core.database.role import Role
+from pulsarity._core.database.role import (
+    SYSTEM_ADMIN_ROLE,
+    UNAUTHENTICATED_ROLE,
+    Role,
+)
 from pulsarity._core.utils import config
 from pulsarity._core.utils.asyncio import hash_concurrency_limit, run_in_compute_pool
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Iterable
 
 logger = logging.getLogger(__name__)
 
@@ -266,28 +270,6 @@ class User(PulsarityBase):
         return await cls.get_or_none(auth_id=uuid)
 
     @classmethod
-    @async_lru.alru_cache(ttl=300, jitter=60)
-    async def get_authentication_by_uuid(cls, uuid: UUID) -> Self | None:
-        """Attempt to retrieve a user by uuid.
-
-        A successful retrieval will prefetch data down to
-        the permissions level for the user.
-
-        Args:
-            uuid: The uuid to search for
-
-        Returns:
-            A user or `None`
-        """
-        return (
-            await cls.get_or_none(auth_id=uuid)
-            .prefetch_related(
-                "roles__permissions",
-            )
-            .only("id", "auth_id", "username", "first_name", "last_name")
-        )
-
-    @classmethod
     async def get_by_username(cls, username: str) -> Self | None:
         """Attempt to retrieve a user by username.
 
@@ -313,9 +295,46 @@ class User(PulsarityBase):
             "roles__permissions",
         )
 
+    async def set_roles(self, roles: Iterable[Role]) -> None:
+        """Replace the roles assigned to this user with RBAC guardrails.
+
+        Args:
+            roles: Roles to assign to the user.
+
+        Raises:
+            ValueError: If ``UNAUTHENTICATED`` is included, or if removing
+                ``SYSTEM_ADMIN`` would leave no remaining admin users.
+        """
+        role_list = list(roles)
+
+        if any(role.name == UNAUTHENTICATED_ROLE for role in role_list):
+            msg = f"Cannot assign '{UNAUTHENTICATED_ROLE}' role to a user"
+            raise ValueError(msg)
+
+        currently_admin = await self.roles.filter(name=SYSTEM_ADMIN_ROLE).exists()
+        will_keep_admin = any(role.name == SYSTEM_ADMIN_ROLE for role in role_list)
+
+        if currently_admin and not will_keep_admin:
+            other_admin_exists = (
+                await User.filter(roles__name=SYSTEM_ADMIN_ROLE)
+                .exclude(id=self.id)
+                .exists()
+            )
+
+            if not other_admin_exists:
+                msg = f"Cannot remove '{SYSTEM_ADMIN_ROLE}' from the last admin user"
+                raise ValueError(msg)
+
+        await self.roles.clear()
+
+        if role_list:
+            await self.roles.add(*role_list)
+
+        await ctx.auth_cache.sync_user_permissions(self.auth_id)
+
     @classmethod
-    async def verify_persistant(cls) -> None:
-        """Verify all system roles are in the user database."""
+    async def verify_persistent(cls) -> None:
+        """Verify the default admin user exists with the ``SYSTEM_ADMIN`` role."""
         default_username = config.config_manager.secrets.default_username
         default_password = config.config_manager.secrets.default_password
 
@@ -324,7 +343,7 @@ class User(PulsarityBase):
             persistent=True,
         )
 
-        role = await Role.get_or_none(name="SYSTEM_ADMIN")
+        role = await Role.get_or_none(name=SYSTEM_ADMIN_ROLE)
         if role is not None:
             await user.roles.add(role)
         else:

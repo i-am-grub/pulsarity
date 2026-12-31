@@ -15,6 +15,7 @@ from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.database.user import User
 from pulsarity._core.utils import config
+from pulsarity._core.webserver._auth import resolve_websocket_access
 from pulsarity._core.webserver._rate_limit import AuthRateLimiter, resolve_client_ip
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes._models import (
@@ -62,6 +63,7 @@ async def check_auth() -> Response:
         username=auth_user.username,
         dispay_name=auth_user.display_name,
         permissions=user_perms,
+        websocket_access=resolve_websocket_access(user_perms),
     )
     response = http_pb2.AuthenticatedResponse(status=True, userinfo=user_info)
 
@@ -105,12 +107,14 @@ async def login(request: LoginRequest) -> Response:
 
             logger.info("%s has been authenticated to the server", user.auth_id.hex)
 
+            user_perms = ctx.auth_cache.resolve_user_scopes(user)
             user_info = http_pb2.UserInfo(
                 authenticated=True,
                 auth_id=user.auth_id.hex,
                 username=user.username,
                 dispay_name=user.display_name,
-                permissions=user.permissions,
+                permissions=user_perms,
+                websocket_access=resolve_websocket_access(user_perms),
             )
 
             response = http_pb2.LoginResponse(

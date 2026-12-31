@@ -17,9 +17,9 @@ from pulsarity._core._protobuf.websocket_pb2 import (
 if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
 
-    from pulsarity._core.database.permission import UserPermission
+    from pulsarity._core.database.permission import SystemPerms
 
-server_evt_registry: set[EventID] = set()
+server_evt_registry: dict[EventID, type[ServerEventData]] = {}
 client_evt_registry: dict[EventID, type[ClientEventData]] = {}
 
 
@@ -51,8 +51,9 @@ def server_event[T: ServerEventData](cls: type[T]) -> type[T]:
         raise ValueError(msg)
 
     if issubclass(cls, ServerEventData):
-        server_evt_registry.add(cls.event_id)
-        return dataclass(cls, frozen=True, slots=True)  # ty: ignore[unsound-return]
+        data_cls = dataclass(cls, frozen=True, slots=True)
+        server_evt_registry[cls.event_id] = data_cls
+        return data_cls  # ty: ignore[unsound-return]
 
     msg = f"{cls.__name__} is not a subclass of {ServerEventData.__name__}"
     raise TypeError(msg)
@@ -69,8 +70,8 @@ class ServerEventData(ABC):
     """Protocol buffer event id"""
     priority: ClassVar[EvtPriority]
     """Outgoing priority"""
-    permission: ClassVar[UserPermission]
-    """Outgoing required client permission"""
+    permission: ClassVar[SystemPerms | str | None]
+    """Outgoing required client permission (`None` allows any connected subscriber)"""
 
     _id: int = field(default_factory=partial(next, _counter), init=False)
     """ID of the event data"""
@@ -81,7 +82,7 @@ class ServerEventData(ABC):
 
     def is_authorized(self, scopes: AbstractSet[str]) -> bool:
         """Return whether a subscriber holding `scopes` may receive this event."""
-        return self.permission in scopes
+        return self.permission is None or self.permission in scopes
 
     def serialize_message(self) -> bytes:
         """Generate a serialized message from the server event."""
@@ -139,8 +140,8 @@ class ClientEventData(ABC):
 
     event_id: ClassVar[EventID]
     """Protocol buffer event id"""
-    permission: ClassVar[UserPermission]
-    """Incoming required client permission"""
+    permission: ClassVar[SystemPerms | str | None]
+    """Incoming required client permission (`None` allows any duplex subscriber)"""
 
     uuid: UUID
     """Unique identifier"""

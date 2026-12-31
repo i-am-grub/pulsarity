@@ -4,7 +4,7 @@ from starlette.responses import Response
 from starlette.routing import BaseRoute, Route
 
 from pulsarity._core.database.heat import Heat
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.database.pilot import Pilot
 from pulsarity._core.database.raceclass import RaceClass
 from pulsarity._core.database.raceevent import RaceEvent
@@ -14,7 +14,7 @@ from pulsarity._core.webserver.routes._models import LookupParams, PaginationPar
 from pulsarity._core.webserver.routes._wrapper import ProtobufResponse, endpoint
 
 
-@endpoint(SystemDefaultPerms.READ_PILOTS, path_model=LookupParams)
+@endpoint(SystemPerms.PILOTS_READ, requires_auth=False, path_model=LookupParams)
 async def get_pilot(path: LookupParams) -> Response:
     """Get a pilot by ID."""
     pilot = await Pilot.get_by_id_with_attributes(path.id)
@@ -25,7 +25,7 @@ async def get_pilot(path: LookupParams) -> Response:
     return ProtobufResponse(pilot.to_message())
 
 
-@endpoint(SystemDefaultPerms.READ_PILOTS, query_model=PaginationParams)
+@endpoint(SystemPerms.PILOTS_READ, requires_auth=False, query_model=PaginationParams)
 async def get_pilots(query: PaginationParams) -> Response:
     """List pilots paginated by cursor and limit."""
     pilots = (
@@ -37,7 +37,7 @@ async def get_pilots(query: PaginationParams) -> Response:
     return ProtobufResponse(Pilot.iterable_to_message(pilots))
 
 
-@endpoint(SystemDefaultPerms.READ_EVENTS, path_model=LookupParams)
+@endpoint(SystemPerms.EVENTS_READ, requires_auth=False, path_model=LookupParams)
 async def get_event(path: LookupParams) -> Response:
     """Get a race event by ID."""
     event = await RaceEvent.get_by_id_with_attributes(path.id)
@@ -48,7 +48,7 @@ async def get_event(path: LookupParams) -> Response:
     return ProtobufResponse(event.to_message())
 
 
-@endpoint(SystemDefaultPerms.READ_EVENTS, query_model=PaginationParams)
+@endpoint(SystemPerms.EVENTS_READ, requires_auth=False, query_model=PaginationParams)
 async def get_events(query: PaginationParams) -> Response:
     """List race events paginated by cursor and limit."""
     events = (
@@ -60,7 +60,7 @@ async def get_events(query: PaginationParams) -> Response:
     return ProtobufResponse(RaceEvent.iterable_to_message(events))
 
 
-@endpoint(SystemDefaultPerms.READ_RACECLASS, path_model=LookupParams)
+@endpoint(SystemPerms.EVENTS_READ, requires_auth=False, path_model=LookupParams)
 async def get_racelass(path: LookupParams) -> Response:
     """Get a race class by ID."""
     raceclass = await RaceClass.get_by_id_with_attributes(path.id)
@@ -72,7 +72,8 @@ async def get_racelass(path: LookupParams) -> Response:
 
 
 @endpoint(
-    SystemDefaultPerms.READ_RACECLASS,
+    SystemPerms.EVENTS_READ,
+    requires_auth=False,
     path_model=LookupParams,
     query_model=PaginationParams,
 )
@@ -90,7 +91,7 @@ async def get_raceclasses_for_event(
     return ProtobufResponse(RaceClass.iterable_to_message(raceclasses))
 
 
-@endpoint(SystemDefaultPerms.READ_ROUND, path_model=LookupParams)
+@endpoint(SystemPerms.EVENTS_READ, requires_auth=False, path_model=LookupParams)
 async def get_round(path: LookupParams) -> Response:
     """Get a round by ID."""
     round_ = await Round.get_by_id_with_attributes(path.id)
@@ -102,7 +103,8 @@ async def get_round(path: LookupParams) -> Response:
 
 
 @endpoint(
-    SystemDefaultPerms.READ_ROUND,
+    SystemPerms.EVENTS_READ,
+    requires_auth=False,
     path_model=LookupParams,
     query_model=PaginationParams,
 )
@@ -120,7 +122,7 @@ async def get_rounds_for_raceclass(
     return ProtobufResponse(Round.iterable_to_message(rounds))
 
 
-@endpoint(SystemDefaultPerms.READ_HEAT, path_model=LookupParams)
+@endpoint(SystemPerms.EVENTS_READ, requires_auth=False, path_model=LookupParams)
 async def get_heat(path: LookupParams) -> Response:
     """Get a heat by ID."""
     heat = await Heat.get_by_id_with_attributes(path.id)
@@ -132,7 +134,8 @@ async def get_heat(path: LookupParams) -> Response:
 
 
 @endpoint(
-    SystemDefaultPerms.READ_HEAT,
+    SystemPerms.EVENTS_READ,
+    requires_auth=False,
     path_model=LookupParams,
     query_model=PaginationParams,
 )

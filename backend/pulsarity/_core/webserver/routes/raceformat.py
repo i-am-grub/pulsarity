@@ -8,7 +8,7 @@ from tortoise.transactions import in_transaction
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
-from pulsarity._core.database.permission import SystemDefaultPerms
+from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.database.raceformat import RaceFormat, RulesetField
 from pulsarity._core.fields import (
     deserialize_schema_values,
@@ -85,7 +85,7 @@ async def _validate_raceformat_custom_fields(
     return serialize_schema_values(validated)
 
 
-@endpoint(SystemDefaultPerms.READ_RACEFORMAT)
+@endpoint(SystemPerms.EVENTS_READ)
 async def get_registered_rulesets() -> Response:
     """List metadata for all registered `RaceRuleset` types."""
     rulesets = []
@@ -107,7 +107,7 @@ async def get_registered_rulesets() -> Response:
     return ProtobufResponse(http_pb2.RegisteredRulesets(rulesets=rulesets))
 
 
-@endpoint(SystemDefaultPerms.READ_RACEFORMAT, path_model=UidParams)
+@endpoint(SystemPerms.EVENTS_READ, path_model=UidParams)
 async def get_ruleset_form(path: UidParams) -> Response:
     """Project a registered ruleset's `RulesetCustomFields` into a `UIFormSchema`."""
     try:
@@ -127,7 +127,7 @@ async def get_ruleset_form(path: UidParams) -> Response:
     return ProtobufResponse(form.to_message())
 
 
-@endpoint(SystemDefaultPerms.READ_RACEFORMAT)
+@endpoint(SystemPerms.EVENTS_READ)
 async def get_raceformats() -> Response:
     """List all persisted `RaceFormat` records."""
     formats = await RaceFormat.all().order_by("id")
@@ -137,7 +137,7 @@ async def get_raceformats() -> Response:
     )
 
 
-@endpoint(SystemDefaultPerms.READ_RACEFORMAT, path_model=LookupParams)
+@endpoint(SystemPerms.EVENTS_READ, path_model=LookupParams)
 async def get_raceformat_form(path: LookupParams) -> Response:
     """Project an existing `RaceFormat`'s ruleset fields with persisted values."""
     raceformat = await RaceFormat.get_or_none(id=path.id).prefetch_related(
@@ -171,7 +171,7 @@ async def get_raceformat_form(path: LookupParams) -> Response:
     return ProtobufResponse(form.to_message())
 
 
-@endpoint(SystemDefaultPerms.WRITE_RACEFORMAT, request_model=RaceFormatRequest)
+@endpoint(SystemPerms.EVENTS_WRITE, request_model=RaceFormatRequest)
 async def create_raceformat(request: RaceFormatRequest) -> Response:
     """Validate and persist a new `RaceFormat` along with its `RulesetField` rows."""
     serialized_fields = await _validate_raceformat_custom_fields(request)
@@ -206,7 +206,7 @@ async def create_raceformat(request: RaceFormatRequest) -> Response:
 
 
 @endpoint(
-    SystemDefaultPerms.WRITE_RACEFORMAT,
+    SystemPerms.EVENTS_WRITE,
     path_model=LookupParams,
     request_model=RaceFormatRequest,
 )

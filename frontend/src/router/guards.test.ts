@@ -48,7 +48,8 @@ function makeUser(overrides: Partial<UserInfo> = {}): UserInfo {
 		authId: "user-1",
 		username: "pilot",
 		displayName: "Pilot",
-		permissions: ["read_websocket"],
+		permissions: ["events:read"],
+		websocketAccess: "simplex",
 		...overrides,
 	};
 }

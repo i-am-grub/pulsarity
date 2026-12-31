@@ -66,7 +66,7 @@ from pulsarity._core.user_interface.value_field import (
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
-    from pulsarity._core.database.permission import SystemDefaultPerms
+    from pulsarity._core.database.permission import SystemPerms
     from pulsarity._core.fields import FieldSpec, FieldValue
     from pulsarity._core.user_interface.elements import SyncOrAsyncCallback
 
@@ -116,7 +116,7 @@ class UIProjectionOptions:
     disabled: bool = False
     """Whether projected UI controls start disabled."""
 
-    permission: SystemDefaultPerms | str | None = None
+    permission: SystemPerms | str | None = None
     """Optional permission required to view or interact with projected elements."""
 
     auto_register: bool | None = None
