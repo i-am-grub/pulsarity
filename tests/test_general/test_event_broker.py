@@ -1,6 +1,7 @@
 """Tests for EventBroker pub/sub, priority ordering, and callback dispatch."""
 
 import asyncio
+import functools
 import logging
 from typing import TYPE_CHECKING, Any, TypedDict
 
@@ -93,18 +94,18 @@ async def test_event_async_callback() -> None:
     assert flag.is_set()
 
 
-async def test_event_sync_and_async_callbacks_follow_priority_and_fifo_order() -> None:
-    """Callbacks run in priority order with FIFO tie-breaking for equal priorities."""
+async def test_event_callbacks_follow_priority_and_fifo_order() -> None:
+    """Async callbacks run in priority order with FIFO tie-breaking."""
     order: list[str] = []
 
-    def low_cb(_data: dict[str, Any]) -> None:
+    async def low_cb(_data: dict[str, Any]) -> None:
         order.append("low")
 
     async def high_first(_data: dict[str, Any]) -> None:
         order.append("high-1")
 
-    def high_second(_data: dict[str, Any]) -> None:
-        order.append("high-2")
+    async def high_second(tag: str, _data: dict[str, Any]) -> None:
+        order.append(tag)
 
     ctx.event_broker.register_event_callback(
         low_cb, EventID.EVENT_STARTUP, priority=EvtPriority.LOW
@@ -113,12 +114,24 @@ async def test_event_sync_and_async_callbacks_follow_priority_and_fifo_order() -
         high_first, EventID.EVENT_STARTUP, priority=EvtPriority.HIGH
     )
     ctx.event_broker.register_event_callback(
-        high_second, EventID.EVENT_STARTUP, priority=EvtPriority.HIGH
+        functools.partial(high_second, "high-2"),
+        EventID.EVENT_STARTUP,
+        priority=EvtPriority.HIGH,
     )
 
     await ctx.event_broker.trigger(ServerStartup())
 
     assert order == ["high-1", "high-2", "low"]
+
+
+def test_register_event_callback_rejects_sync_callable() -> None:
+    """register_event_callback raises TypeError for synchronous functions."""
+
+    def sync_cb(_data: dict[str, Any]) -> None:
+        pass
+
+    with pytest.raises(TypeError, match="async coroutine functions"):
+        ctx.event_broker.register_event_callback(sync_cb, EventID.EVENT_STARTUP)  # ty: ignore[invalid-argument-type]
 
 
 async def test_trigger_background_runs_callbacks() -> None:
@@ -139,11 +152,11 @@ async def test_callback_exception_does_not_block_subsequent_callbacks() -> None:
     """An exception in one callback does not prevent later callbacks from running."""
     second_ran = False
 
-    def failing_cb(_data: dict[str, Any]) -> None:
+    async def failing_cb(_data: dict[str, Any]) -> None:
         msg = "boom"
         raise ValueError(msg)
 
-    def second_cb(_data: dict[str, Any]) -> None:
+    async def second_cb(_data: dict[str, Any]) -> None:
         nonlocal second_ran
         second_ran = True
 
@@ -191,12 +204,14 @@ async def test_event_broker_instances_isolate_callbacks() -> None:
     broker_b = EventBroker()
     calls: list[str] = []
 
-    broker_a.register_event_callback(
-        lambda _data: calls.append("a"), EventID.EVENT_STARTUP
-    )
-    broker_b.register_event_callback(
-        lambda _data: calls.append("b"), EventID.EVENT_STARTUP
-    )
+    async def cb_a(_data: dict[str, Any]) -> None:
+        calls.append("a")
+
+    async def cb_b(_data: dict[str, Any]) -> None:
+        calls.append("b")
+
+    broker_a.register_event_callback(cb_a, EventID.EVENT_STARTUP)
+    broker_b.register_event_callback(cb_b, EventID.EVENT_STARTUP)
 
     await broker_a.trigger(ServerStartup())
     assert calls == ["a"]

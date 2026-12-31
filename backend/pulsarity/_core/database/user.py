@@ -4,9 +4,8 @@ import asyncio
 import contextlib
 import datetime as dt
 import logging
-import os
 import secrets
-from concurrent.futures import ThreadPoolExecutor
+import weakref
 from functools import cached_property
 from typing import TYPE_CHECKING, Final, Self
 from uuid import UUID, uuid4
@@ -25,6 +24,7 @@ from tortoise.models import Model
 from pulsarity._core.database._base import PulsarityBase
 from pulsarity._core.database.role import Role
 from pulsarity._core.utils import config
+from pulsarity._core.utils.asyncio import hash_concurrency_limit, run_in_compute_pool
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -32,12 +32,26 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _PH: Final[PasswordHasher] = PasswordHasher()
-_MAX_HASH_WORKERS: Final[int] = max(1, min(4, os.cpu_count() or 1))
-_HASH_EXECUTOR: Final[ThreadPoolExecutor] = ThreadPoolExecutor(
-    max_workers=_MAX_HASH_WORKERS,
-    thread_name_prefix="pulsarity-argon2",
-)
 _DUMMY_PASSWORD_HASH: Final[str] = _PH.hash(secrets.token_urlsafe(32))
+
+_hash_semaphores: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Semaphore
+] = weakref.WeakKeyDictionary()
+
+
+def _get_hash_semaphore() -> asyncio.Semaphore:
+    """Return the Argon2 concurrency semaphore bound to the active event loop."""
+    loop = asyncio.get_running_loop()
+    sem = _hash_semaphores.get(loop)
+
+    if sem is None:
+        limit = hash_concurrency_limit(
+            max_workers=config.config_manager.general.max_compute_workers
+        )
+        sem = asyncio.Semaphore(limit)
+        _hash_semaphores[loop] = sem
+
+    return sem
 
 
 async def _generate_hash(password: str) -> str:
@@ -49,10 +63,9 @@ async def _generate_hash(password: str) -> str:
     Returns:
         The hashed password
     """
-    loop = asyncio.get_running_loop()
-
     try:
-        result = await loop.run_in_executor(_HASH_EXECUTOR, _PH.hash, password)
+        async with _get_hash_semaphore():
+            result = await run_in_compute_pool(_PH.hash, password)
     except HashingError:
         logger.exception("Failed to hash password")
         raise
@@ -62,15 +75,9 @@ async def _generate_hash(password: str) -> str:
 
 async def _verify_password(pw_hash: str, password: str, uuid: UUID) -> bool:
     """Checks a hash of the provided password against the hash in the database."""
-    loop = asyncio.get_running_loop()
-
     try:
-        result = await loop.run_in_executor(
-            _HASH_EXECUTOR,
-            _PH.verify,
-            pw_hash,
-            password,
-        )
+        async with _get_hash_semaphore():
+            result = await run_in_compute_pool(_PH.verify, pw_hash, password)
     except VerifyMismatchError:
         logger.warning(
             "Stored hash for %s does not match the provided password",
@@ -96,15 +103,9 @@ async def _verify_dummy_password(password: str) -> bool:
     Returns:
         Always ``False``.
     """
-    loop = asyncio.get_running_loop()
-
     with contextlib.suppress(VerifyMismatchError, VerificationError, InvalidHashError):
-        await loop.run_in_executor(
-            _HASH_EXECUTOR,
-            _PH.verify,
-            _DUMMY_PASSWORD_HASH,
-            password,
-        )
+        async with _get_hash_semaphore():
+            await run_in_compute_pool(_PH.verify, _DUMMY_PASSWORD_HASH, password)
 
     return False
 
@@ -118,13 +119,8 @@ async def _check_password_rehash(pw_hash: str) -> bool:
     Returns:
         The status of the check
     """
-    loop = asyncio.get_running_loop()
-
-    return await loop.run_in_executor(
-        _HASH_EXECUTOR,
-        _PH.check_needs_rehash,
-        pw_hash,
-    )
+    async with _get_hash_semaphore():
+        return await run_in_compute_pool(_PH.check_needs_rehash, pw_hash)
 
 
 class User(PulsarityBase):

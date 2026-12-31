@@ -186,10 +186,11 @@ Registered handlers in `backend/pulsarity/_core/events/client.py`:
     -   `publish(data)`: Enqueues the event to all connected WebSocket
         subscribers.
     -   `trigger(data)` / `trigger_background(data)`: Publishes to WebSocket
-        subscribers **and** runs registered callbacks sequentially by
-        `(priority, _id)`. Plugins register callbacks via `pulsarity.api.events`
-        (`register_event_callback`, `register_as_callback`,
-        `unregister_event_callback`).
+        subscribers **and** runs registered `async def` callbacks sequentially
+        by `(priority, _id)`. Plugins register callbacks via
+        `pulsarity.api.events` (`register_event_callback`,
+        `register_as_callback`, `unregister_event_callback`); synchronous
+        callbacks are rejected at registration time with `TypeError`.
 
 Server event classes in `backend/pulsarity/_core/events/server.py`:
 

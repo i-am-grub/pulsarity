@@ -41,7 +41,11 @@ async def _create_unlimited_format(name: str = "quick-format") -> RaceFormat:
 def _event_waiter(event_id: EventID) -> asyncio.Event:
     """Register a one-shot callback on ctx.event_broker that sets an Event."""
     flag = asyncio.Event()
-    ctx.event_broker.register_event_callback(lambda _data: flag.set(), event_id)
+
+    async def _set_flag(_data: object) -> None:
+        flag.set()
+
+    ctx.event_broker.register_event_callback(_set_flag, event_id)
     return flag
 
 

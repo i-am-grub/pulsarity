@@ -1,8 +1,7 @@
-"""Plugin-extensible typed database attribute registry and sync/async stores."""
+"""Plugin-extensible typed database attribute registry and async stores."""
 
 from __future__ import annotations
 
-import asyncio
 import re
 import threading
 from dataclasses import MISSING, dataclass
@@ -23,7 +22,6 @@ from typing import (
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
-from pulsarity._core import ctx
 from pulsarity._core.database.heat import Heat, HeatAttribute
 from pulsarity._core.database.lap import Lap, LapAttribute
 from pulsarity._core.database.permission import SystemDefaultPerms
@@ -44,10 +42,9 @@ from pulsarity._core.fields import (
     validate_bool_value,
     validate_field_value,
 )
-from pulsarity._core.utils.asyncio import run_coroutine_from_thread
 
 if TYPE_CHECKING:
-    from collections.abc import Coroutine, Mapping
+    from collections.abc import Mapping
 
     from pulsarity._core.database._base import EntityAttributeBase, PulsarityBase
 
@@ -299,26 +296,8 @@ def _build_registered_fields(
     return MappingProxyType(compiled)
 
 
-def _run_sync[R](coro: Coroutine[None, None, R], method_name: str) -> R:
-    """Execute an async store coroutine from a non-event-loop thread."""
-    try:
-        running_loop = asyncio.get_running_loop()
-    except RuntimeError:
-        running_loop = None
-
-    if running_loop is ctx.evt_loop:
-        coro.close()
-        msg = (
-            f"Cannot call blocking {method_name}() on the event loop thread; "
-            f"use 'await store.aio.{method_name}(...)' instead"
-        )
-        raise RuntimeError(msg)
-
-    return run_coroutine_from_thread(coro).result()
-
-
 @final
-class AsyncEntityAttributeStore[T: EntityFieldSchema]:
+class EntityAttributeStore[T: EntityFieldSchema]:
     """Asynchronous typed attribute store for a registered entity schema."""
 
     __slots__ = ("_info", "_schema", "_target")
@@ -561,38 +540,7 @@ class AsyncEntityAttributeStore[T: EntityFieldSchema]:
 
 
 @final
-class EntityAttributeStore[T: EntityFieldSchema]:
-    """Synchronous typed attribute store with `.aio` async access."""
-
-    __slots__ = ("_aio",)
-
-    def __init__(self, aio: AsyncEntityAttributeStore[T]) -> None:
-        self._aio = aio
-
-    @property
-    def aio(self) -> AsyncEntityAttributeStore[T]:
-        """Asynchronous interface for use inside `async def` handlers."""
-        return self._aio
-
-    def get(self, entity_id: int) -> T:
-        """Synchronously load and validate all schema fields for `entity_id`."""
-        return _run_sync(self._aio.get(entity_id), "get")
-
-    def set(self, entity_id: int, value: T) -> None:
-        """Synchronously persist all fields of `value` for `entity_id`."""
-        _run_sync(self._aio.set(entity_id, value), "set")
-
-    def update(self, entity_id: int, **changes: Any) -> T:
-        """Synchronously validate and persist partial updates for `entity_id`."""
-        return _run_sync(self._aio.update(entity_id, **changes), "update")
-
-    def find_ids(self, **filters: Any) -> tuple[int, ...]:
-        """Synchronously return sorted entity IDs matching `filters`."""
-        return _run_sync(self._aio.find_ids(**filters), "find_ids")
-
-
-@final
-class AsyncSystemAttributeStore[T: SystemFieldSchema]:
+class SystemAttributeStore[T: SystemFieldSchema]:
     """Asynchronous typed attribute store for persistent system-level fields."""
 
     __slots__ = ("_info", "_schema")
@@ -673,33 +621,6 @@ class AsyncSystemAttributeStore[T: SystemFieldSchema]:
         updated, _ = apply_schema_updates(current, changes)
         await self._upsert_fields(changes)
         return updated
-
-
-@final
-class SystemAttributeStore[T: SystemFieldSchema]:
-    """Synchronous typed system attribute store with `.aio` async access."""
-
-    __slots__ = ("_aio",)
-
-    def __init__(self, aio: AsyncSystemAttributeStore[T]) -> None:
-        self._aio = aio
-
-    @property
-    def aio(self) -> AsyncSystemAttributeStore[T]:
-        """Asynchronous interface for use inside `async def` handlers."""
-        return self._aio
-
-    def get(self) -> T:
-        """Synchronously load and validate all system schema fields."""
-        return _run_sync(self._aio.get(), "get")
-
-    def set(self, value: T) -> None:
-        """Synchronously persist all fields of `value` in the system database."""
-        _run_sync(self._aio.set(value), "set")
-
-    def update(self, **changes: Any) -> T:
-        """Synchronously validate and persist partial system field updates."""
-        return _run_sync(self._aio.update(**changes), "update")
 
 
 @final
@@ -825,9 +746,7 @@ class AttributeRegistry:
             )
             raise TypeError(msg)
 
-        return EntityAttributeStore(
-            AsyncEntityAttributeStore(info, schema, _ENTITY_TARGETS[target])
-        )
+        return EntityAttributeStore(info, schema, _ENTITY_TARGETS[target])
 
     def get_system_store[T: SystemFieldSchema](
         self,
@@ -846,7 +765,7 @@ class AttributeRegistry:
             )
             raise TypeError(msg)
 
-        return SystemAttributeStore(AsyncSystemAttributeStore(info, schema))
+        return SystemAttributeStore(info, schema)
 
     def get_entity_schema(
         self, target: EntityTarget, namespace: str

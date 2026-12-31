@@ -4,10 +4,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from pulsarity._core import ctx
-from pulsarity._core.utils.asyncio import (
-    ensure_async,
-    wait_task_cancellation,
-)
+from pulsarity._core.utils.asyncio import wait_task_cancellation
 
 if TYPE_CHECKING:
     import asyncio
@@ -21,25 +18,25 @@ _tasks: set[asyncio.Task[Any]] = set()
 
 
 def add_background_task[T](
-    func: Callable[..., T],
+    func: Callable[..., Awaitable[T]],
     *args: Any,
     **kwargs: Any,
 ) -> asyncio.Task[T]:
-    """Adds a background task.
+    """Adds an async background task.
 
     Args:
-        func: The function to run
+        func: The async function to run
         args: The positional arguments
         kwargs: The keyword arguments
 
     Returns:
-        A generated coroutine
+        A scheduled asyncio Task
     """
 
     async def _wrapper(awaitable: Awaitable[T]) -> T:
         return await awaitable
 
-    awaitable = ensure_async(func, *args, **kwargs)
+    awaitable = func(*args, **kwargs)
 
     task = ctx.evt_loop.create_task(_wrapper(awaitable))
     _tasks.add(task)

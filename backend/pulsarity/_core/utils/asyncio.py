@@ -1,43 +1,158 @@
-"""Asyncio helpers."""
+"""Asyncio and compute pool helpers."""
 
 import asyncio
+import contextvars
 import inspect
 import logging
+import os
 from collections.abc import Sized
-from typing import TYPE_CHECKING, Any
+from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING, Any, Final
 
 from pulsarity._core import ctx
+from pulsarity._core.utils import config
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Iterable
+    from collections.abc import Callable, Coroutine, Iterable
     from concurrent.futures import Future
 
 logger = logging.getLogger(__name__)
 
+_MAX_HASH_CONCURRENCY: Final[int] = 8
 
-def ensure_async[**P, T](
-    func: Callable[P, T], *args: P.args, **kwargs: P.kwargs
-) -> Awaitable[T]:
-    """Ensures that the provided function is ran asynchronously.
+
+def _validate_max_workers(max_workers: int) -> None:
+    """Validate that `max_workers` is `-1` (auto) or a positive integer."""
+    if isinstance(max_workers, bool) or not isinstance(max_workers, int):
+        msg = "max_workers must be an integer"
+        raise TypeError(msg)
+
+    if max_workers == 0 or max_workers < -1:
+        msg = "max_workers must be -1 (auto) or >= 1"
+        raise ValueError(msg)
+
+
+def compute_pool_worker_count(
+    cpu_count: int | None = None,
+    *,
+    max_workers: int = -1,
+) -> int:
+    """Compute the worker count for the server compute thread pool.
+
+    Reserves at least one CPU core for the main asyncio event loop (critical on
+    free-threaded Python builds) and applies an optional upper cap.
 
     Args:
-        func: The function to run
-        args: The positional arguments
-        kwargs: The keyword arguments
+        cpu_count: Optional CPU count override; defaults to `os.cpu_count()`.
+        max_workers: Upper cap on workers, or `-1` for automatic scaling.
 
     Returns:
-        A generated coroutine
+        Positive worker count for `ThreadPoolExecutor`.
+
+    Raises:
+        TypeError: If `max_workers` is not an integer (or is a `bool`).
+        ValueError: If `max_workers` is `0` or less than `-1`.
+    """
+    _validate_max_workers(max_workers)
+
+    detected = cpu_count if cpu_count is not None else (os.cpu_count() or 2)
+    cores = max(1, detected)
+    available = max(1, cores - 1)
+
+    if max_workers == -1:
+        return available
+
+    return min(available, max_workers)
+
+
+def hash_concurrency_limit(
+    cpu_count: int | None = None,
+    *,
+    max_workers: int = -1,
+) -> int:
+    """Compute the max concurrent Argon2 operations allowed in the compute pool.
+
+    Bounds memory usage (~64 MiB per Argon2 hash) and reserves at least one
+    compute worker for non-auth work whenever two or more workers are configured.
+
+    Args:
+        cpu_count: Optional CPU count override; defaults to `os.cpu_count()`.
+        max_workers: Upper cap on compute pool workers, or `-1` for auto.
+
+    Returns:
+        Positive semaphore limit for concurrent password hashes.
+    """
+    workers = compute_pool_worker_count(cpu_count, max_workers=max_workers)
+    detected = cpu_count if cpu_count is not None else (os.cpu_count() or 2)
+    cores = max(1, detected)
+
+    return max(1, min(_MAX_HASH_CONCURRENCY, workers - 1, max(1, cores // 2)))
+
+
+def create_compute_executor(max_workers: int | None = None) -> ThreadPoolExecutor:
+    """Create the bounded `ThreadPoolExecutor` for CPU-bound/immutable work.
+
+    Args:
+        max_workers: Optional worker cap override; defaults to the configured
+            `general.max_compute_workers` setting.
+
+    Returns:
+        A configured `ThreadPoolExecutor` named `pulsarity-compute`.
+    """
+    configured_max = (
+        config.config_manager.general.max_compute_workers
+        if max_workers is None
+        else max_workers
+    )
+    workers = compute_pool_worker_count(max_workers=configured_max)
+
+    return ThreadPoolExecutor(
+        max_workers=workers,
+        thread_name_prefix="pulsarity-compute",
+    )
+
+
+async def run_in_compute_pool[**P, T](
+    func: Callable[P, T],
+    *args: P.args,
+    **kwargs: P.kwargs,
+) -> T:
+    """Execute a synchronous callable on the server compute thread pool.
+
+    Intended for CPU-bound or immutable synchronous work (such as hashing or
+    heavy scoring). Preserves the caller's `contextvars.Context` and supports
+    keyword arguments.
+
+    Args:
+        func: Synchronous callable to execute off the event loop.
+        *args: Positional arguments forwarded to `func`.
+        **kwargs: Keyword arguments forwarded to `func`.
+
+    Returns:
+        The return value of `func(*args, **kwargs)`.
+
+    Raises:
+        TypeError: If `func` is a coroutine function.
     """
     if inspect.iscoroutinefunction(func):
-        return func(*args, **kwargs)
+        msg = "run_in_compute_pool() requires a synchronous callable, not a coroutine"
+        raise TypeError(msg)
 
-    return ctx.evt_loop.run_in_executor(None, func, *args, **kwargs)
+    loop = asyncio.get_running_loop()
+    caller_ctx = contextvars.copy_context()
+
+    def _run_with_context() -> T:
+        return caller_ctx.run(func, *args, **kwargs)
+
+    return await loop.run_in_executor(ctx.compute_executor, _run_with_context)
 
 
 def run_coroutine_from_thread[T](coro: Coroutine[None, None, T]) -> Future[T]:
     """Schedules a coroutine to run in the set event loop.
 
-    Threadsafe when scheduling coroutines from other threads.
+    Threadsafe when scheduling coroutines from other threads. Never call
+    `.result()` on the returned future from the event loop thread itself, as
+    doing so will deadlock.
 
     Args:
         coro: The coroutine to run

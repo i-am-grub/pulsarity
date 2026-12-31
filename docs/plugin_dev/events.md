@@ -4,6 +4,19 @@
 > This guide is a work in progress. See {py:mod}`pulsarity.api.events` for the
 > event callback registration API reference.
 
+## Registering Async Callbacks
+
+Event callbacks registered with
+{py:func}`~pulsarity.api.events.register_event_callback` or
+{py:func}`~pulsarity.api.events.register_as_callback` must be `async def`
+coroutine functions (or `functools.partial` wrapping one). Registering a
+synchronous function raises `TypeError`.
+
+-   If a callback needs to run blocking I/O (such as serial or synchronous HTTP
+    calls), offload it with `await asyncio.to_thread(...)`.
+-   If a callback needs to run CPU-bound synchronous work, offload it with
+    `await` {py:func}`~pulsarity.api.utils.run_in_compute_pool`.
+
 ## Available `EventID` Values
 
 `pulsarity.api.events.EventID` is a Protocol Buffer enum (defined in

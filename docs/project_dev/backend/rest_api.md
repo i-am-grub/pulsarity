@@ -63,7 +63,7 @@ sequenceDiagram
         Ep->>Model: coerce scalar strings (int/float/bool) -> model(**params)
         Note right of Model: TypeError -> 400 / ValueError -> 422
     end
-    Ep->>Handler: await ensure_async(func, **validated_kwargs)
+    Ep->>Handler: await func(**validated_kwargs)
     Handler-->>Ep: ProtobufResponse(pb_msg) or Response(status_code)
     Ep->>Ep: Reset ContextVars in finally block
     Ep-->>Client: HTTP Response (application/x-protobuf bytes)
@@ -156,9 +156,10 @@ against timing-based user enumeration, brute-force, and credential stuffing:
     against a random startup-generated dummy hash so non-existent and existing
     accounts perform equivalent work.
 -   **Bounded Argon2 concurrency:** All Argon2 hashing and verification runs on
-    a dedicated bounded `ThreadPoolExecutor` (`_HASH_EXECUTOR`, capped at up to
-    4 workers) in `backend/pulsarity/_core/database/user.py` rather than the
-    unbounded default executor.
+    `ctx.compute_executor` (the lifecycle-managed, resource-scaled compute
+    `ThreadPoolExecutor`) gated by a scaled `asyncio.Semaphore` in
+    `backend/pulsarity/_core/database/user.py` so auth traffic cannot spike
+    memory or starve race scoring.
 -   **In-memory rate limiting & exponential lockout:** `auth_rate_limiter` in
     `backend/pulsarity/_core/webserver/routes/auth.py` (`AuthRateLimiter` from
     `backend/pulsarity/_core/webserver/_rate_limit.py`) reserves slots *before*

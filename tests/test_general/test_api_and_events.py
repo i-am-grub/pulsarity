@@ -27,13 +27,14 @@ from pulsarity.api import events as api_events
 from pulsarity.api import fields as api_fields
 from pulsarity.api import ruleset as api_ruleset
 from pulsarity.api import timing as api_timing
+from pulsarity.api import utils as api_utils
 
 
 async def test_api_events_register_and_decorator_respect_priority_and_kwargs() -> None:
     """api.events wrappers invoke callbacks in priority order with default_kwargs."""
     seen: list[tuple[str, object]] = []
 
-    def direct_cb(data: dict[str, object]) -> None:
+    async def direct_cb(data: dict[str, object]) -> None:
         seen.append(("direct", data["tag"]))
 
     @api_events.register_as_callback(
@@ -58,7 +59,7 @@ async def test_api_events_unregister_stops_callback() -> None:
     """unregister_event_callback prevents subsequent invocations."""
     seen: list[str] = []
 
-    def callback(_data: dict[str, object]) -> None:
+    async def callback(_data: dict[str, object]) -> None:
         seen.append("called")
 
     api_events.register_event_callback(callback, EventID.EVENT_STARTUP)
@@ -67,6 +68,19 @@ async def test_api_events_unregister_stops_callback() -> None:
     await ctx.event_broker.trigger(server_events.ServerStartup())
 
     assert seen == []
+
+
+def test_api_events_rejects_sync_callbacks() -> None:
+    """register_event_callback and register_as_callback reject sync functions."""
+
+    def sync_cb(_data: dict[str, object]) -> None:
+        pass
+
+    with pytest.raises(TypeError, match="async coroutine functions"):
+        api_events.register_event_callback(sync_cb, EventID.EVENT_STARTUP)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(TypeError, match="async coroutine functions"):
+        api_events.register_as_callback(EventID.EVENT_STARTUP)(sync_cb)  # ty: ignore[invalid-argument-type]
 
 
 def test_api_fields_reexports_public_contract_without_core_internals() -> None:
@@ -231,6 +245,21 @@ def test_api_events_reexports_public_contract_without_core_internals() -> None:
 
     assert "EventBroker" not in api_events.__all__
     assert not hasattr(api_events, "EventCallback")
+
+
+def test_api_utils_reexports_public_contract_without_core_internals() -> None:
+    """pulsarity.api.utils exports every symbol in __all__ and hides internals."""
+    expected = (
+        "ValueSortedDict",
+        "run_coroutine_from_thread",
+        "run_in_compute_pool",
+    )
+    assert api_utils.__all__ == expected
+    for name in expected:
+        assert hasattr(api_utils, name), f"Missing exported symbol: {name}"
+
+    assert not hasattr(api_utils, "ensure_async")
+    assert not hasattr(api_utils, "create_compute_executor")
 
 
 async def test_client_heartbeat_echoes_event_id_and_uuid() -> None:

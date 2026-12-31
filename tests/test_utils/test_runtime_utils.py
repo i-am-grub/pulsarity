@@ -1,12 +1,14 @@
 """Tests for crypto, env, asyncio, background, and connection utilities."""
 
 import asyncio
+import contextvars
 import io
 import logging
+import os
 import subprocess
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from cryptography import x509
@@ -14,10 +16,14 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from pulsarity._core.utils import background
 from pulsarity._core.utils.asyncio import (
-    ensure_async,
+    compute_pool_worker_count,
+    create_compute_executor,
+    hash_concurrency_limit,
     run_coroutine_from_thread,
+    run_in_compute_pool,
     wait_task_cancellation,
 )
+from pulsarity._core.utils.config import _GeneralConfig
 from pulsarity._core.utils.connections import WebsocketConnTracker
 from pulsarity._core.utils.crypto import generate_self_signed_cert
 from pulsarity._core.utils.env import EnvironmentType, is_raspberry_pi, uv_in_env
@@ -168,17 +174,139 @@ def test_environment_type_flags(
     assert (EnvironmentType.UV in env) is has_uv
 
 
-async def test_ensure_async_supports_sync_and_async_callables() -> None:
-    """ensure_async runs both sync functions (in executor) and coroutines."""
+@pytest.mark.parametrize(
+    ("cpu_count", "max_workers", "expected"),
+    [
+        pytest.param(1, -1, 1, id="1-core-auto"),
+        pytest.param(2, -1, 1, id="2-core-auto-reserves-loop"),
+        pytest.param(4, -1, 3, id="4-core-pi-auto"),
+        pytest.param(8, -1, 7, id="8-core-auto"),
+        pytest.param(16, -1, 15, id="16-core-auto"),
+        pytest.param(4, 2, 2, id="4-core-cap-2"),
+        pytest.param(4, 10, 3, id="4-core-cap-clamped-to-available"),
+        pytest.param(16, 4, 4, id="16-core-cap-4"),
+    ],
+)
+def test_compute_pool_worker_count_scaling(
+    cpu_count: int,
+    max_workers: int,
+    expected: int,
+) -> None:
+    """compute_pool_worker_count reserves an event-loop core and applies caps."""
+    assert compute_pool_worker_count(cpu_count, max_workers=max_workers) == expected
 
-    def sync_add(a: int, b: int) -> int:
-        return a + b
 
-    async def async_add(a: int, b: int) -> int:
-        return a + b
+def test_compute_pool_worker_count_uses_os_cpu_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """compute_pool_worker_count falls back to os.cpu_count() or 2 when None."""
+    monkeypatch.setattr(os, "cpu_count", lambda: 6)
+    assert compute_pool_worker_count() == 5
 
-    assert await ensure_async(sync_add, 2, 3) == 5
-    assert await ensure_async(async_add, 4, 5) == 9
+    monkeypatch.setattr(os, "cpu_count", lambda: None)
+    assert compute_pool_worker_count() == 1
+
+
+@pytest.mark.parametrize(
+    "bad_max_workers",
+    [
+        pytest.param(0, id="zero"),
+        pytest.param(-2, id="below-minus-one"),
+    ],
+)
+def test_compute_pool_worker_count_rejects_invalid_ints(bad_max_workers: int) -> None:
+    """compute_pool_worker_count rejects 0 and values below -1."""
+    with pytest.raises(ValueError, match="max_workers must be -1"):
+        compute_pool_worker_count(4, max_workers=bad_max_workers)
+
+
+@pytest.mark.parametrize(
+    "bad_max_workers",
+    [
+        pytest.param(True, id="bool"),
+        pytest.param("4", id="str"),
+    ],
+)
+def test_compute_pool_worker_count_rejects_non_int(bad_max_workers: object) -> None:
+    """compute_pool_worker_count rejects bool and non-integer values."""
+    with pytest.raises(TypeError, match="max_workers must be an integer"):
+        compute_pool_worker_count(4, max_workers=bad_max_workers)  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize(
+    ("cpu_count", "max_workers", "expected"),
+    [
+        pytest.param(1, -1, 1, id="1-core"),
+        pytest.param(2, -1, 1, id="2-core"),
+        pytest.param(4, -1, 2, id="4-core-pi"),
+        pytest.param(8, -1, 4, id="8-core"),
+        pytest.param(16, -1, 8, id="16-core-capped-at-8"),
+        pytest.param(64, -1, 8, id="64-core-capped-at-8"),
+        pytest.param(16, 3, 2, id="16-core-capped-by-max-workers"),
+    ],
+)
+def test_hash_concurrency_limit_scaling(
+    cpu_count: int,
+    max_workers: int,
+    expected: int,
+) -> None:
+    """hash_concurrency_limit bounds Argon2 concurrency and leaves compute headroom."""
+    assert hash_concurrency_limit(cpu_count, max_workers=max_workers) == expected
+
+
+def test_create_compute_executor_uses_override() -> None:
+    """create_compute_executor creates a named bounded pool."""
+    executor = create_compute_executor(max_workers=1)
+    try:
+        assert executor._max_workers == 1
+        assert executor._thread_name_prefix == "pulsarity-compute"
+    finally:
+        executor.shutdown(wait=True)
+
+
+def test_general_config_max_compute_workers_validation() -> None:
+    """_GeneralConfig validates max_compute_workers."""
+    assert _GeneralConfig().max_compute_workers == -1
+    assert _GeneralConfig(max_compute_workers=4).max_compute_workers == 4
+
+    with pytest.raises(ValueError, match="max_compute_workers must be -1"):
+        _GeneralConfig(max_compute_workers=0)
+
+    with pytest.raises(ValueError, match="max_compute_workers must be -1"):
+        _GeneralConfig(max_compute_workers=-2)
+
+    with pytest.raises(TypeError, match="max_compute_workers must be an integer"):
+        _GeneralConfig(max_compute_workers=True)
+
+
+async def test_run_in_compute_pool_executes_off_loop_with_kwargs_and_context() -> None:
+    """run_in_compute_pool forwards kwargs, ContextVars, and runs off-loop."""
+    sample_var: contextvars.ContextVar[str] = contextvars.ContextVar("sample_var")
+    token = sample_var.set("ctx-ok")
+    loop_thread = threading.get_ident()
+
+    def _compute(a: int, *, b: int) -> tuple[int, str, int]:
+        return (a + b, sample_var.get(), threading.get_ident())
+
+    try:
+        total, ctx_val, worker_thread = await run_in_compute_pool(_compute, 2, b=3)
+    finally:
+        sample_var.reset(token)
+
+    assert total == 5
+    assert ctx_val == "ctx-ok"
+    assert worker_thread != loop_thread
+
+
+async def test_run_in_compute_pool_rejects_coroutine_function() -> None:
+    """run_in_compute_pool raises TypeError if given an async coroutine function."""
+
+    async def _async_fn() -> int:
+        return 1
+
+    async_callable: Any = _async_fn
+    with pytest.raises(TypeError, match="requires a synchronous callable"):
+        await run_in_compute_pool(async_callable)
 
 
 async def test_run_coroutine_from_thread() -> None:

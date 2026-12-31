@@ -4,8 +4,6 @@ from typing import Protocol, overload
 
 from pulsarity._core import ctx
 from pulsarity._core.database.attributes import (
-    AsyncEntityAttributeStore,
-    AsyncSystemAttributeStore,
     AttributeOptions,
     EntityAttributeStore,
     EntityFieldSchema,
@@ -16,8 +14,6 @@ from pulsarity._core.database.attributes import (
 )
 
 __all__ = (
-    "AsyncEntityAttributeStore",
-    "AsyncSystemAttributeStore",
     "AttributeOptions",
     "EntityAttributeStore",
     "EntityFieldSchema",
@@ -175,8 +171,9 @@ def get_entity_store[T: EntityFieldSchema](
             `(target, namespace)`.
 
     Returns:
-        A typed `EntityAttributeStore` providing synchronous methods by default
-        and asynchronous methods under `.aio`.
+        An asynchronous typed `EntityAttributeStore` (`await store.get(...)`,
+        `await store.set(...)`, `await store.update(...)`,
+        `await store.find_ids(...)`).
 
     Raises:
         KeyError: If `(target, namespace)` is not registered.
@@ -201,8 +198,8 @@ def get_system_store[T: SystemFieldSchema](
         schema: Exact `SystemFieldSchema` subclass registered under `namespace`.
 
     Returns:
-        A typed `SystemAttributeStore` providing synchronous methods by default
-        and asynchronous methods under `.aio`.
+        An asynchronous typed `SystemAttributeStore` (`await store.get()`,
+        `await store.set(...)`, `await store.update(...)`).
 
     Raises:
         KeyError: If `namespace` is not registered.

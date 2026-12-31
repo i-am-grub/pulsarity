@@ -133,11 +133,22 @@ class _WebserverConfig:
 class _GeneralConfig:
     server_name: str = "Pulsarity"
     debug: bool = False
+    max_compute_workers: int = -1
     last_modified_time: dt.datetime = field(default_factory=dt.datetime.now)
 
     def __post_init__(self):
         if isinstance(self.last_modified_time, str):
             self.last_modified_time = dt.datetime.fromisoformat(self.last_modified_time)
+
+        if isinstance(self.max_compute_workers, bool) or not isinstance(
+            self.max_compute_workers, int
+        ):
+            msg = "max_compute_workers must be an integer"
+            raise TypeError(msg)
+
+        if self.max_compute_workers == 0 or self.max_compute_workers < -1:
+            msg = "max_compute_workers must be -1 (auto) or >= 1"
+            raise ValueError(msg)
 
 
 @dataclass

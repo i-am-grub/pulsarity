@@ -184,10 +184,13 @@ async def lifespan(_app: Starlette):
 
     heartbeat_task.cancel()
 
-    await server_shutdown_workflow()
+    try:
+        await server_shutdown_workflow()
+    finally:
+        with contextlib.suppress(asyncio.CancelledError):
+            await heartbeat_task
 
-    with contextlib.suppress(asyncio.CancelledError):
-        await heartbeat_task
+        ctx.compute_executor.shutdown(wait=True)
 
     logger.info("Database connections closed")
 

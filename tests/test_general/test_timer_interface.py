@@ -791,9 +791,11 @@ async def test_vertical_slice_timer_ingestion_through_race_manager(
         timer.emitter.emit_signal(millis=50, node_index=basic_slot.id, value=0.2)
 
         started = asyncio.Event()
-        ctx.event_broker.register_event_callback(
-            lambda _data: started.set(), EventID.EVENT_RACE_START
-        )
+
+        async def _on_start(_data: object) -> None:
+            started.set()
+
+        ctx.event_broker.register_event_callback(_on_start, EventID.EVENT_RACE_START)
         ctx.race_manager.schedule_race(
             race_format, assigned_start=time.monotonic() + 0.01
         )

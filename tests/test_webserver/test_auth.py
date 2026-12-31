@@ -5,10 +5,15 @@ import ipaddress
 from typing import TYPE_CHECKING
 
 import pytest
+from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
 from pulsarity._core.database import Permission, Role, SystemDefaultPerms, User
 from pulsarity._core.database import user as user_mod
 from pulsarity._core.utils import config as config_mod
+from pulsarity._core.utils.asyncio import (
+    compute_pool_worker_count,
+    hash_concurrency_limit,
+)
 from pulsarity._core.webserver._rate_limit import (
     AuthRateLimiter,
     RateLimitConfig,
@@ -277,10 +282,12 @@ def test_rate_limiter_returns_longest_retry_after_when_both_limits_trigger() -> 
     assert decision == RateLimitDecision(allowed=False, retry_after_sec=60)
 
 
-def test_hash_executor_is_bounded() -> None:
-    """Password hashing runs on a dedicated bounded worker pool."""
-    assert 1 <= user_mod._MAX_HASH_WORKERS <= 4
-    assert user_mod._HASH_EXECUTOR._max_workers == user_mod._MAX_HASH_WORKERS
+async def test_hash_concurrency_is_bounded() -> None:
+    """Password hashing concurrency is bounded below compute pool worker count."""
+    limit = hash_concurrency_limit()
+    assert 1 <= limit <= 8
+    assert ctx.compute_executor._max_workers == compute_pool_worker_count()
+    assert user_mod._get_hash_semaphore()._value == limit
 
 
 @pytest.mark.parametrize(

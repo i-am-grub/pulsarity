@@ -65,15 +65,18 @@ def register_as_callback[T: EventCallback](
     priority: EvtPriority = EvtPriority.LOWEST,
     default_kwargs: dict[str, Any] | None = None,
 ) -> Callable[[T], T]:
-    """Decorator for registing a callback function for an event on module import.
+    """Decorator for registering an async event callback on module import.
 
     Args:
         event: The id of the event to register the callback against
         priority: The priority associated with scheduling the callback.
-        default_kwargs: Default key word arguments to use and/or include
+        default_kwargs: Default keyword arguments to use and/or include.
 
     Returns:
         The registered function.
+
+    Raises:
+        TypeError: If the decorated function is not an async coroutine function.
     """
 
     def inner(func: T) -> T:

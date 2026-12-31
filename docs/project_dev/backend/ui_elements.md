@@ -90,10 +90,10 @@ constraints or validation rules:
 
 ### Callback Execution Model (Sync vs. Async)
 
-Unlike `EventBroker` (which offloads synchronous plugin callbacks to a worker
-thread via `ensure_async()` / `run_in_executor()`), `_invoke_callback()` in
-`elements.py` invokes `on_change` and button `callback` callables **directly on
-the `asyncio` event loop thread** and awaits the return value when
+Unlike `EventBroker` (which requires `async def` callbacks and executes them on
+the event loop), `_invoke_callback()` in `elements.py` accepts both fast
+synchronous and `async def` `on_change` / button `callback` callables **directly
+on the `asyncio` event loop thread** and awaits the return value when
 `inspect.isawaitable(result)` is `True`.
 
 This is intentional for two reasons:

@@ -11,6 +11,7 @@ from pulsarity._core.utils.env import EnvironmentType
 
 if TYPE_CHECKING:
     from asyncio import AbstractEventLoop
+    from concurrent.futures import ThreadPoolExecutor
 
     from pulsarity._core.database.attributes import AttributeRegistry
     from pulsarity._core.events import EventBroker
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
 
 # These values should be populated immediately by the application on startup
+compute_executor: ThreadPoolExecutor
 evt_loop: AbstractEventLoop
 event_broker: EventBroker
 race_manager: RaceManager

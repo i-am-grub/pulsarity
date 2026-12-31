@@ -77,27 +77,17 @@ system_store = get_system_store(
 )
 ```
 
-## Reading, Updating, & Querying (Sync vs. `.aio`)
+## Reading, Updating, & Querying
 
-`get_entity_store()` and `get_system_store()` return a typed store whose
-top-level methods (`get`, `set`, `update`, and `find_ids`) are **synchronous**
-for worker threads and sync event callbacks, while `.aio` exposes the
-**asynchronous** equivalents for `async def` handlers:
+`get_entity_store()` and `get_system_store()` return an asynchronous typed
+store (`EntityAttributeStore` / `SystemAttributeStore`) whose methods (`get`,
+`set`, `update`, and `find_ids`) are `async def` coroutines:
 
 ```python
-# Synchronous (safe from worker threads / sync event callbacks)
-fields = pilot_store.get(pilot_id)
-pilot_store.update(pilot_id, external_id=12345)
-matching_ids = pilot_store.find_ids(external_id=12345)
+fields = await pilot_store.get(pilot_id)
+await pilot_store.update(pilot_id, external_id=12345)
+matching_ids = await pilot_store.find_ids(external_id=12345)
 
-# Asynchronous (required inside async def handlers on the event loop)
-fields = await pilot_store.aio.get(pilot_id)
-await pilot_store.aio.update(pilot_id, external_id=12345)
-matching_ids = await pilot_store.aio.find_ids(external_id=12345)
+settings = await system_store.get()
+await system_store.update(api_key="new-secret")
 ```
-
-> [!IMPORTANT]
-> Calling a blocking synchronous store method (`store.get()`, `store.set()`,
-> `store.update()`, or `store.find_ids()`) from inside an `async def` function
-> running on Pulsarity's event loop raises `RuntimeError`. Always use
-> `await store.aio.<method>(...)` inside `async def` code.

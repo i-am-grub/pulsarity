@@ -1,7 +1,7 @@
-"""Tests for plugin-extensible database attributes, registry, and sync/async stores."""
+"""Tests for plugin-extensible database attributes, registry, and async stores."""
 
-import asyncio
 import datetime as dt
+import inspect
 from enum import Enum
 from typing import Annotated
 
@@ -27,6 +27,7 @@ from pulsarity._core.fields import (
     str_field,
     time_field,
 )
+from pulsarity.api import database as api_database
 from pulsarity.api.database import (
     AttributeOptions,
     EntityFieldSchema,
@@ -99,7 +100,7 @@ def test_registration_validation_and_metadata() -> None:
     store = get_entity_store(
         EntityTarget.PILOT, namespace="multigp.sync", schema=_PilotPluginFields
     )
-    assert store.aio is not None
+    assert inspect.iscoroutinefunction(store.get)
 
     info = ctx.attribute_registry.get_entity_schema(EntityTarget.PILOT, "multigp.sync")
     assert info.fields["mgp_id"].options.unique is True
@@ -113,7 +114,7 @@ def test_registration_validation_and_metadata() -> None:
     )
     assert registered_sys is _SystemPluginFields
     sys_store = get_system_store(namespace="multigp.sync", schema=_SystemPluginFields)
-    assert sys_store.aio is not None
+    assert inspect.iscoroutinefunction(sys_store.get)
     sys_info = ctx.attribute_registry.get_system_schema("multigp.sync")
     assert sys_info.fields["api_key"].read_permission == "custom.read"
     assert sys_info.fields["api_key"].write_permission == "custom.write"
@@ -210,17 +211,17 @@ async def test_entity_store_crud_uniqueness_and_find_ids() -> None:
     p3 = await Pilot.create(callsign="Charlie")
 
     # Pre-existing pilot with no rows resolves to defaults
-    assert await store.aio.get(p1.id) == _PilotPluginFields()
+    assert await store.get(p1.id) == _PilotPluginFields()
 
     # Missing entity raises LookupError
     with pytest.raises(LookupError, match="does not exist"):
-        await store.aio.get(99999)
+        await store.get(99999)
 
     with pytest.raises(LookupError, match="does not exist"):
-        await store.aio.set(99999, _PilotPluginFields())
+        await store.set(99999, _PilotPluginFields())
 
     # set() persists explicit rows for every field including defaults and None
-    await store.aio.set(
+    await store.set(
         p1.id,
         _PilotPluginFields(
             mgp_id=101,
@@ -237,38 +238,38 @@ async def test_entity_store_crud_uniqueness_and_find_ids() -> None:
     p1_rows = await PilotAttribute.filter(pilot=p1, namespace="multigp")
     assert len(p1_rows) == 9
 
-    loaded_p1 = await store.aio.get(p1.id)
+    loaded_p1 = await store.get(p1.id)
     assert loaded_p1.mgp_id == 101
     assert loaded_p1.tier is _Tier.PRO
 
     # Multiple pilots may have mgp_id=None even with unique=True
-    await store.aio.set(p2.id, _PilotPluginFields(mgp_id=None, tier=_Tier.PRO))
-    assert (await store.aio.get(p2.id)).mgp_id is None
+    await store.set(p2.id, _PilotPluginFields(mgp_id=None, tier=_Tier.PRO))
+    assert (await store.get(p2.id)).mgp_id is None
 
     # Duplicate non-None unique value raises ValueError
     with pytest.raises(ValueError, match="Unique constraint violated"):
-        await store.aio.update(p2.id, mgp_id=101)
+        await store.update(p2.id, mgp_id=101)
 
     # update() validates constraints and persists partial changes
     with pytest.raises(ValueError, match="must be >= 1"):
-        await store.aio.update(p2.id, mgp_id=0)
+        await store.update(p2.id, mgp_id=0)
 
-    updated_p2 = await store.aio.update(p2.id, mgp_id=202, nickname="Brav")
+    updated_p2 = await store.update(p2.id, mgp_id=202, nickname="Brav")
     assert updated_p2.mgp_id == 202
     assert updated_p2.nickname == "Brav"
-    assert await store.aio.update(p2.id) == updated_p2
+    assert await store.update(p2.id) == updated_p2
 
     # find_ids() supports exact matches, multi-field intersection, and None
-    assert await store.aio.find_ids() == (p1.id, p2.id, p3.id)
-    assert await store.aio.find_ids(mgp_id=101) == (p1.id,)
-    assert await store.aio.find_ids(tier=_Tier.PRO) == (p1.id, p2.id)
-    assert await store.aio.find_ids(tier=_Tier.PRO, active=True) == (p2.id,)
-    assert await store.aio.find_ids(mgp_id=None) == (p3.id,)
-    assert await store.aio.find_ids(mgp_id=9999) == ()
+    assert await store.find_ids() == (p1.id, p2.id, p3.id)
+    assert await store.find_ids(mgp_id=101) == (p1.id,)
+    assert await store.find_ids(tier=_Tier.PRO) == (p1.id, p2.id)
+    assert await store.find_ids(tier=_Tier.PRO, active=True) == (p2.id,)
+    assert await store.find_ids(mgp_id=None) == (p3.id,)
+    assert await store.find_ids(mgp_id=9999) == ()
 
     # Clear mgp_id back to None and verify find_ids(mgp_id=None) finds both p2 and p3
-    await store.aio.update(p2.id, mgp_id=None)
-    assert await store.aio.find_ids(mgp_id=None) == (p2.id, p3.id)
+    await store.update(p2.id, mgp_id=None)
+    assert await store.find_ids(mgp_id=None) == (p2.id, p3.id)
 
     # Rows from another/uninstalled plugin remain untouched
     await PilotAttribute.create(
@@ -277,7 +278,7 @@ async def test_entity_store_crud_uniqueness_and_find_ids() -> None:
         name="legacy",
         **PilotAttribute.encode_value_columns("keep-me"),
     )
-    await store.aio.set(p1.id, _PilotPluginFields())
+    await store.set(p1.id, _PilotPluginFields())
     assert (
         await PilotAttribute.get(pilot=p1, namespace="other_plugin", name="legacy")
     ).get_value() == "keep-me"
@@ -288,12 +289,12 @@ async def test_entity_store_crud_uniqueness_and_find_ids() -> None:
     await bad_row.save()
 
     with pytest.raises(ValueError, match="must be >= 1"):
-        await store.aio.get(p1.id)
+        await store.get(p1.id)
 
 
 @pytest.mark.usefixtures("database_init")
-async def test_system_store_and_sync_worker_bridge() -> None:
-    """SystemAttributeStore and EntityAttributeStore work via sync threads and .aio."""
+async def test_system_store_async_crud() -> None:
+    """SystemAttributeStore and EntityAttributeStore operate asynchronously."""
     event = await RaceEvent.create(name_="Finals")
 
     @field_schema
@@ -303,37 +304,26 @@ async def test_system_store_and_sync_worker_bridge() -> None:
         )
 
     register_entity_fields(
-        EntityTarget.RACE_EVENT, namespace="sync_test", schema=_EventFields
+        EntityTarget.RACE_EVENT, namespace="async_test", schema=_EventFields
     )
     evt_store = get_entity_store(
-        EntityTarget.RACE_EVENT, namespace="sync_test", schema=_EventFields
+        EntityTarget.RACE_EVENT, namespace="async_test", schema=_EventFields
     )
-    register_system_fields(namespace="sync_test", schema=_SystemPluginFields)
-    sys_store = get_system_store(namespace="sync_test", schema=_SystemPluginFields)
+    register_system_fields(namespace="async_test", schema=_SystemPluginFields)
+    sys_store = get_system_store(namespace="async_test", schema=_SystemPluginFields)
 
-    # Calling sync methods on the event loop thread fails fast with .aio hint
-    with pytest.raises(RuntimeError, match=r"store\.aio\.get"):
-        evt_store.get(event.id)
+    await evt_store.set(event.id, _EventFields(external_slug="finals-2026"))
+    updated_evt = await evt_store.update(event.id, external_slug="finals-v2")
+    found = await evt_store.find_ids(external_slug="finals-v2")
 
-    with pytest.raises(RuntimeError, match=r"store\.aio\.get"):
-        sys_store.get()
+    await sys_store.set(_SystemPluginFields(api_key="secret", enabled=True))
+    updated_sys = await sys_store.update(enabled=False)
 
-    # Calling sync methods from a worker thread bridges cleanly to ctx.evt_loop
-    def _worker() -> tuple[_EventFields, tuple[int, ...], _SystemPluginFields]:
-        evt_store.set(event.id, _EventFields(external_slug="finals-2026"))
-        updated_evt = evt_store.update(event.id, external_slug="finals-v2")
-        found = evt_store.find_ids(external_slug="finals-v2")
-
-        sys_store.set(_SystemPluginFields(api_key="secret", enabled=True))
-        updated_sys = sys_store.update(enabled=False)
-        return updated_evt, found, updated_sys
-
-    updated_evt, found, updated_sys = await asyncio.to_thread(_worker)
     assert updated_evt.external_slug == "finals-v2"
     assert found == (event.id,)
     assert updated_sys == _SystemPluginFields(api_key="secret", enabled=False)
     assert (
-        await SystemAttribute.get(namespace="sync_test", name="api_key")
+        await SystemAttribute.get(namespace="async_test", name="api_key")
     ).get_value() == "secret"
 
 
@@ -362,12 +352,12 @@ async def test_decorator_registration_and_store_lookup() -> None:
     )
     sys_store = get_system_store(namespace="decorated", schema=_DecoratedSystem)
 
-    await pilot_store.aio.set(pilot.id, inst)
-    assert (await pilot_store.aio.get(pilot.id)).ext_id == 77
-    assert await pilot_store.aio.find_ids(ext_id=77) == (pilot.id,)
+    await pilot_store.set(pilot.id, inst)
+    assert (await pilot_store.get(pilot.id)).ext_id == 77
+    assert await pilot_store.find_ids(ext_id=77) == (pilot.id,)
 
-    await sys_store.aio.set(_DecoratedSystem(token="abc"))
-    assert (await sys_store.aio.get()).token == "abc"
+    await sys_store.set(_DecoratedSystem(token="abc"))
+    assert (await sys_store.get()).token == "abc"
 
     with pytest.raises(KeyError):
         get_entity_store(
@@ -389,3 +379,8 @@ async def test_decorator_registration_and_store_lookup() -> None:
             namespace="decorated",
             schema=_SystemPluginFields,
         )
+
+    assert "AsyncEntityAttributeStore" not in api_database.__all__
+    assert "AsyncSystemAttributeStore" not in api_database.__all__
+    assert not hasattr(api_database, "AsyncEntityAttributeStore")
+    assert not hasattr(api_database, "AsyncSystemAttributeStore")

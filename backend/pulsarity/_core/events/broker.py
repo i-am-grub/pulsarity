@@ -4,6 +4,7 @@ import asyncio
 import bisect
 import copy
 import functools
+import inspect
 import itertools
 import logging
 from collections import defaultdict
@@ -13,7 +14,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, final
 from pulsarity._core._protobuf.websocket_pb2 import EventID
 from pulsarity._core.events.server import EvtPriority
 from pulsarity._core.utils import background
-from pulsarity._core.utils.asyncio import ensure_async
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from pulsarity._core._protobuf.websocket_pb2 import EventID
     from pulsarity._core.events._base import ServerEventData
 
-    type EventCallback = Callable[..., Awaitable[None] | None]
+    type EventCallback = Callable[..., Awaitable[None]]
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +101,7 @@ class EventBroker:
         for callback in callbacks:
             cb_data = callback.default_data | data_
             try:
-                await ensure_async(callback.func, cb_data)
+                await callback.func(cb_data)
             except asyncio.CancelledError:
                 raise
             except BaseException:
@@ -119,14 +119,22 @@ class EventBroker:
         priority: EvtPriority = EvtPriority.LOWEST,
         default_kwargs: dict[str, Any] | None = None,
     ) -> None:
-        """Register a callback to run when when an event is published.
+        """Register an async callback to run when an event is published.
 
         Args:
-            callback: The callback to run
-            event: The id of the event to register the callback against
+            callback: The async coroutine function (or `functools.partial`
+                wrapping one) to run.
+            event: The id of the event to register the callback against.
             priority: The priority associated with scheduling the callback.
-            default_kwargs: Default key word arguments to use and/or include.
+            default_kwargs: Default keyword arguments to use and/or include.
+
+        Raises:
+            TypeError: If `callback` is not an async coroutine function.
         """
+        if not inspect.iscoroutinefunction(callback):
+            msg = "Event callbacks must be async coroutine functions"
+            raise TypeError(msg)
+
         if default_kwargs is None:
             default_kwargs = {}
 

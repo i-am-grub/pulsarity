@@ -28,7 +28,6 @@ from starlette.responses import Response
 
 from pulsarity._core import ctx
 from pulsarity._core.database.permission import SystemDefaultPerms, UserPermission
-from pulsarity._core.utils.asyncio import ensure_async
 from pulsarity._core.webserver._auth import PulsarityRequest, requires
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
@@ -213,6 +212,10 @@ def endpoint(
     def inner(
         func: Callable[..., Coroutine[None, None, Response]],
     ) -> Callable[[PulsarityRequest], Coroutine[None, None, Response]]:
+        if not inspect.iscoroutinefunction(func):
+            msg = f"{func} must be an async def coroutine function"
+            raise TypeError(msg)
+
         base_kwargs = {"request", "query", "path"}
         function_kwargs = set(inspect.signature(func).parameters.keys())
 
@@ -378,7 +381,7 @@ async def _process_request(
     kwargs = await _parse_request_kwargs(request, val_models)
 
     try:
-        endpoint_result = await ensure_async(func, **kwargs)
+        endpoint_result = await func(**kwargs)
     except UserValidationError as ex:
         raise HTTPException(HTTPStatusCodes.UNPROCESSABLE_CONTENT, str(ex)) from ex
     except ValueError as ex:

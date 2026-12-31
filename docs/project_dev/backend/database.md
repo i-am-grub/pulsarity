@@ -213,8 +213,8 @@ has:
 Runtime schemas, validation rules, visibility (`FieldVisibility`), and RBAC
 permissions are managed in memory by `ctx.attribute_registry`
 (`AttributeRegistry` in `backend/pulsarity/_core/database/attributes.py`),
-exposed to plugins through `pulsarity.api.database` (`EntityAttributeStore` /
-`SystemAttributeStore` with sync methods by default and `.aio` async views).
+exposed to plugins through `pulsarity.api.database` (asynchronous
+`EntityAttributeStore` / `SystemAttributeStore`).
 
 | Attribute Model | Table | Parent Model | FK Field | Base Class | Protobuf Mapping (`database_pb2`) | Source |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
