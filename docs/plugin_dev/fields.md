@@ -17,7 +17,7 @@ specifiers:
 
 | Specifier | Python Type | Constraints & UI Hints |
 | :--- | :--- | :--- |
-| {py:func}`~pulsarity.api.fields.bool_field` | `bool` | `display_name`, `description` |
+| {py:func}`~pulsarity.api.fields.bool_field` | `bool` | `display_name_key`, `description_key` |
 | {py:func}`~pulsarity.api.fields.int_field` | `int` | `min`, `max`, `step`, `use_slider` (requires `min` & `max`) |
 | {py:func}`~pulsarity.api.fields.float_field` | `float` | `min`, `max`, `step`, `use_slider` (finite only; requires `min` & `max`) |
 | {py:func}`~pulsarity.api.fields.str_field` | `str` | `max_length`, `text_format` ({py:class}`~pulsarity.api.fields.TextFormat`) |
@@ -27,8 +27,10 @@ specifiers:
 | {py:func}`~pulsarity.api.fields.enum_field` | `Enum` subclass | Options derived from enum members |
 | {py:func}`~pulsarity.api.fields.choice_field` | `str \| int \| float` | Static `Sequence[FieldChoice[T]]` or sync/async `ChoiceProvider[T]`, `allow_custom` |
 
-All specifiers also accept `nullable=True` (with a `T | None` type annotation)
-to allow `None` values.
+All specifiers strictly require `display_name_key`
+({py:class}`~pulsarity.api.localization.LocalizationKey`) and accept optional
+`description_key` and `nullable=True` (with a `T | None` type annotation) to
+allow `None` values.
 
 ## Example
 
@@ -45,7 +47,10 @@ from pulsarity.api.fields import (
     int_field,
     str_field,
 )
+from pulsarity.api.localization import LocalizationNamespace
 from pulsarity.api.timing import TimerConfig
+
+l10n = LocalizationNamespace("example_plugin")
 
 
 class Band(Enum):
@@ -60,14 +65,17 @@ async def list_ports() -> tuple[FieldChoice[str], ...]:
 @field_schema
 class ExampleConfig(TimerConfig):
     port: str = choice_field(
-        display_name="Serial Port",
+        display_name_key=l10n.key("serial_port"),
         choices=list_ports,
         allow_custom=True,
     )
-    band: Band = enum_field(default=Band.RACEBAND, display_name="Video Band")
+    band: Band = enum_field(
+        default=Band.RACEBAND,
+        display_name_key=l10n.key("video_band"),
+    )
     gain: int = int_field(
         default=50,
-        display_name="Receiver Gain",
+        display_name_key=l10n.key("receiver_gain"),
         min=0,
         max=100,
         step=5,
@@ -75,8 +83,11 @@ class ExampleConfig(TimerConfig):
     )
     endpoint: str = str_field(
         default="https://example.local",
-        display_name="Webhook URL",
+        display_name_key=l10n.key("webhook_url"),
         text_format=TextFormat.URL,
     )
-    enabled: bool = bool_field(default=True, display_name="Enabled")
+    enabled: bool = bool_field(
+        default=True,
+        display_name_key=l10n.key("enabled"),
+    )
 ```

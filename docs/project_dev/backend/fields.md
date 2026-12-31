@@ -136,10 +136,14 @@ async def list_ports() -> tuple[FieldChoice[str], ...]:
 @field_schema
 class SerialConfig(FieldSchema):
     port: str = choice_field(
-        display_name="Serial Port",
+        display_name_key=LocalizationKey("serial_port"),
         choices=list_ports,
         allow_custom=True,
     )
-    baud_rate: int = int_field(default=115200, display_name="Baud Rate", min=9600)
-    enabled: bool = bool_field(default=True, display_name="Enabled")
+    baud_rate: int = int_field(
+        default=115200, display_name_key=LocalizationKey("baud_rate"), min=9600
+    )
+    enabled: bool = bool_field(
+        default=True, display_name_key=LocalizationKey("enabled")
+    )
 ```

@@ -42,6 +42,7 @@ flowchart LR
 | `user_interface/_codec.py` | `SelectOption`, `encode_value_field`, `decode_protobuf_value`, `spec_to_field_type` | Stateless `FieldSpec` <-> protobuf wire encoding and decoding shared by `UIValueField` and `SchemaFormProjection` |
 | `user_interface/value_field.py` | `UIValueField`, `UIBoolField`, `UINumberField`, `UITextField`, `UITemporalField`, `UISelectField` | Abstract `UIValueField` base + five wire-aligned subclasses matching `ui.proto`'s `oneof value` payloads, delegating validation to `fields/` and wire serialization to `_codec.py` |
 | `user_interface/projection.py` | `ActionDescriptor`, `BoundAction`, `UIProjectionOptions`, `FormFieldState`, `LiveSchemaBinding`, `SchemaFormProjection`, `project_field_spec`, `project_action` | Internal projection boundary turning `@field_schema` specs and actions into live controls or transient forms |
+| `user_interface/public.py` | `AdminPage`, `Page`, `Section`, `Group`, `Markdown`, `Button`, `ValueField`, `BoolField`..`ChoiceField`, `SettingsBinding`, `SchemaBinding` | Public `pulsarity.api.ui` facade enforcing `MAX_TREE_DEPTH = 1`, automatic mount/unmount lifecycle, startup hydration, and bidirectional `SystemSettingsStore` sync |
 
 ## Single Validation Rulebook & Bidirectional Hooks
 

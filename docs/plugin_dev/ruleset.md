@@ -56,9 +56,25 @@ from pulsarity.api.ruleset import (
 )
 
 
+l10n = register_localizations(
+    "example_plugin",
+    en_us=LocalizationPack(
+        messages={
+            "target_laps": "Target Laps",
+            "target_lap_name": "Target Lap",
+            "target_lap_desc": "Rank pilots by fastest completion of the target lap count.",
+        },
+    ),
+)
+
+
 @field_schema
 class TargetLapFields(SoloRulesetFields):
-    target_laps: int = int_field(default=5, display_name="Target Laps", min=1)
+    target_laps: int = int_field(
+        default=5,
+        display_name_key=l10n.key("target_laps"),
+        min=1,
+    )
 
 
 class TargetLapManager(SoloLapsManager):
@@ -75,15 +91,7 @@ class TargetLapManager(SoloLapsManager):
         return (laps, -timestamp)
 
 
-l10n = register_localizations(
-    "example_plugin",
-    en_us=LocalizationPack(
-        messages={
-            "target_lap_name": "Target Lap",
-            "target_lap_desc": "Rank pilots by fastest completion of the target lap count.",
-        },
-    ),
-)
+# localization registered above
 
 
 @register_ruleset
@@ -127,12 +135,15 @@ from pulsarity.api.ruleset import (
 )
 
 
+l10n = LocalizationNamespace("example_plugin")
+
+
 @field_schema
 class TeamRulesetFields(RulesetCustomFields):
-    count_splits: bool = bool_field(default=False, display_name="Count Splits")
-
-
-l10n = LocalizationNamespace("example_plugin")
+    count_splits: bool = bool_field(
+        default=False,
+        display_name_key=l10n.key("count_splits"),
+    )
 
 
 @register_ruleset

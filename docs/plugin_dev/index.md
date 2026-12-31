@@ -6,7 +6,7 @@ documentation of the submodules forming the API can be found here:
 Import plugin APIs from `pulsarity.api.database`, `pulsarity.api.events`,
 `pulsarity.api.fields`, `pulsarity.api.localization`,
 `pulsarity.api.permissions`, `pulsarity.api.ruleset`, `pulsarity.api.timing`,
-and `pulsarity.api.utils`.
+`pulsarity.api.ui`, and `pulsarity.api.utils`.
 
 ```{eval-rst}
 .. autosummary::

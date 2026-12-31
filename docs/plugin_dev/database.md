@@ -1,4 +1,4 @@
-# Database Attributes
+# Database Fields & System Settings
 
 Plugins can attach typed, validated fields to race entities (such as `Pilot`,
 `RaceEvent`, `RaceClass`, `Round`, `Heat`, `Slot`, and `Lap`) as well as
@@ -8,10 +8,10 @@ persistent global settings in the system database using
 ## Defining & Registering Fields
 
 Subclass {py:class}`~pulsarity.api.database.EntityFieldSchema` (for entity
-attributes) or {py:class}`~pulsarity.api.database.SystemFieldSchema` (for
+fields) or {py:class}`~pulsarity.api.database.SystemSettingsSchema` (for
 system-wide settings), decorate with
 {py:func}`~pulsarity.api.fields.field_schema`, and attach optional
-{py:class}`~pulsarity.api.database.AttributeOptions` via `typing.Annotated`:
+{py:class}`~pulsarity.api.database.FieldOptions` via `typing.Annotated`:
 
 -   Every field must define a `default` (for example `default=None` with
     `nullable=True`) so pre-existing database rows load safely.
@@ -25,17 +25,20 @@ system-wide settings), decorate with
 from typing import Annotated
 
 from pulsarity.api.database import (
-    AttributeOptions,
     EntityFieldSchema,
     EntityTarget,
+    FieldOptions,
     FieldVisibility,
-    SystemFieldSchema,
-    get_entity_store,
-    get_system_store,
+    SystemSettingsSchema,
+    get_entity_field_store,
+    get_system_settings_store,
     register_entity_fields,
-    register_system_fields,
+    register_system_settings,
 )
 from pulsarity.api.fields import TextFormat, field_schema, int_field, str_field
+from pulsarity.api.localization import LocalizationNamespace
+
+l10n = LocalizationNamespace("external_sync")
 
 
 @register_entity_fields(EntityTarget.PILOT, namespace="external_sync")
@@ -43,51 +46,63 @@ from pulsarity.api.fields import TextFormat, field_schema, int_field, str_field
 class ExternalPilotFields(EntityFieldSchema):
     external_id: Annotated[
         int | None,
-        AttributeOptions(
+        FieldOptions(
             visibility=FieldVisibility.READ_ONLY,
             indexed=True,
             unique=True,
         ),
-    ] = int_field(default=None, display_name="External Pilot ID", min=1, nullable=True)
+    ] = int_field(
+        default=None,
+        display_name_key=l10n.key("external_id"),
+        min=1,
+        nullable=True,
+    )
 
 
-@register_system_fields(namespace="external_sync")
+@register_system_settings(namespace="external_sync")
 @field_schema
-class ExternalSystemFields(SystemFieldSchema):
+class ExternalSystemSettings(SystemSettingsSchema):
     api_key: Annotated[
         str | None,
-        AttributeOptions(visibility=FieldVisibility.EDITABLE),
+        FieldOptions(visibility=FieldVisibility.EDITABLE),
     ] = str_field(
         default=None,
-        display_name="API Key",
+        display_name_key=l10n.key("api_key"),
         text_format=TextFormat.PASSWORD,
         nullable=True,
     )
 
 
-# Retrieve typed stores explicitly via get_entity_store() / get_system_store()
-pilot_store = get_entity_store(
+# Retrieve typed stores explicitly via get_entity_field_store() / get_system_settings_store()
+pilot_store = get_entity_field_store(
     EntityTarget.PILOT,
     namespace="external_sync",
     schema=ExternalPilotFields,
 )
-system_store = get_system_store(
+system_store = get_system_settings_store(
     namespace="external_sync",
-    schema=ExternalSystemFields,
+    schema=ExternalSystemSettings,
 )
 ```
 
-## Reading, Updating, & Querying
+## Reading, Updating, Subscribing, & Querying
 
-`get_entity_store()` and `get_system_store()` return an asynchronous typed
-store (`EntityAttributeStore` / `SystemAttributeStore`) whose methods (`get`,
-`set`, `update`, and `find_ids`) are `async def` coroutines:
+`get_entity_field_store()` and `get_system_settings_store()` return asynchronous
+typed stores ({py:class}`~pulsarity.api.database.EntityFieldStore` /
+{py:class}`~pulsarity.api.database.SystemSettingsStore`) whose persistence
+methods (`get`, `set`, `update`, and `find_ids`) are `async def` coroutines.
+`SystemSettingsStore.subscribe()` registers a sync or async callback invoked
+after any committed change (`set`, `update`, or UI edit):
 
 ```python
 fields = await pilot_store.get(pilot_id)
 await pilot_store.update(pilot_id, external_id=12345)
 matching_ids = await pilot_store.find_ids(external_id=12345)
 
+unsubscribe = system_store.subscribe(
+    lambda settings, changed: print(f"Updated {changed}: {settings}")
+)
 settings = await system_store.get()
 await system_store.update(api_key="new-secret")
+unsubscribe()
 ```
