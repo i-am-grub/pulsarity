@@ -2,23 +2,31 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import StrEnum, unique
 from types import MappingProxyType
-from typing import TYPE_CHECKING, final
+from typing import TYPE_CHECKING, Final, final
 
 from tortoise import fields
 from tortoise.models import Model
 
 from pulsarity._core import ctx
 from pulsarity._core.database._base import PulsarityBase
+from pulsarity._core.fields import validate_bool_value
 from pulsarity._core.localization import LocalizationKey
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from pulsarity._core.database.role import Role
+
+MAX_PERMISSION_KEY_LENGTH: Final[int] = 64
+CORE_PERMISSION_DOMAINS: Final[frozenset[str]] = frozenset(
+    {"events", "pilots", "timers", "race", "users", "system"}
+)
+_PERM_PART_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9_-]{1,64}$")
 
 
 @unique
@@ -71,6 +79,13 @@ class PermissionSpec:
             msg = "PermissionSpec.key must be a non-empty string"
             raise ValueError(msg)
 
+        if len(self.key) > MAX_PERMISSION_KEY_LENGTH:
+            msg = (
+                f"PermissionSpec.key must be at most {MAX_PERMISSION_KEY_LENGTH} "
+                "characters"
+            )
+            raise ValueError(msg)
+
         if not isinstance(self.domain, str) or not self.domain.strip():
             msg = "PermissionSpec.domain must be a non-empty string"
             raise ValueError(msg)
@@ -84,6 +99,9 @@ class PermissionSpec:
         ):
             msg = "PermissionSpec.description_key must be a LocalizationKey instance"
             raise TypeError(msg)
+
+        validate_bool_value(self.allow_unauthenticated, name="allow_unauthenticated")
+        validate_bool_value(self.builtin, name="builtin")
 
 
 def _has_implication_cycle(
@@ -314,3 +332,169 @@ class Permission(PulsarityBase):
 
         if missing:
             await cls.bulk_create(missing)
+
+
+def _validate_permission_part(value: str, label: str) -> str:
+    """Validate a plugin permission namespace or action segment."""
+    if not isinstance(value, str):
+        msg = f"{label} must be a string"
+        raise TypeError(msg)
+
+    if _PERM_PART_RE.fullmatch(value) is None:
+        msg = (
+            f"{label} must be 1-64 characters using only lowercase letters, "
+            "digits, '_', or '-'"
+        )
+        raise ValueError(msg)
+
+    return value
+
+
+def _validate_namespace_not_reserved(namespace: str) -> str:
+    """Validate a plugin permission namespace and reject reserved core domains."""
+    _validate_permission_part(namespace, "Permission namespace")
+
+    if namespace in CORE_PERMISSION_DOMAINS:
+        msg = (
+            f"Permission namespace '{namespace}' is reserved for core system "
+            "permissions"
+        )
+        raise ValueError(msg)
+
+    return namespace
+
+
+def _normalize_implies(implies: Iterable[str]) -> tuple[str, ...]:
+    """Validate and normalize an iterable of implied permission keys."""
+    if isinstance(implies, str | bytes):
+        msg = "implies must be an iterable of permission keys, not a single string"
+        raise TypeError(msg)
+
+    normalized: list[str] = []
+
+    for item in implies:
+        if not isinstance(item, str):
+            msg = "Every entry in implies must be a permission key string"
+            raise TypeError(msg)
+
+        if not item.strip():
+            msg = "Implied permission keys must be non-empty strings"
+            raise ValueError(msg)
+
+        normalized.append(item)
+
+    return tuple(normalized)
+
+
+def register_permission(  # noqa: PLR0913
+    name: str,
+    *,
+    namespace: str,
+    label_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
+    implies: Iterable[str] = (),
+    allow_unauthenticated: bool = False,
+) -> str:
+    """Register a plugin permission and return its qualified key string.
+
+    Args:
+        name: Action identifier within ``namespace`` (1-64 characters using
+            lowercase letters, digits, ``'_'``, or ``'-'``).
+        namespace: Unique plugin namespace (1-64 characters using lowercase
+            letters, digits, ``'_'``, or ``'-'``; cannot be a reserved core
+            domain).
+        label_key: Localization key for the permission display name.
+        description_key: Optional localization key for permission help text.
+        implies: Permission keys (such as ``SystemPerms.EVENTS_READ`` or other
+            plugin permissions) automatically granted when this permission is
+            held.
+        allow_unauthenticated: Whether administrators may grant this permission
+            to the ``UNAUTHENTICATED`` role. Defaults to ``False``.
+
+    Returns:
+        Qualified permission key (``"<namespace>:<name>"``).
+
+    Raises:
+        TypeError: If any argument has an incompatible type.
+        ValueError: If ``name`` or ``namespace`` is invalid or reserved, the
+            combined key exceeds 64 characters, the permission is already
+            registered, or ``implies`` introduces a dependency cycle.
+    """
+    _validate_namespace_not_reserved(namespace)
+    _validate_permission_part(name, "Permission name")
+
+    key = f"{namespace}:{name}"
+
+    if len(key) > MAX_PERMISSION_KEY_LENGTH:
+        msg = (
+            f"Qualified permission key '{key}' exceeds {MAX_PERMISSION_KEY_LENGTH} "
+            "characters"
+        )
+        raise ValueError(msg)
+
+    spec = PermissionSpec(
+        key=key,
+        domain=namespace,
+        label_key=label_key,
+        description_key=description_key,
+        implies=_normalize_implies(implies),
+        allow_unauthenticated=allow_unauthenticated,
+        builtin=False,
+    )
+    ctx.permission_registry.register(spec)
+
+    if hasattr(ctx, "auth_cache"):
+        ctx.auth_cache.invalidate_all()
+
+    return key
+
+
+@dataclass(frozen=True, slots=True)
+class PermissionNamespace:
+    """Handle for registering multiple permissions under one plugin namespace."""
+
+    namespace: str
+    """Validated plugin permission namespace."""
+
+    def __post_init__(self) -> None:
+        """Validate that `namespace` is well-formed and not a core domain."""
+        _validate_namespace_not_reserved(self.namespace)
+
+    def register(
+        self,
+        name: str,
+        *,
+        label_key: LocalizationKey,
+        description_key: LocalizationKey | None = None,
+        implies: Iterable[str] = (),
+        allow_unauthenticated: bool = False,
+    ) -> str:
+        """Register a permission under this namespace and return its key.
+
+        Args:
+            name: Action identifier within this namespace (1-64 characters
+                using lowercase letters, digits, ``'_'``, or ``'-'``).
+            label_key: Localization key for the permission display name.
+            description_key: Optional localization key for help text.
+            implies: Permission keys automatically granted when this permission
+                is held.
+            allow_unauthenticated: Whether administrators may grant this
+                permission to the ``UNAUTHENTICATED`` role.
+
+        Returns:
+            Qualified permission key (``"<namespace>:<name>"``).
+
+        Raises:
+            TypeError: If any argument has an incompatible type.
+            ValueError: If ``name`` is invalid, the combined key exceeds 64
+                characters, the permission is already registered, or ``implies``
+                introduces a dependency cycle.
+        """
+        return register_permission(
+            name,
+            namespace=self.namespace,
+            label_key=label_key,
+            description_key=description_key,
+            implies=implies,
+            allow_unauthenticated=allow_unauthenticated,
+        )

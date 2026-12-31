@@ -47,8 +47,13 @@ __all__ = [
 ]
 
 
-async def setup_default_objects() -> None:
-    """Setup the default objects in the system database."""
+async def sync_permissions() -> None:
+    """Persist registered permissions and ensure default role assignments."""
     await Permission.verify_persistent()
     await Role.verify_persistent()
+
+
+async def setup_default_objects() -> None:
+    """Setup the default objects in the system database."""
+    await sync_permissions()
     await User.verify_persistent()
