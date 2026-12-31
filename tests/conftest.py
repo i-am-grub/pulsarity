@@ -20,7 +20,7 @@ from pulsarity._core.database import (
     setup_default_objects,
 )
 from pulsarity._core.database import user as user_mod
-from pulsarity._core.database.attributes import AttributeRegistry
+from pulsarity._core.database.field_stores import FieldStoreRegistry
 from pulsarity._core.database.permission import PermissionRegistry
 from pulsarity._core.events import EventBroker
 from pulsarity._core.localization import LocalizationRegistry
@@ -64,7 +64,7 @@ async def authenticate_client(client: AsyncClient, auth_id_hex: str) -> None:
 
 # Populate registries prior to test collection so top-level plugin/native imports
 # that run @register_ruleset / @register_timer succeed before fixtures execute.
-ctx.attribute_registry = AttributeRegistry()
+ctx.field_registry = FieldStoreRegistry()
 ctx.localization_registry = LocalizationRegistry()
 ctx.permission_registry = PermissionRegistry()
 ctx.ruleset_registry = RulesetRegistry()
@@ -77,7 +77,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     ctx.evt_loop = asyncio.get_running_loop()
     ctx.compute_executor = create_compute_executor()
     auth_routes.auth_rate_limiter = AuthRateLimiter()
-    ctx.attribute_registry = AttributeRegistry()
+    ctx.field_registry = FieldStoreRegistry()
     ctx.auth_cache = AuthScopeCache()
     ctx.background_tasks = BackgroundTaskManager()
     ctx.event_broker = EventBroker()
@@ -97,7 +97,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     await ctx.background_tasks.shutdown(5)
     ctx.compute_executor.shutdown(wait=True)
     ctx.auth_cache.invalidate_all()
-    ctx.attribute_registry.clear()
+    ctx.field_registry.clear()
     ctx.localization_registry.clear()
     ctx.permission_registry.clear()
     ctx.ruleset_registry.clear()

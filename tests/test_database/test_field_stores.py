@@ -1,4 +1,4 @@
-"""Tests for plugin-extensible database attributes, registry, and async stores."""
+"""Tests for plugin-extensible database fields, settings, registry, and stores."""
 
 import datetime as dt
 import inspect
@@ -11,8 +11,8 @@ from pulsarity._core.database import (
     Pilot,
     PilotAttribute,
     RaceEvent,
-    SystemAttribute,
     SystemPerms,
+    SystemSetting,
 )
 from pulsarity._core.fields import (
     FieldChoice,
@@ -27,18 +27,24 @@ from pulsarity._core.fields import (
     str_field,
     time_field,
 )
+from pulsarity._core.localization import LocalizationKey
 from pulsarity.api import database as api_database
 from pulsarity.api.database import (
-    AttributeOptions,
     EntityFieldSchema,
     EntityTarget,
+    FieldOptions,
     FieldVisibility,
-    SystemFieldSchema,
-    get_entity_store,
-    get_system_store,
+    SystemSettingsSchema,
+    get_entity_field_store,
+    get_system_settings_store,
     register_entity_fields,
-    register_system_fields,
+    register_system_settings,
 )
+
+
+def _k(name: str) -> LocalizationKey:
+    """Create a valid `LocalizationKey` for field store tests."""
+    return LocalizationKey(name, "test_field_stores")
 
 
 class _Tier(Enum):
@@ -50,74 +56,79 @@ class _Tier(Enum):
 class _PilotPluginFields(EntityFieldSchema):
     mgp_id: Annotated[
         int | None,
-        AttributeOptions(
+        FieldOptions(
             visibility=FieldVisibility.READ_ONLY,
             indexed=True,
             unique=True,
         ),
-    ] = int_field(default=None, display_name="MultiGP ID", min=1, nullable=True)
+    ] = int_field(default=None, display_name_key=_k("mgp_id"), min=1, nullable=True)
     nickname: str | None = str_field(
-        default=None, display_name="Nickname", max_length=20, nullable=True
+        default=None, display_name_key=_k("nickname"), max_length=20, nullable=True
     )
-    active: bool = bool_field(default=True, display_name="Active")
-    rating: float = float_field(default=1.0, display_name="Rating", min=0.0)
+    active: bool = bool_field(default=True, display_name_key=_k("active"))
+    rating: float = float_field(default=1.0, display_name_key=_k("rating"), min=0.0)
     joined: dt.date | None = date_field(
-        default=None, display_name="Joined", nullable=True
+        default=None, display_name_key=_k("joined"), nullable=True
     )
     checkin: dt.time | None = time_field(
-        default=None, display_name="Check-in", nullable=True
+        default=None, display_name_key=_k("checkin"), nullable=True
     )
     synced_at: dt.datetime | None = datetime_field(
-        default=None, display_name="Synced At", nullable=True
+        default=None, display_name_key=_k("synced_at"), nullable=True
     )
-    tier: _Tier = enum_field(default=_Tier.OPEN, display_name="Tier")
+    tier: _Tier = enum_field(default=_Tier.OPEN, display_name_key=_k("tier"))
     region: str = choice_field(
         default="us",
-        display_name="Region",
+        display_name_key=_k("region"),
         choices=(FieldChoice("US", "us"), FieldChoice("EU", "eu")),
     )
 
 
 @field_schema
-class _SystemPluginFields(SystemFieldSchema):
+class _SystemPluginSettings(SystemSettingsSchema):
     api_key: Annotated[
         str | None,
-        AttributeOptions(
+        FieldOptions(
             visibility=FieldVisibility.EDITABLE,
-            read_permission="custom.read",
-            write_permission="custom.write",
+            read_permission="custom:read",
+            write_permission="custom:write",
         ),
-    ] = str_field(default=None, display_name="API Key", nullable=True)
-    enabled: bool = bool_field(default=False, display_name="Enabled")
+    ] = str_field(default=None, display_name_key=_k("api_key"), nullable=True)
+    enabled: bool = bool_field(default=False, display_name_key=_k("enabled"))
+    interval: int = int_field(
+        default=30, display_name_key=_k("interval"), min=5, max=300
+    )
 
 
 def test_registration_validation_and_metadata() -> None:
-    """AttributeRegistry validates namespaces, base classes, defaults, and options."""
+    """FieldStoreRegistry validates namespaces, base classes, defaults, and options."""
     registered_pilot = register_entity_fields(
         EntityTarget.PILOT, namespace="multigp.sync", schema=_PilotPluginFields
     )
     assert registered_pilot is _PilotPluginFields
-    store = get_entity_store(
+    store = get_entity_field_store(
         EntityTarget.PILOT, namespace="multigp.sync", schema=_PilotPluginFields
     )
     assert inspect.iscoroutinefunction(store.get)
 
-    info = ctx.attribute_registry.get_entity_schema(EntityTarget.PILOT, "multigp.sync")
+    info = ctx.field_registry.get_entity_schema(EntityTarget.PILOT, "multigp.sync")
     assert info.fields["mgp_id"].options.unique is True
     assert info.fields["mgp_id"].options.visibility is FieldVisibility.READ_ONLY
     assert info.fields["mgp_id"].read_permission == SystemPerms.PILOTS_READ
     assert info.fields["mgp_id"].write_permission == SystemPerms.PILOTS_WRITE
     assert info.fields["active"].options.visibility is FieldVisibility.EDITABLE
 
-    registered_sys = register_system_fields(
-        namespace="multigp.sync", schema=_SystemPluginFields
+    registered_sys = register_system_settings(
+        namespace="multigp.sync", schema=_SystemPluginSettings
     )
-    assert registered_sys is _SystemPluginFields
-    sys_store = get_system_store(namespace="multigp.sync", schema=_SystemPluginFields)
+    assert registered_sys is _SystemPluginSettings
+    sys_store = get_system_settings_store(
+        namespace="multigp.sync", schema=_SystemPluginSettings
+    )
     assert inspect.iscoroutinefunction(sys_store.get)
-    sys_info = ctx.attribute_registry.get_system_schema("multigp.sync")
-    assert sys_info.fields["api_key"].read_permission == "custom.read"
-    assert sys_info.fields["api_key"].write_permission == "custom.write"
+    sys_info = ctx.field_registry.get_system_schema("multigp.sync")
+    assert sys_info.fields["api_key"].read_permission == "custom:read"
+    assert sys_info.fields["api_key"].write_permission == "custom:write"
     assert sys_info.fields["enabled"].read_permission == SystemPerms.SYSTEM_CONTROL
 
     # Duplicate registrations fail
@@ -127,7 +138,7 @@ def test_registration_validation_and_metadata() -> None:
         )
 
     with pytest.raises(RuntimeError, match="already registered"):
-        register_system_fields(namespace="multigp.sync", schema=_SystemPluginFields)
+        register_system_settings(namespace="multigp.sync", schema=_SystemPluginSettings)
 
     # Invalid namespaces fail
     for bad_ns in ("", "has space", "has:colon", "x" * 65):
@@ -141,11 +152,11 @@ def test_registration_validation_and_metadata() -> None:
         register_entity_fields(  # ty: ignore[no-matching-overload]
             EntityTarget.PILOT,
             namespace="bad_base",
-            schema=_SystemPluginFields,
+            schema=_SystemPluginSettings,
         )
 
-    with pytest.raises(TypeError, match="SystemFieldSchema"):
-        register_system_fields(  # ty: ignore[no-matching-overload]
+    with pytest.raises(TypeError, match="SystemSettingsSchema"):
+        register_system_settings(  # ty: ignore[no-matching-overload]
             namespace="bad_base",
             schema=_PilotPluginFields,
         )
@@ -153,7 +164,7 @@ def test_registration_validation_and_metadata() -> None:
     # Missing default fails
     @field_schema
     class _MissingDefault(EntityFieldSchema):
-        req: int = int_field(display_name="Required")
+        req: int = int_field(display_name_key=_k("required"))
 
     with pytest.raises(ValueError, match="must define a default"):
         register_entity_fields(
@@ -163,8 +174,8 @@ def test_registration_validation_and_metadata() -> None:
     # Unique on non-nullable or non-None default fails
     @field_schema
     class _BadUnique(EntityFieldSchema):
-        ext_id: Annotated[int | None, AttributeOptions(unique=True)] = int_field(
-            default=1, display_name="Ext ID", nullable=True
+        ext_id: Annotated[int | None, FieldOptions(unique=True)] = int_field(
+            default=1, display_name_key=_k("ext_id"), nullable=True
         )
 
     with pytest.raises(ValueError, match="nullable=True and default=None"):
@@ -174,22 +185,22 @@ def test_registration_validation_and_metadata() -> None:
 
     # Unique on system schema fails
     @field_schema
-    class _SysUnique(SystemFieldSchema):
-        ext_id: Annotated[int | None, AttributeOptions(unique=True)] = int_field(
-            default=None, display_name="Ext ID", nullable=True
+    class _SysUnique(SystemSettingsSchema):
+        ext_id: Annotated[int | None, FieldOptions(unique=True)] = int_field(
+            default=None, display_name_key=_k("ext_id"), nullable=True
         )
 
-    with pytest.raises(ValueError, match="System attribute"):
-        register_system_fields(namespace="sys_uniq", schema=_SysUnique)
+    with pytest.raises(ValueError, match="System setting"):
+        register_system_settings(namespace="sys_uniq", schema=_SysUnique)
 
-    # Multiple AttributeOptions fail
+    # Multiple FieldOptions fail
     @field_schema
     class _DoubleOpts(EntityFieldSchema):
-        val: Annotated[
-            int, AttributeOptions(indexed=True), AttributeOptions(indexed=False)
-        ] = int_field(default=0, display_name="Val")
+        val: Annotated[int, FieldOptions(indexed=True), FieldOptions(indexed=False)] = (
+            int_field(default=0, display_name_key=_k("val"))
+        )
 
-    with pytest.raises(TypeError, match="at most one AttributeOptions"):
+    with pytest.raises(TypeError, match="at most one FieldOptions"):
         register_entity_fields(
             EntityTarget.PILOT, namespace="dbl_opts", schema=_DoubleOpts
         )
@@ -197,11 +208,11 @@ def test_registration_validation_and_metadata() -> None:
 
 @pytest.mark.usefixtures("database_init")
 async def test_entity_store_crud_uniqueness_and_find_ids() -> None:
-    """AsyncEntityAttributeStore supports CRUD, validation, uniqueness, and queries."""
+    """EntityFieldStore supports CRUD, validation, uniqueness, and queries."""
     register_entity_fields(
         EntityTarget.PILOT, namespace="multigp", schema=_PilotPluginFields
     )
-    store = get_entity_store(
+    store = get_entity_field_store(
         EntityTarget.PILOT, namespace="multigp", schema=_PilotPluginFields
     )
     p1 = await Pilot.create(callsign="Alpha")
@@ -292,63 +303,169 @@ async def test_entity_store_crud_uniqueness_and_find_ids() -> None:
 
 @pytest.mark.usefixtures("database_init")
 async def test_system_store_async_crud() -> None:
-    """SystemAttributeStore and EntityAttributeStore operate asynchronously."""
+    """SystemSettingsStore and EntityFieldStore operate asynchronously."""
     event = await RaceEvent.create(name_="Finals")
 
     @field_schema
     class _EventFields(EntityFieldSchema):
         external_slug: str | None = str_field(
-            default=None, display_name="Slug", nullable=True
+            default=None, display_name_key=_k("slug"), nullable=True
         )
 
     register_entity_fields(
         EntityTarget.RACE_EVENT, namespace="async_test", schema=_EventFields
     )
-    evt_store = get_entity_store(
+    evt_store = get_entity_field_store(
         EntityTarget.RACE_EVENT, namespace="async_test", schema=_EventFields
     )
-    register_system_fields(namespace="async_test", schema=_SystemPluginFields)
-    sys_store = get_system_store(namespace="async_test", schema=_SystemPluginFields)
+    register_system_settings(namespace="async_test", schema=_SystemPluginSettings)
+    sys_store = get_system_settings_store(
+        namespace="async_test", schema=_SystemPluginSettings
+    )
 
     await evt_store.set(event.id, _EventFields(external_slug="finals-2026"))
     updated_evt = await evt_store.update(event.id, external_slug="finals-v2")
     found = await evt_store.find_ids(external_slug="finals-v2")
 
-    await sys_store.set(_SystemPluginFields(api_key="secret", enabled=True))
+    await sys_store.set(_SystemPluginSettings(api_key="secret", enabled=True))
     updated_sys = await sys_store.update(enabled=False)
 
     assert updated_evt.external_slug == "finals-v2"
     assert found == (event.id,)
-    assert updated_sys == _SystemPluginFields(api_key="secret", enabled=False)
+    assert updated_sys == _SystemPluginSettings(api_key="secret", enabled=False)
     assert (
-        await SystemAttribute.get(namespace="async_test", name="api_key")
+        await SystemSetting.get(namespace="async_test", name="api_key")
     ).get_value() == "secret"
 
 
 @pytest.mark.usefixtures("database_init")
+async def test_system_settings_store_pub_sub() -> None:
+    """SystemSettingsStore notifies subscribers across handles and isolates errors."""
+    register_system_settings(namespace="pubsub_test", schema=_SystemPluginSettings)
+    store_a = get_system_settings_store(
+        namespace="pubsub_test", schema=_SystemPluginSettings
+    )
+    store_b = get_system_settings_store(
+        namespace="pubsub_test", schema=_SystemPluginSettings
+    )
+
+    sync_events: list[tuple[_SystemPluginSettings, frozenset[str]]] = []
+    async_events: list[tuple[_SystemPluginSettings, frozenset[str]]] = []
+
+    def _bad_subscriber(_s: _SystemPluginSettings, _c: frozenset[str]) -> None:
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    def _sync_sub(settings: _SystemPluginSettings, changed: frozenset[str]) -> None:
+        sync_events.append((settings, changed))
+
+    async def _async_sub(
+        settings: _SystemPluginSettings, changed: frozenset[str]
+    ) -> None:
+        async_events.append((settings, changed))
+
+    unsub_bad = store_a.subscribe(_bad_subscriber)
+    unsub_sync = store_a.subscribe(_sync_sub)
+    unsub_async = store_b.subscribe(_async_sub)
+
+    with pytest.raises(TypeError, match="callable"):
+        store_a.subscribe("not-callable")  # ty: ignore[invalid-argument-type]
+
+    await store_a.update(enabled=True, interval=45)
+    assert len(sync_events) == 1
+    assert sync_events[0][0].enabled is True
+    assert sync_events[0][0].interval == 45
+    assert sync_events[0][1] == frozenset({"enabled", "interval"})
+    assert async_events == sync_events
+
+    await store_b.update(enabled=True)
+    assert len(sync_events) == 1
+
+    await store_b.set(_SystemPluginSettings(api_key="tok", enabled=True, interval=45))
+    assert len(sync_events) == 2
+    assert sync_events[1][1] == frozenset({"api_key"})
+
+    unsub_bad()
+    unsub_bad()
+    unsub_sync()
+    unsub_async()
+
+    await store_a.update(enabled=False)
+    assert len(sync_events) == 2
+    assert len(async_events) == 2
+
+
+@pytest.mark.usefixtures("database_init")
+async def test_system_settings_store_apply_with_hook() -> None:
+    """_apply_with_hook supports pre-commit rejection and clamping."""
+    register_system_settings(namespace="hook_test", schema=_SystemPluginSettings)
+    store = get_system_settings_store(
+        namespace="hook_test", schema=_SystemPluginSettings
+    )
+    events: list[tuple[_SystemPluginSettings, frozenset[str]]] = []
+    store.subscribe(lambda s, c: events.append((s, c)))
+    await store.update(interval=45)
+
+    def _reject_fast_poll(
+        _cur: _SystemPluginSettings, upd: _SystemPluginSettings
+    ) -> _SystemPluginSettings | None:
+        if upd.interval < 15:
+            msg = "Interval too fast"
+            raise ValueError(msg)
+        return None
+
+    with pytest.raises(ValueError, match="Interval too fast"):
+        await store._apply_with_hook({"interval": 10}, pre_commit=_reject_fast_poll)
+
+    assert (await store.get()).interval == 45
+    assert len(events) == 1
+
+    async def _clamp_interval(
+        _cur: _SystemPluginSettings, upd: _SystemPluginSettings
+    ) -> _SystemPluginSettings | None:
+        if upd.interval > 100:
+            return _SystemPluginSettings(
+                api_key=upd.api_key, enabled=upd.enabled, interval=100
+            )
+        return None
+
+    clamped, changed = await store._apply_with_hook(
+        {"interval": 250}, pre_commit=_clamp_interval
+    )
+    assert clamped.interval == 100
+    assert changed == frozenset({"interval"})
+    assert (await store.get()).interval == 100
+    assert len(events) == 2
+
+
+@pytest.mark.usefixtures("database_init")
 async def test_decorator_registration_and_store_lookup() -> None:
-    """register_entity_fields and register_system_fields work as decorators."""
+    """register_entity_fields and register_system_settings work as decorators."""
 
     @register_entity_fields(EntityTarget.PILOT, namespace="decorated")
     @field_schema
     class _DecoratedPilot(EntityFieldSchema):
         ext_id: int | None = int_field(
-            default=None, display_name="Ext ID", min=1, nullable=True
+            default=None, display_name_key=_k("ext_id"), min=1, nullable=True
         )
 
-    @register_system_fields(namespace="decorated")
+    @register_system_settings(namespace="decorated")
     @field_schema
-    class _DecoratedSystem(SystemFieldSchema):
-        token: str | None = str_field(default=None, display_name="Token", nullable=True)
+    class _DecoratedSystem(SystemSettingsSchema):
+        token: str | None = str_field(
+            default=None, display_name_key=_k("token"), nullable=True
+        )
 
     pilot = await Pilot.create(callsign="Deco")
     inst = _DecoratedPilot(ext_id=77)
     assert inst.ext_id == 77
 
-    pilot_store = get_entity_store(
+    pilot_store = get_entity_field_store(
         EntityTarget.PILOT, namespace="decorated", schema=_DecoratedPilot
     )
-    sys_store = get_system_store(namespace="decorated", schema=_DecoratedSystem)
+    sys_store = get_system_settings_store(
+        namespace="decorated", schema=_DecoratedSystem
+    )
 
     await pilot_store.set(pilot.id, inst)
     assert (await pilot_store.get(pilot.id)).ext_id == 77
@@ -358,27 +475,26 @@ async def test_decorator_registration_and_store_lookup() -> None:
     assert (await sys_store.get()).token == "abc"
 
     with pytest.raises(KeyError):
-        get_entity_store(
+        get_entity_field_store(
             EntityTarget.PILOT, namespace="missing", schema=_DecoratedPilot
         )
 
     with pytest.raises(KeyError):
-        get_system_store(namespace="missing", schema=_DecoratedSystem)
+        get_system_settings_store(namespace="missing", schema=_DecoratedSystem)
 
     with pytest.raises(TypeError, match="not _PilotPluginFields"):
-        get_entity_store(
+        get_entity_field_store(
             EntityTarget.PILOT,
             namespace="decorated",
             schema=_PilotPluginFields,
         )
 
-    with pytest.raises(TypeError, match="not _SystemPluginFields"):
-        get_system_store(
+    with pytest.raises(TypeError, match="not _SystemPluginSettings"):
+        get_system_settings_store(
             namespace="decorated",
-            schema=_SystemPluginFields,
+            schema=_SystemPluginSettings,
         )
 
-    assert "AsyncEntityAttributeStore" not in api_database.__all__
-    assert "AsyncSystemAttributeStore" not in api_database.__all__
-    assert not hasattr(api_database, "AsyncEntityAttributeStore")
-    assert not hasattr(api_database, "AsyncSystemAttributeStore")
+    assert "SystemAttribute" not in api_database.__all__
+    assert "AttributeOptions" not in api_database.__all__
+    assert not hasattr(api_database, "SystemAttribute")

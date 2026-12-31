@@ -18,7 +18,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 import pulsarity
 from pulsarity._core import ctx
-from pulsarity._core.database.attributes import AttributeRegistry
+from pulsarity._core.database.field_stores import FieldStoreRegistry
 from pulsarity._core.database.permission import PermissionRegistry
 from pulsarity._core.events import EventBroker
 from pulsarity._core.localization import LocalizationRegistry
@@ -126,7 +126,7 @@ def main() -> None:
     """Run the default Pulsarity server."""
     Path("logs").mkdir(exist_ok=True)
 
-    ctx.attribute_registry = AttributeRegistry()
+    ctx.field_registry = FieldStoreRegistry()
     ctx.auth_cache = AuthScopeCache()
     ctx.background_tasks = BackgroundTaskManager()
     ctx.compute_executor = create_compute_executor()

@@ -17,7 +17,7 @@ from pulsarity._core.database import (
     RulesetField,
     Slot,
     SlotAttribute,
-    SystemAttribute,
+    SystemSetting,
 )
 from pulsarity._core.database._base import AttributeScalar, ProtobufField
 
@@ -130,7 +130,7 @@ async def test_all_attribute_tables_and_ruleset_field_round_trip(
     basic_slot: Slot,
     limited_schedule: RaceFormat,
 ) -> None:
-    """Every event attribute table, SystemAttribute, and RulesetField round-trips."""
+    """Every event attribute table, SystemSetting, and RulesetField round-trips."""
     heat = await basic_slot.heat
     round_ = await heat.round
     raceclass = await round_.raceclass
@@ -173,10 +173,10 @@ async def test_all_attribute_tables_and_ruleset_field_round_trip(
         name="cutoff",
         **RulesetField.encode_value_columns(dt.time(16, 45, 0)),
     )
-    sys_attr = await SystemAttribute.create(
+    sys_setting = await SystemSetting.create(
         namespace="ext",
         name="api_url",
-        **SystemAttribute.encode_value_columns("https://example.invalid"),
+        **SystemSetting.encode_value_columns("https://example.invalid"),
     )
 
     assert (await RaceEventAttribute.get(id=event_attr.id)).get_value() == "Main Arena"
@@ -190,6 +190,6 @@ async def test_all_attribute_tables_and_ruleset_field_round_trip(
         16, 45, 0
     )
     assert (
-        await SystemAttribute.get(id=sys_attr.id)
+        await SystemSetting.get(id=sys_setting.id)
     ).get_value() == "https://example.invalid"
     assert LapAttribute._meta.db_table == "lap_attr"
