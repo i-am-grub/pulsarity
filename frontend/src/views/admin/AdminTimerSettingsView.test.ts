@@ -61,7 +61,7 @@ function makeTimerSnapshot(): UIData {
 				create(UIElementTreeSchema, {
 					elementId: 100,
 					visible: true,
-					label: "Fake Timer #1",
+					label: { value: { case: "literal", value: "Fake Timer #1" } },
 					elements: [
 						create(UIElementTreeEntrySchema, {
 							elementId: 101,
@@ -80,7 +80,7 @@ function makeTimerSnapshot(): UIData {
 					elementId: 101,
 					visible: true,
 					fieldType: FieldType.NUMBER,
-					label: "Min Lap (ms)",
+					label: { value: { case: "literal", value: "Min Lap (ms)" } },
 					value: {
 						case: "number",
 						value: create(NumberFieldDataSchema, {
@@ -192,7 +192,7 @@ describe("AdminTimerSettingsView.vue", () => {
 							elementId: 0,
 							visible: true,
 							fieldType: FieldType.TEXT,
-							label: "Serial Port",
+							label: { value: { case: "literal", value: "Serial Port" } },
 							value: {
 								case: "text",
 								value: create(TextFieldDataSchema, { value: "/dev/ttyUSB0" }),

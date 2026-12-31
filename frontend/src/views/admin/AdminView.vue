@@ -9,6 +9,7 @@
 	import ElementTreeContainer from "@/components/elements/ElementTreeContainer.vue";
 	import { computed } from "vue";
 	import { useRoute } from "vue-router";
+	import { DEFAULT_LOCALE, i18n } from "@/i18n";
 	import { registeredRoutes } from "@/router";
 
 	const route = useRoute();
@@ -19,7 +20,19 @@
 	interface AdminNavItem {
 		readonly path: string;
 		readonly title: string | undefined;
+		readonly titleKey: string | undefined;
 		readonly name: string;
+	}
+
+	function resolveNavTitle(item: AdminNavItem): string {
+		if (
+			item.titleKey &&
+			(i18n.global.te(item.titleKey) ||
+				i18n.global.te(item.titleKey, DEFAULT_LOCALE))
+		) {
+			return i18n.global.t(item.titleKey);
+		}
+		return item.title ?? item.name;
 	}
 
 	// Derive parent and child route data for admin navigation reactively
@@ -46,6 +59,7 @@
 			const item: AdminNavItem = {
 				path: route.path,
 				title: route.meta.title,
+				titleKey: route.meta.titleKey,
 				name: route.name,
 			};
 
@@ -83,14 +97,14 @@
 			/></RouterLink>
 			<ul>
 				<li v-for="item in adminNav.parentRoutes" :key="item.name">
-					<RouterLink :to="item.path">{{ item.title || item.name }}</RouterLink>
+					<RouterLink :to="item.path">{{ resolveNavTitle(item) }}</RouterLink>
 					<ul v-if="adminNav.childRoutes.has(item.name)">
 						<li
 							v-for="sub_item in adminNav.childRoutes.get(item.name)"
 							:key="sub_item.name"
 						>
 							<RouterLink :to="sub_item.path">{{
-								sub_item.title || sub_item.name
+								resolveNavTitle(sub_item)
 							}}</RouterLink>
 						</li>
 					</ul>

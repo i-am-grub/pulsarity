@@ -3,15 +3,49 @@
 import datetime as dt
 import math
 
+from pulsarity._core.localization import LocalizationKey
+
 _STEP_REL_TOL = 1e-9
 _STEP_ABS_TOL = 1e-12
 
+type LocalizedTextValue = LocalizationKey | str
 
-def validate_display_name(display_name: str) -> None:
-    """Validate that a field or schema display name is a non-empty string."""
-    if not isinstance(display_name, str) or not display_name.strip():
-        msg = "display_name must be a non-empty string"
+
+def format_localized_label(value: LocalizedTextValue) -> str:
+    """Return a clean string representation of `value` for error messages."""
+    if isinstance(value, LocalizationKey):
+        return value.qualified
+
+    return value
+
+
+def validate_localization_key(
+    value: object, *, name: str = "display_name_key"
+) -> LocalizationKey:
+    """Validate that `value` is a `LocalizationKey` instance."""
+    if not isinstance(value, LocalizationKey):
+        msg = f"{name} must be a LocalizationKey instance"
+        raise TypeError(msg)
+
+    return value
+
+
+def validate_localized_text(
+    value: object, *, name: str = "label"
+) -> LocalizedTextValue:
+    """Validate that `value` is a `LocalizationKey` or non-empty string."""
+    if isinstance(value, LocalizationKey):
+        return value
+
+    if not isinstance(value, str):
+        msg = f"{name} must be a LocalizationKey or str"
+        raise TypeError(msg)
+
+    if not value.strip():
+        msg = f"{name} must be a non-empty string"
         raise ValueError(msg)
+
+    return value
 
 
 def validate_bool_value(value: object, *, name: str = "Value") -> bool:

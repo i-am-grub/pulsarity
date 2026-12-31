@@ -88,6 +88,11 @@ All leaf components under `frontend/src/components/elements/` and
 `value_fields/` are decoupled from Pinia and accept typed props (allowing reuse
 for both live `useUIElementStore` trees and standalone `UIFormSchema` forms):
 
+-   **Per-locale `LocalizedText` resolution:** Element labels, descriptions,
+    button text, markdown text, select option labels, and `UIPage.title` are
+    transported as `pulsarity.ui.LocalizedText` (`literal` or `key`) and
+    resolved reactively in the active browser locale via `resolveLocalizedText()`
+    in `frontend/src/i18n/index.ts`.
 -   **`ButtonField.vue`:** Renders a `.button-field` wrapper containing
     `<button type="button" class="button-field__control">` from a
     `UIButtonField` prop, honoring both the component `disabled` prop and

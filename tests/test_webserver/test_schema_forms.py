@@ -63,7 +63,7 @@ class _DemoTimerConfig(TimerConfig):
     """Test timer startup config schema."""
 
     port: str = choice_field(
-        display_name="Serial Port",
+        display_name_key=LocalizationKey("serial_port"),
         choices=(
             FieldChoice("USB 0", "/dev/ttyUSB0"),
             FieldChoice("USB 1", "/dev/ttyUSB1"),
@@ -72,7 +72,7 @@ class _DemoTimerConfig(TimerConfig):
     )
     baud_rate: int = int_field(
         default=115200,
-        display_name="Baud Rate",
+        display_name_key=LocalizationKey("baud_rate"),
         min=9600,
         max=921600,
     )
@@ -152,14 +152,20 @@ class _DemoTieBreaker(IntEnum):
 class _DemoRulesetFields(RulesetCustomFields):
     """Test ruleset custom fields schema."""
 
-    holeshot: bool = bool_field(default=True, display_name="Holeshot")
-    goal_laps: int = int_field(default=3, display_name="Goal Laps", min=1, max=50)
-    tag: str = str_field(default="std", display_name="Tag", max_length=12)
+    holeshot: bool = bool_field(
+        default=True, display_name_key=LocalizationKey("holeshot")
+    )
+    goal_laps: int = int_field(
+        default=3, display_name_key=LocalizationKey("goal_laps"), min=1, max=50
+    )
+    tag: str = str_field(
+        default="std", display_name_key=LocalizationKey("tag"), max_length=12
+    )
     scoring_mode: _DemoScoringMode = enum_field(
-        default=_DemoScoringMode.SOLO, display_name="Scoring Mode"
+        default=_DemoScoringMode.SOLO, display_name_key=LocalizationKey("scoring_mode")
     )
     tie_breaker: _DemoTieBreaker = enum_field(
-        default=_DemoTieBreaker.TIME, display_name="Tie Breaker"
+        default=_DemoTieBreaker.TIME, display_name_key=LocalizationKey("tie_breaker")
     )
 
 
@@ -395,7 +401,7 @@ async def test_create_timer_validation_and_unknown_uid(
             "/timers", content=invalid_req.SerializeToString(), headers=_PB_HEADER
         )
         assert invalid_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
-        assert "Baud Rate" in invalid_resp.text
+        assert "baud_rate" in invalid_resp.text
         assert ctx.timer_manager.list_active() == ()
         assert len(ctx.ui_registry.value_fields) == 0
         assert len(ctx.ui_registry.trees) == 0
@@ -601,12 +607,14 @@ async def test_nullable_ui_value_field_and_schema_form_clear() -> None:
     @field_schema
     class _NullableForm(FieldSchema):
         enabled: bool | None = bool_field(
-            default=None, display_name="Enabled", nullable=True
+            default=None, display_name_key=LocalizationKey("enabled"), nullable=True
         )
         limit: int | None = int_field(
-            default=5, display_name="Limit", min=1, nullable=True
+            default=5, display_name_key=LocalizationKey("limit"), min=1, nullable=True
         )
-        required: int = int_field(default=1, display_name="Required", min=1)
+        required: int = int_field(
+            default=1, display_name_key=LocalizationKey("required"), min=1
+        )
 
     specs = get_field_specs(_NullableForm)
     enabled_spec = specs["enabled"]
@@ -683,7 +691,7 @@ async def test_raceformat_validation_errors_are_atomic(
         "/raceformats", content=bad_custom_req.SerializeToString(), headers=_PB_HEADER
     )
     assert bad_custom_resp.status_code == HTTPStatusCodes.UNPROCESSABLE_CONTENT
-    assert "Goal Laps" in bad_custom_resp.text
+    assert "goal_laps" in bad_custom_resp.text
     assert await RaceFormat.all().count() == 0
     assert await RulesetField.all().count() == 0
 
@@ -790,7 +798,7 @@ async def test_create_timer_resolves_dynamic_choice_provider_once(
     @field_schema
     class _DynamicTimerConfig(TimerConfig):
         port: str = choice_field(
-            display_name="Serial Port",
+            display_name_key=LocalizationKey("serial_port"),
             choices=_scan_ports,
             allow_custom=False,
         )

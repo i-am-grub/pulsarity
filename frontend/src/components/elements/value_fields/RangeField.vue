@@ -2,6 +2,7 @@
 
 <script setup lang="ts">
 	import { computed, ref, useId, watch } from "vue";
+	import { resolveLocalizedText } from "@/i18n";
 	import type { UIValueField } from "@/protobuf/ui_pb";
 	import type { UIValueUpdate } from "../types";
 	import FieldWrapper from "./FieldWrapper.vue";
@@ -73,6 +74,7 @@
 	const canClear = computed(
 		() => field.nullable && numberData.value?.value !== undefined,
 	);
+	const resolvedLabel = computed(() => resolveLocalizedText(field.label));
 
 	function onClear(): void {
 		draftValue.value = undefined;
@@ -108,7 +110,7 @@
 				v-if="canClear"
 				type="button"
 				:disabled="isDisabled"
-				:aria-label="`Clear ${field.label}`"
+				:aria-label="`Clear ${resolvedLabel}`"
 				@click="onClear"
 			>
 				Clear

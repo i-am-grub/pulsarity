@@ -51,7 +51,7 @@ function makeLapsSchema(initialValue: number) {
 					elementId: 0,
 					visible: true,
 					fieldType: FieldType.NUMBER,
-					label: "Goal Laps",
+					label: { value: { case: "literal", value: "Goal Laps" } },
 					value: {
 						case: "number",
 						value: create(NumberFieldDataSchema, {

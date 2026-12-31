@@ -47,11 +47,20 @@ class _SampleRuleMode(Enum):
 class _CustomFields(RulesetCustomFields):
     """Sample custom ruleset fields for SafeRaceFormat.from_format tests."""
 
-    goal: int = int_field(default=3, display_name="Goal", min=1)
-    enabled: bool = bool_field(default=False, display_name="Enabled")
-    label: str = str_field(default="default", display_name="Label", max_length=20)
+    goal: int = int_field(
+        default=3, display_name_key=LocalizationKey("goal", "test_base"), min=1
+    )
+    enabled: bool = bool_field(
+        default=False, display_name_key=LocalizationKey("enabled", "test_base")
+    )
+    label: str = str_field(
+        default="default",
+        display_name_key=LocalizationKey("label", "test_base"),
+        max_length=20,
+    )
     mode: _SampleRuleMode = enum_field(
-        default=_SampleRuleMode.STANDARD, display_name="Mode"
+        default=_SampleRuleMode.STANDARD,
+        display_name_key=LocalizationKey("mode", "test_base"),
     )
 
 

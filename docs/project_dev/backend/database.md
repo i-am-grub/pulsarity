@@ -78,7 +78,7 @@ erDiagram
 | `User` | `user` | `PulsarityBase` | Argon2 password hashing via executor; `set_roles()` blocks `UNAUTHENTICATED` assignment and last-admin removal while syncing `ctx.auth_cache`; `verify_persistent()` ensures default admin user with `SYSTEM_ADMIN` role. | `user.py` |
 | `Role` | `role` | `PulsarityBase` | M2M to `User` (through `user_role`) and `Permission` (through `role_permission`). `set_permissions()`, `rename()`, and `delete()` protect `SYSTEM_ADMIN` and `UNAUTHENTICATED` invariants; `verify_persistent()` ensures default roles. | `role.py` |
 | `Permission` | `permission` | `PulsarityBase` | Populated in `verify_persistent()` from `ctx.permission_registry` (`PermissionRegistry` holding `SystemPerms` and plugin `PermissionSpec` entries with `domain`, localization keys, `implies`, and `allow_unauthenticated`). | `permission.py` |
-| `SystemAttribute` | `system_attr` | `TypedValueModel` | Stores persistent global plugin/subsystem settings keyed by `(namespace, name)`. | `system_attr.py` |
+| `SystemSetting` | `system_setting` | `TypedValueModel` | Stores persistent global plugin/subsystem settings keyed by `(namespace, name)`. | `system_setting.py` |
 
 ---
 
@@ -195,7 +195,7 @@ erDiagram
 
 Most `event` entities support arbitrary per-record typed metadata via a paired
 `*_attr` table inheriting `EntityAttributeBase`, while global persistent
-settings live in `SystemAttribute` (`system` app). Every entity attribute model
+settings live in `SystemSetting` (`system` app). Every entity attribute model
 has:
 
 -   `namespace`: `CharField(max_length=64)` (plugin or subsystem namespace)
@@ -211,10 +211,10 @@ has:
     `RaceClassAttribute`, and `PilotAttribute` for SQL lookups
 
 Runtime schemas, validation rules, visibility (`FieldVisibility`), and RBAC
-permissions are managed in memory by `ctx.attribute_registry`
-(`AttributeRegistry` in `backend/pulsarity/_core/database/attributes.py`),
+permissions are managed in memory by `ctx.field_registry`
+(`FieldStoreRegistry` in `backend/pulsarity/_core/database/field_stores.py`),
 exposed to plugins through `pulsarity.api.database` (asynchronous
-`EntityAttributeStore` / `SystemAttributeStore`).
+`EntityFieldStore` / `SystemSettingsStore` with reactive `subscribe()` pub-sub).
 
 | Attribute Model | Table | Parent Model | FK Field | Base Class | Protobuf Mapping (`database_pb2`) | Source |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -225,4 +225,4 @@ exposed to plugins through `pulsarity.api.database` (asynchronous
 | `PilotAttribute` | `pilot_attr` | `Pilot` | `pilot` | `EntityAttributeBase`, `PulsarityMessageBase` | `Attribute` | `pilot.py` |
 | `SlotAttribute` | `slot_attr` | `Slot` | `slot` | `EntityAttributeBase` | — | `slot.py` |
 | `LapAttribute` | `lap_attr` | `Lap` | `lap` | `EntityAttributeBase` | — | `lap.py` |
-| `SystemAttribute` | `system_attr` | — (`system` DB) | — | `TypedValueModel` | — | `system_attr.py` |
+| `SystemSetting` | `system_setting` | — (`system` DB) | — | `TypedValueModel` | — | `system_setting.py` |

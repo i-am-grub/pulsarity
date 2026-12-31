@@ -39,7 +39,7 @@ function makeSnapshot(): UIData {
 				create(UIElementTreeSchema, {
 					elementId: 100,
 					visible: true,
-					label: "Demo Timer #1",
+					label: { value: { case: "literal", value: "Demo Timer #1" } },
 					elements: [
 						create(UIElementTreeEntrySchema, {
 							elementId: 101,
@@ -58,7 +58,7 @@ function makeSnapshot(): UIData {
 					elementId: 101,
 					visible: true,
 					fieldType: FieldType.NUMBER,
-					label: "Threshold",
+					label: { value: { case: "literal", value: "Threshold" } },
 					value: {
 						case: "number",
 						value: create(NumberFieldDataSchema, { value: 50 }),

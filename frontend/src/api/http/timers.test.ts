@@ -75,7 +75,7 @@ describe("api/http/timers", () => {
 						elementId: 0,
 						visible: true,
 						fieldType: FieldType.TEXT,
-						label: "Port",
+						label: { value: { case: "literal", value: "Port" } },
 						value: {
 							case: "text",
 							value: create(TextFieldDataSchema, { value: "/dev/ttyUSB0" }),

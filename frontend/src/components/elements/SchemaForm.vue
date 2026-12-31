@@ -3,6 +3,7 @@
 <script setup lang="ts">
 	import { create } from "@bufbuild/protobuf";
 	import { computed, shallowReactive, watch } from "vue";
+	import { resolveLocalizedText } from "@/i18n";
 	import {
 		NumberFieldDataSchema,
 		SelectFieldDataSchema,
@@ -75,7 +76,9 @@
 					if (select.selected !== undefined) {
 						const mapped =
 							select.optionValues[select.selected] ??
-							select.mapping[select.selected];
+							(select.mapping[select.selected]
+								? resolveLocalizedText(select.mapping[select.selected])
+								: undefined);
 						if (mapped !== undefined) {
 							return { kind: "customValue", value: mapped };
 						}

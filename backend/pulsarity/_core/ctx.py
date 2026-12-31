@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
     from concurrent.futures import ThreadPoolExecutor
 
-    from pulsarity._core.database.attributes import AttributeRegistry
+    from pulsarity._core.database.field_stores import FieldStoreRegistry
     from pulsarity._core.database.permission import PermissionRegistry
     from pulsarity._core.events import EventBroker
     from pulsarity._core.localization import LocalizationRegistry
@@ -41,7 +41,7 @@ race_manager: RaceManager
 timer_manager: TimerInterfaceManager
 
 # Registries
-attribute_registry: AttributeRegistry
+field_registry: FieldStoreRegistry
 localization_registry: LocalizationRegistry
 permission_registry: PermissionRegistry
 ruleset_registry: RulesetRegistry

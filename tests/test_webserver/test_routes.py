@@ -371,7 +371,7 @@ async def test_get_markdown_fields_empty_and_populated(
     assert resp.status_code == HTTPStatusCodes.OK
     fields = UIMarkdownFields.FromString(resp.content).fields
     assert {f.element_id for f in fields} == {field1.uid, field2.uid}
-    assert {f.text for f in fields} == {"foo", "bar"}
+    assert {f.text.literal for f in fields} == {"foo", "bar"}
 
 
 async def test_get_button_fields_empty_and_populated(
@@ -389,7 +389,7 @@ async def test_get_button_fields_empty_and_populated(
     assert resp.status_code == HTTPStatusCodes.OK
     fields = UIButtonFields.FromString(resp.content).fields
     assert {f.element_id for f in fields} == {field1.uid, field2.uid}
-    assert {f.text for f in fields} == {"foo", "bar"}
+    assert {f.text.literal for f in fields} == {"foo", "bar"}
 
 
 async def test_get_value_fields_empty_and_populated(

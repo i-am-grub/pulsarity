@@ -131,7 +131,8 @@ def _build_timer_binding(
                 index,
             ),
             disabled=disabled,
-            permission=SystemPerms.TIMERS_WRITE,
+            permission=SystemPerms.TIMERS_READ,
+            write_permission=SystemPerms.TIMERS_WRITE,
             auto_register=False,
         ),
     )
@@ -188,7 +189,8 @@ def _build_node_bindings(
             options=UIProjectionOptions(
                 label=node_tree_label(node_idx),
                 disabled=disabled,
-                permission=SystemPerms.TIMERS_WRITE,
+                permission=SystemPerms.TIMERS_READ,
+                write_permission=SystemPerms.TIMERS_WRITE,
                 auto_register=False,
             ),
         )

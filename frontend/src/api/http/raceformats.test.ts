@@ -56,7 +56,7 @@ describe("api/http/raceformats", () => {
 						elementId: 0,
 						visible: true,
 						fieldType: FieldType.NUMBER,
-						label: "Lap Number",
+						label: { value: { case: "literal", value: "Lap Number" } },
 						value: {
 							case: "number",
 							value: create(NumberFieldDataSchema, {

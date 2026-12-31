@@ -51,6 +51,7 @@ from pulsarity._core.user_interface._codec import (
     values_equal,
 )
 from pulsarity._core.user_interface.elements import (
+    _UNSET_PERM,
     UIButtonField,
     UIElementTree,
 )
@@ -68,6 +69,7 @@ if TYPE_CHECKING:
 
     from pulsarity._core.database.permission import SystemPerms
     from pulsarity._core.fields import FieldSpec, FieldValue
+    from pulsarity._core.localization import LocalizationKey
     from pulsarity._core.user_interface.elements import SyncOrAsyncCallback
 
 type FieldChangeCallback = SyncOrAsyncCallback[[str, Any]]
@@ -82,13 +84,13 @@ class ActionDescriptor(Protocol):
         ...
 
     @property
-    def display_name(self) -> str:
-        """Human-readable button label."""
+    def display_name_key(self) -> LocalizationKey:
+        """Localization key for the button label."""
         ...
 
     @property
-    def description(self) -> str | None:
-        """Optional help text describing the action."""
+    def description_key(self) -> LocalizationKey | None:
+        """Optional localization key for action help text."""
         ...
 
 
@@ -98,10 +100,8 @@ class BoundAction:
 
     spec: ActionDescriptor
     """Action descriptor supplying button UID, label, and help text."""
-
     callback: SyncOrAsyncCallback[[]]
     """Zero-arg sync or async callback invoked when the action triggers."""
-
     disabled: bool = False
     """Whether the projected action button starts disabled."""
 
@@ -112,13 +112,12 @@ class UIProjectionOptions:
 
     label: str | None = None
     """Optional section or fieldset label for an owning `UIElementTree`."""
-
     disabled: bool = False
     """Whether projected UI controls start disabled."""
-
     permission: SystemPerms | str | None = None
-    """Optional permission required to view or interact with projected elements."""
-
+    """Optional permission required to view projected elements."""
+    write_permission: Any = _UNSET_PERM
+    """Optional permission required to interact with projected controls."""
     auto_register: bool | None = None
     """Auto-register created elements (`False` for fields, `True` for bindings)."""
 
@@ -129,13 +128,10 @@ class FormFieldState:
 
     spec: FieldSpec
     """Bound `FieldSpec` describing this form field."""
-
     value: FieldValue | None = None
     """Current initial or default domain value for the field."""
-
     disabled: bool = False
     """Whether this form control starts disabled."""
-
     options: Mapping[int, SelectOption] = field(
         default_factory=lambda: MappingProxyType({})
     )
@@ -150,11 +146,12 @@ def project_action(
     """Project a `BoundAction` into a `UIButtonField`."""
     opts = options if options is not None else UIProjectionOptions()
     return UIButtonField(
-        text=action.spec.display_name,
+        text=action.spec.display_name_key,
         callback=action.callback,
-        description=action.spec.description,
+        description=action.spec.description_key,
         disabled=action.disabled or opts.disabled,
         permission=opts.permission,
+        write_permission=opts.write_permission,
         auto_register=bool(opts.auto_register),
     )
 
@@ -214,6 +211,7 @@ def project_field_spec(
             disabled=opts.disabled,
             on_change=on_change,
             permission=opts.permission,
+            write_permission=opts.write_permission,
             auto_register=auto_register,
         )
 
@@ -228,6 +226,7 @@ def project_field_spec(
         disabled=opts.disabled,
         on_change=on_change,
         permission=opts.permission,
+        write_permission=opts.write_permission,
         auto_register=auto_register,
     )
 

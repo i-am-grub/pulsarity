@@ -2,6 +2,7 @@
 
 <script setup lang="ts">
 	import { computed, useId } from "vue";
+	import { resolveLocalizedText } from "@/i18n";
 	import type { UIValueField } from "@/protobuf/ui_pb";
 	import type { TextInputType, UIValueUpdate } from "../types";
 	import FieldWrapper from "./FieldWrapper.vue";
@@ -30,6 +31,7 @@
 	const canClear = computed(
 		() => field.nullable && textData.value?.value !== undefined,
 	);
+	const resolvedLabel = computed(() => resolveLocalizedText(field.label));
 
 	function onChange(event: Event): void {
 		const target = event.target as HTMLInputElement;
@@ -64,7 +66,7 @@
 			<button
 				type="button"
 				:disabled="isDisabled"
-				:aria-label="`Clear ${field.label}`"
+				:aria-label="`Clear ${resolvedLabel}`"
 				@click="onClear"
 			>
 				Clear

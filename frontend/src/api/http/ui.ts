@@ -1,6 +1,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { UIValueUpdate } from "@/components/elements/types";
 import {
+	type LocalizedText,
 	type UIButtonField,
 	type UIButtonFields,
 	UIButtonFieldsSchema,
@@ -35,6 +36,7 @@ export interface UIPage {
 	readonly elementId: number;
 	readonly parentName: string;
 	readonly name: string;
+	readonly title?: LocalizedText;
 }
 
 /**
@@ -118,6 +120,7 @@ export async function getPages(
 		elementId: page.elementId,
 		parentName: page.parentName,
 		name: page.name,
+		title: page.title,
 	}));
 }
 

@@ -1,7 +1,9 @@
-"""Plugin-extensible typed database attribute registry and async stores."""
+"""Plugin-extensible typed database field & settings registry and async stores."""
 
 from __future__ import annotations
 
+import inspect
+import logging
 import re
 import threading
 from dataclasses import MISSING, dataclass
@@ -30,7 +32,7 @@ from pulsarity._core.database.raceclass import RaceClass, RaceClassAttribute
 from pulsarity._core.database.raceevent import RaceEvent, RaceEventAttribute
 from pulsarity._core.database.round import Round, RoundAttribute
 from pulsarity._core.database.slot import Slot, SlotAttribute
-from pulsarity._core.database.system_attr import SystemAttribute
+from pulsarity._core.database.system_setting import SystemSetting
 from pulsarity._core.fields import (
     FieldSchema,
     FieldSpec,
@@ -44,16 +46,28 @@ from pulsarity._core.fields import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from pulsarity._core.database._base import EntityAttributeBase, PulsarityBase
 
+logger = logging.getLogger(__name__)
+
 _NAMESPACE_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+type _SyncOrAsyncCallback[**P, R = None] = Callable[P, R | Awaitable[R]]
+
+
+def _values_equal(left: object, right: object) -> bool:
+    """Compare two values while treating `bool` and `int` as distinct."""
+    if isinstance(left, bool) != isinstance(right, bool):
+        return False
+
+    return bool(left == right)
 
 
 @unique
 class EntityTarget(StrEnum):
-    """Database entities that support plugin-registered typed attributes."""
+    """Database entities that support plugin-registered typed fields."""
 
     PILOT = "pilot"
     RACE_EVENT = "race_event"
@@ -66,7 +80,7 @@ class EntityTarget(StrEnum):
 
 @unique
 class FieldVisibility(StrEnum):
-    """UI visibility and editability mode for a registered attribute field."""
+    """UI visibility and editability mode for a registered field."""
 
     EDITABLE = "editable"
     READ_ONLY = "read_only"
@@ -74,11 +88,11 @@ class FieldVisibility(StrEnum):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class AttributeOptions:
+class FieldOptions:
     """Database storage, indexing, visibility, and RBAC metadata for a field."""
 
     visibility: FieldVisibility = FieldVisibility.EDITABLE
-    """How the field is exposed in UI forms (`EDITABLE`, `READ_ONLY`, or `HIDDEN`)"""
+    """How the field is exposed in UIs (`EDITABLE`, `READ_ONLY`, or `HIDDEN`)"""
 
     indexed: bool = False
     """Hint that this field is queried frequently via `find_ids()`"""
@@ -86,10 +100,10 @@ class AttributeOptions:
     unique: bool = False
     """Enforce uniqueness across non-null values for this entity field"""
 
-    read_permission: str | None = None
+    read_permission: SystemPerms | str | None = None
     """Optional permission override required to read this field"""
 
-    write_permission: str | None = None
+    write_permission: SystemPerms | str | None = None
     """Optional permission override required to modify this field"""
 
     def __post_init__(self) -> None:
@@ -121,19 +135,19 @@ class EntityFieldSchema(FieldSchema):
     __slots__ = ()
 
 
-class SystemFieldSchema(FieldSchema):
+class SystemSettingsSchema(FieldSchema):
     """Base marker class for `@field_schema` classes stored in the system DB."""
 
     __slots__ = ()
 
 
 @dataclass(frozen=True, slots=True)
-class RegisteredAttributeField:
-    """Resolved metadata for a single registered attribute field."""
+class RegisteredFieldInfo:
+    """Resolved metadata for a single registered entity or system field."""
 
     name: str
     spec: FieldSpec
-    options: AttributeOptions
+    options: FieldOptions
     default: Any
     read_permission: str
     write_permission: str
@@ -141,12 +155,12 @@ class RegisteredAttributeField:
 
 @dataclass(frozen=True, slots=True)
 class RegisteredSchemaInfo:
-    """Immutable metadata describing a registered entity or system attribute schema."""
+    """Immutable metadata describing a registered entity or system schema."""
 
     target: EntityTarget | None
     namespace: str
     schema: type[FieldSchema]
-    fields: Mapping[str, RegisteredAttributeField]
+    fields: Mapping[str, RegisteredFieldInfo]
 
 
 class _TargetSpec(NamedTuple):
@@ -219,7 +233,7 @@ _ENTITY_TARGETS: dict[EntityTarget, _TargetSpec] = {
 
 
 def _validate_namespace(namespace: str) -> str:
-    """Validate and return a plugin/subsystem attribute namespace."""
+    """Validate and return a plugin/subsystem namespace."""
     if not isinstance(namespace, str) or not _NAMESPACE_PATTERN.fullmatch(namespace):
         msg = (
             "namespace must be 1-64 characters using only letters, digits, "
@@ -230,22 +244,22 @@ def _validate_namespace(namespace: str) -> str:
     return namespace
 
 
-def _extract_field_options(field_name: str, ann: Any) -> AttributeOptions:
-    """Extract at most one `AttributeOptions` instance from `Annotated[...]`."""
-    found: list[AttributeOptions] = []
+def _extract_field_options(field_name: str, ann: Any) -> FieldOptions:
+    """Extract at most one `FieldOptions` instance from `Annotated[...]`."""
+    found: list[FieldOptions] = []
     current = ann
 
     while get_origin(current) is Annotated:
         args = get_args(current)
         current = args[0]
 
-        found.extend(meta for meta in args[1:] if isinstance(meta, AttributeOptions))
+        found.extend(meta for meta in args[1:] if isinstance(meta, FieldOptions))
 
     if len(found) > 1:
-        msg = f"Field '{field_name}' may define at most one AttributeOptions"
+        msg = f"Field '{field_name}' may define at most one FieldOptions"
         raise TypeError(msg)
 
-    return found[0] if found else AttributeOptions()
+    return found[0] if found else FieldOptions()
 
 
 def _build_registered_fields(
@@ -254,16 +268,16 @@ def _build_registered_fields(
     default_read_perm: str,
     default_write_perm: str,
     allow_unique: bool,
-) -> Mapping[str, RegisteredAttributeField]:
-    """Validate and compile field specs and `AttributeOptions` for registration."""
+) -> Mapping[str, RegisteredFieldInfo]:
+    """Validate and compile field specs and `FieldOptions` for registration."""
     specs = get_field_specs(schema)
     annotations = get_type_hints(schema, include_extras=True)
-    compiled: dict[str, RegisteredAttributeField] = {}
+    compiled: dict[str, RegisteredFieldInfo] = {}
 
     for dc_field in dc_fields(schema):
         if dc_field.default is MISSING:
             msg = (
-                f"Attribute field '{dc_field.name}' on {schema.__name__} must "
+                f"Field '{dc_field.name}' on {schema.__name__} must "
                 "define a default value (e.g. default=None when nullable=True) "
                 "so pre-existing database rows can load safely"
             )
@@ -274,17 +288,17 @@ def _build_registered_fields(
 
         if options.unique:
             if not allow_unique:
-                msg = f"System attribute '{dc_field.name}' cannot set unique=True"
+                msg = f"System setting '{dc_field.name}' cannot set unique=True"
                 raise ValueError(msg)
 
             if not spec.nullable or dc_field.default is not None:
                 msg = (
-                    f"Unique entity attribute '{dc_field.name}' must use "
+                    f"Unique entity field '{dc_field.name}' must use "
                     "nullable=True and default=None"
                 )
                 raise ValueError(msg)
 
-        compiled[dc_field.name] = RegisteredAttributeField(
+        compiled[dc_field.name] = RegisteredFieldInfo(
             name=dc_field.name,
             spec=spec,
             options=options,
@@ -297,8 +311,8 @@ def _build_registered_fields(
 
 
 @final
-class EntityAttributeStore[T: EntityFieldSchema]:
-    """Asynchronous typed attribute store for a registered entity schema."""
+class EntityFieldStore[T: EntityFieldSchema]:
+    """Asynchronous typed store for a registered entity field schema."""
 
     __slots__ = ("_info", "_schema", "_target")
 
@@ -382,7 +396,7 @@ class EntityAttributeStore[T: EntityFieldSchema]:
                     await attr_model.bulk_create(to_create)
         except IntegrityError as exc:
             msg = (
-                f"Unique constraint violated for {namespace} attribute on "
+                f"Unique constraint violated for {namespace} field on "
                 f"{self._target.parent_model.__name__}"
             )
             raise ValueError(msg) from exc
@@ -540,34 +554,93 @@ class EntityAttributeStore[T: EntityFieldSchema]:
 
 
 @final
-class SystemAttributeStore[T: SystemFieldSchema]:
-    """Asynchronous typed attribute store for persistent system-level fields."""
+class SystemSettingsStore[T: SystemSettingsSchema]:
+    """Asynchronous typed store for persistent system-level settings."""
 
-    __slots__ = ("_info", "_schema")
+    __slots__ = ("_info", "_registry", "_schema")
 
-    def __init__(self, info: RegisteredSchemaInfo, schema: type[T]) -> None:
+    def __init__(
+        self,
+        info: RegisteredSchemaInfo,
+        schema: type[T],
+        registry: FieldStoreRegistry,
+    ) -> None:
         self._info = info
         self._schema = schema
+        self._registry = registry
+
+    @property
+    def namespace(self) -> str:
+        """Registered namespace for this settings store."""
+        return self._info.namespace
+
+    @property
+    def schema(self) -> type[T]:
+        """Registered `SystemSettingsSchema` class."""
+        return self._schema
+
+    def subscribe(
+        self,
+        callback: _SyncOrAsyncCallback[[T, frozenset[str]]],
+    ) -> Callable[[], None]:
+        """Register a post-commit subscriber invoked when settings change.
+
+        Subscribers receive `(updated_settings, changed_field_names)` after any
+        committed `set()`, `update()`, or UI-initiated change.
+
+        Args:
+            callback: Sync or async callable accepting `(settings, changed)`.
+
+        Returns:
+            Idempotent zero-argument callable that removes the subscription.
+
+        Raises:
+            TypeError: If `callback` is not callable.
+        """
+        if not callable(callback):
+            msg = "Subscriber callback must be callable"
+            raise TypeError(msg)
+
+        return self._registry._subscribe_system(self._info.namespace, callback)
+
+    async def _notify_subscribers(self, settings: T, changed: frozenset[str]) -> None:
+        """Invoke all registered subscribers for this namespace."""
+        if not changed:
+            return
+
+        subscribers = self._registry._get_system_subscribers(self._info.namespace)
+
+        for callback in subscribers:
+            try:
+                result = callback(settings, changed)
+
+                if inspect.isawaitable(result):
+                    await result
+            except Exception:
+                logger.exception(
+                    "Error in SystemSettingsStore subscriber for namespace '%s'",
+                    self._info.namespace,
+                )
 
     async def _upsert_fields(self, field_values: Mapping[str, Any]) -> None:
-        """Persist explicit `SystemAttribute` rows in a single transaction."""
+        """Persist explicit `SystemSetting` rows in a single transaction."""
         namespace = self._info.namespace
-        conn_name = SystemAttribute._meta.default_connection
+        conn_name = SystemSetting._meta.default_connection
         encoded: dict[str, dict[str, Any]] = {}
 
         for name, raw_val in field_values.items():
             reg_field = self._info.fields[name]
             validated = validate_field_value(reg_field.spec, raw_val)
             serialized = serialize_field_value(validated)
-            encoded[name] = SystemAttribute.encode_value_columns(serialized)
+            encoded[name] = SystemSetting.encode_value_columns(serialized)
 
         async with in_transaction(conn_name):
-            existing_rows = await SystemAttribute.filter(
+            existing_rows = await SystemSetting.filter(
                 namespace=namespace,
                 name__in=tuple(encoded),
             )
             existing_by_name = {row.name: row for row in existing_rows}
-            to_create: list[SystemAttribute] = []
+            to_create: list[SystemSetting] = []
 
             for name, columns in encoded.items():
                 row = existing_by_name.get(name)
@@ -579,7 +652,7 @@ class SystemAttributeStore[T: SystemFieldSchema]:
                     await row.save()
                 else:
                     to_create.append(
-                        SystemAttribute(
+                        SystemSetting(
                             namespace=namespace,
                             name=name,
                             **columns,
@@ -587,11 +660,11 @@ class SystemAttributeStore[T: SystemFieldSchema]:
                     )
 
             if to_create:
-                await SystemAttribute.bulk_create(to_create)
+                await SystemSetting.bulk_create(to_create)
 
     async def get(self) -> T:
-        """Load and validate all system schema fields."""
-        rows = await SystemAttribute.filter(namespace=self._info.namespace)
+        """Load and validate all system settings fields."""
+        rows = await SystemSetting.filter(namespace=self._info.namespace)
         raw_values = {
             row.name: row.get_value() for row in rows if row.name in self._info.fields
         }
@@ -602,38 +675,129 @@ class SystemAttributeStore[T: SystemFieldSchema]:
         )
         return self._schema(**deserialized)
 
+    async def _apply_with_hook(
+        self,
+        changes: Mapping[str, Any],
+        *,
+        pre_commit: _SyncOrAsyncCallback[[T, T], T | None] | None = None,
+    ) -> tuple[T, frozenset[str]]:
+        """Validate, optionally run `pre_commit`, persist, and notify subscribers."""
+        current = await self.get()
+        proposed, changed = apply_schema_updates(current, changes)
+
+        if not changed:
+            return current, frozenset()
+
+        final: T = proposed
+        final_changed: frozenset[str] = changed
+
+        if pre_commit is not None:
+            result = pre_commit(current, proposed)
+
+            if inspect.isawaitable(result):
+                result = await result
+
+            if result is not None:
+                if not isinstance(result, self._schema):
+                    msg = (
+                        f"on_change must return an instance of "
+                        f"{self._schema.__name__} or None"
+                    )
+                    raise TypeError(msg)
+
+                final = result
+                final_changed = frozenset(
+                    name
+                    for name in self._info.fields
+                    if not _values_equal(getattr(current, name), getattr(final, name))
+                )
+
+        if not final_changed:
+            return current, frozenset()
+
+        payload = {name: getattr(final, name) for name in final_changed}
+        await self._upsert_fields(payload)
+        await self._notify_subscribers(final, final_changed)
+        return final, final_changed
+
     async def set(self, value: T) -> None:
         """Persist all fields of `value` in the system database."""
         if not isinstance(value, self._schema):
             msg = f"Expected instance of {self._schema.__name__}"
             raise TypeError(msg)
 
+        current = await self.get()
+        changed = frozenset(
+            name
+            for name in self._info.fields
+            if not _values_equal(getattr(current, name), getattr(value, name))
+        )
         payload = {name: getattr(value, name) for name in self._info.fields}
         await self._upsert_fields(payload)
+        await self._notify_subscribers(value, changed)
 
     async def update(self, **changes: Any) -> T:
-        """Validate and persist partial system field updates."""
-        current = await self.get()
-
+        """Validate and persist partial system settings updates."""
         if not changes:
-            return current
+            return await self.get()
 
-        updated, _ = apply_schema_updates(current, changes)
-        await self._upsert_fields(changes)
+        updated, _ = await self._apply_with_hook(changes)
         return updated
 
 
 @final
-class AttributeRegistry:
-    """Thread-safe runtime registry for plugin entity and system attribute schemas."""
+class FieldStoreRegistry:
+    """Thread-safe runtime registry for plugin entity and system settings schemas."""
 
-    __slots__ = ("_entity_schemas", "_lock", "_system_schemas")
+    __slots__ = (
+        "_entity_schemas",
+        "_lock",
+        "_system_schemas",
+        "_system_subscribers",
+    )
 
     def __init__(self) -> None:
-        """Initialize an empty attribute registry."""
+        """Initialize an empty field & settings store registry."""
         self._lock = threading.RLock()
         self._entity_schemas: dict[tuple[EntityTarget, str], RegisteredSchemaInfo] = {}
         self._system_schemas: dict[str, RegisteredSchemaInfo] = {}
+        self._system_subscribers: dict[
+            str, list[_SyncOrAsyncCallback[[Any, frozenset[str]]]]
+        ] = {}
+
+    def _subscribe_system(
+        self,
+        namespace: str,
+        callback: _SyncOrAsyncCallback[[Any, frozenset[str]]],
+    ) -> Callable[[], None]:
+        """Register a post-commit subscriber for `namespace`."""
+        with self._lock:
+            subscribers = self._system_subscribers.setdefault(namespace, [])
+            subscribers.append(callback)
+
+        def _unsubscribe() -> None:
+            with self._lock:
+                subs = self._system_subscribers.get(namespace)
+
+                if subs is None:
+                    return
+
+                for idx, entry in enumerate(subs):
+                    if entry is callback:
+                        subs.pop(idx)
+                        break
+
+                if not subs:
+                    self._system_subscribers.pop(namespace, None)
+
+        return _unsubscribe
+
+    def _get_system_subscribers(
+        self, namespace: str
+    ) -> tuple[_SyncOrAsyncCallback[[Any, frozenset[str]]], ...]:
+        """Return a thread-safe snapshot of subscribers for `namespace`."""
+        with self._lock:
+            return tuple(self._system_subscribers.get(namespace, ()))
 
     def register_entity_fields[T: EntityFieldSchema](
         self,
@@ -676,7 +840,7 @@ class AttributeRegistry:
         with self._lock:
             if key in self._entity_schemas:
                 msg = (
-                    f"Entity attributes for target '{target}' and namespace "
+                    f"Entity fields for target '{target}' and namespace "
                     f"'{valid_ns}' are already registered"
                 )
                 raise RuntimeError(msg)
@@ -685,22 +849,22 @@ class AttributeRegistry:
 
         return schema
 
-    def register_system_fields[T: SystemFieldSchema](
+    def register_system_settings[T: SystemSettingsSchema](
         self,
         *,
         namespace: str,
         schema: type[T],
     ) -> type[T]:
-        """Register a `SystemFieldSchema` under `namespace`."""
+        """Register a `SystemSettingsSchema` under `namespace`."""
         valid_ns = _validate_namespace(namespace)
 
         if (
             not isinstance(schema, type)
-            or not issubclass(schema, SystemFieldSchema)
-            or schema is SystemFieldSchema
+            or not issubclass(schema, SystemSettingsSchema)
+            or schema is SystemSettingsSchema
             or not is_field_schema(schema)
         ):
-            msg = "schema must be a @field_schema subclass of SystemFieldSchema"
+            msg = "schema must be a @field_schema subclass of SystemSettingsSchema"
             raise TypeError(msg)
 
         compiled_fields = _build_registered_fields(
@@ -719,8 +883,7 @@ class AttributeRegistry:
         with self._lock:
             if valid_ns in self._system_schemas:
                 msg = (
-                    f"System attributes for namespace '{valid_ns}' "
-                    "are already registered"
+                    f"System settings for namespace '{valid_ns}' are already registered"
                 )
                 raise RuntimeError(msg)
 
@@ -728,14 +891,14 @@ class AttributeRegistry:
 
         return schema
 
-    def get_entity_store[T: EntityFieldSchema](
+    def get_entity_field_store[T: EntityFieldSchema](
         self,
         target: EntityTarget,
         *,
         namespace: str,
         schema: type[T],
-    ) -> EntityAttributeStore[T]:
-        """Return a typed `EntityAttributeStore` for `(target, namespace)`."""
+    ) -> EntityFieldStore[T]:
+        """Return a typed `EntityFieldStore` for `(target, namespace)`."""
         with self._lock:
             info = self._entity_schemas[(target, namespace)]
 
@@ -746,15 +909,15 @@ class AttributeRegistry:
             )
             raise TypeError(msg)
 
-        return EntityAttributeStore(info, schema, _ENTITY_TARGETS[target])
+        return EntityFieldStore(info, schema, _ENTITY_TARGETS[target])
 
-    def get_system_store[T: SystemFieldSchema](
+    def get_system_settings_store[T: SystemSettingsSchema](
         self,
         *,
         namespace: str,
         schema: type[T],
-    ) -> SystemAttributeStore[T]:
-        """Return a typed `SystemAttributeStore` for a registered `namespace`."""
+    ) -> SystemSettingsStore[T]:
+        """Return a typed `SystemSettingsStore` for a registered `namespace`."""
         with self._lock:
             info = self._system_schemas[namespace]
 
@@ -765,7 +928,7 @@ class AttributeRegistry:
             )
             raise TypeError(msg)
 
-        return SystemAttributeStore(info, schema)
+        return SystemSettingsStore(info, schema, self)
 
     def get_entity_schema(
         self, target: EntityTarget, namespace: str
@@ -777,7 +940,7 @@ class AttributeRegistry:
     def list_entity_schemas(
         self, target: EntityTarget
     ) -> tuple[RegisteredSchemaInfo, ...]:
-        """Return all registered attribute schemas for `target`."""
+        """Return all registered field schemas for `target`."""
         with self._lock:
             return tuple(
                 info
@@ -786,17 +949,18 @@ class AttributeRegistry:
             )
 
     def get_system_schema(self, namespace: str) -> RegisteredSchemaInfo:
-        """Return registered system schema info for `namespace`."""
+        """Return registered system settings schema info for `namespace`."""
         with self._lock:
             return self._system_schemas[namespace]
 
     def list_system_schemas(self) -> tuple[RegisteredSchemaInfo, ...]:
-        """Return all registered system attribute schemas."""
+        """Return all registered system settings schemas."""
         with self._lock:
             return tuple(self._system_schemas.values())
 
     def clear(self) -> None:
-        """Clear all registered entity and system attribute schemas."""
+        """Clear all registered schemas and subscribers."""
         with self._lock:
             self._entity_schemas.clear()
             self._system_schemas.clear()
+            self._system_subscribers.clear()

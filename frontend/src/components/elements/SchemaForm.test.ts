@@ -25,7 +25,7 @@ function makeFormSchema() {
 					elementId: 0,
 					visible: true,
 					fieldType: FieldType.TEXT,
-					label: "Label",
+					label: { value: { case: "literal", value: "Label" } },
 					value: {
 						case: "text",
 						value: create(TextFieldDataSchema, {
@@ -41,7 +41,7 @@ function makeFormSchema() {
 					elementId: 1,
 					visible: true,
 					fieldType: FieldType.CHECKBOX,
-					label: "Enabled",
+					label: { value: { case: "literal", value: "Enabled" } },
 					value: { case: "boolean", value: true },
 				}),
 			}),
@@ -51,7 +51,7 @@ function makeFormSchema() {
 					elementId: 2,
 					visible: true,
 					fieldType: FieldType.NUMBER,
-					label: "Channel",
+					label: { value: { case: "literal", value: "Channel" } },
 					value: {
 						case: "number",
 						value: create(NumberFieldDataSchema, {
@@ -69,11 +69,14 @@ function makeFormSchema() {
 					elementId: 3,
 					visible: true,
 					fieldType: FieldType.SELECT,
-					label: "Port",
+					label: { value: { case: "literal", value: "Port" } },
 					value: {
 						case: "select",
 						value: create(SelectFieldDataSchema, {
-							mapping: { 0: "USB 0", 1: "USB 1" },
+							mapping: {
+								0: { value: { case: "literal", value: "USB 0" } },
+								1: { value: { case: "literal", value: "USB 1" } },
+							},
 							selected: 0,
 							allowCustom: false,
 						}),
@@ -86,11 +89,11 @@ function makeFormSchema() {
 					elementId: 4,
 					visible: true,
 					fieldType: FieldType.SELECT,
-					label: "Custom Port",
+					label: { value: { case: "literal", value: "Custom Port" } },
 					value: {
 						case: "select",
 						value: create(SelectFieldDataSchema, {
-							mapping: { 0: "USB 0" },
+							mapping: { 0: { value: { case: "literal", value: "USB 0" } } },
 							optionValues: { 0: "/dev/ttyUSB0" },
 							allowCustom: true,
 							customValue: "/dev/ttyACM0",
@@ -104,7 +107,7 @@ function makeFormSchema() {
 					elementId: 5,
 					visible: true,
 					fieldType: FieldType.DATE,
-					label: "Race Day",
+					label: { value: { case: "literal", value: "Race Day" } },
 					value: {
 						case: "datetime",
 						value: timestampFromDate(new Date("2026-07-04T00:00:00.000Z")),
@@ -117,7 +120,7 @@ function makeFormSchema() {
 					elementId: 6,
 					visible: false,
 					fieldType: FieldType.TEXT,
-					label: "Hidden",
+					label: { value: { case: "literal", value: "Hidden" } },
 					value: {
 						case: "text",
 						value: create(TextFieldDataSchema, { value: "secret" }),
@@ -235,7 +238,7 @@ describe("SchemaForm.vue", () => {
 						elementId: 0,
 						visible: true,
 						fieldType: FieldType.TEXT,
-						label: "Title",
+						label: { value: { case: "literal", value: "Title" } },
 						value: {
 							case: "text",
 							value: create(TextFieldDataSchema, { value: "Fresh" }),
@@ -265,7 +268,7 @@ describe("SchemaForm.vue", () => {
 					field: create(UIValueFieldSchema, {
 						elementId: 1,
 						visible: true,
-						label: "MultiGP ID",
+						label: { value: { case: "literal", value: "MultiGP ID" } },
 						fieldType: FieldType.NUMBER,
 						nullable: true,
 						value: {
@@ -282,7 +285,7 @@ describe("SchemaForm.vue", () => {
 					field: create(UIValueFieldSchema, {
 						elementId: 2,
 						visible: true,
-						label: "Opt-in",
+						label: { value: { case: "literal", value: "Opt-in" } },
 						fieldType: FieldType.CHECKBOX,
 						nullable: true,
 						value: { case: undefined, value: undefined },

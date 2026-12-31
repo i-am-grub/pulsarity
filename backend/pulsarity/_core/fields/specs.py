@@ -8,14 +8,16 @@ from enum import Enum, auto, unique
 from typing import Any, TypeIs
 
 from pulsarity._core.fields.validators import (
+    LocalizedTextValue,
+    format_localized_label,
     validate_bool_value,
     validate_date_value,
     validate_datetime_value,
-    validate_display_name,
     validate_float_constraints,
     validate_float_value,
     validate_int_constraints,
     validate_int_value,
+    validate_localized_text,
     validate_str_constraints,
     validate_str_value,
     validate_time_value,
@@ -40,13 +42,11 @@ class TextFormat(Enum):
 class FieldChoice[T: ChoiceValue]:
     """Selectable option for a choice field."""
 
-    label: str
+    label: LocalizedTextValue
     value: T
 
     def __post_init__(self) -> None:
-        if not isinstance(self.label, str) or not self.label.strip():
-            msg = "Choice label must be a non-empty string"
-            raise ValueError(msg)
+        validate_localized_text(self.label, name="Choice label")
 
 
 type ChoiceProvider[T: ChoiceValue] = Callable[
@@ -129,12 +129,16 @@ def is_choice_provider[T: ChoiceValue](
 class BoolFieldSpec:
     """Metadata specification for a boolean field."""
 
-    display_name: str
-    description: str | None = None
+    display_name: LocalizedTextValue
+    description: LocalizedTextValue | None = None
     nullable: bool = False
 
     def __post_init__(self) -> None:
-        validate_display_name(self.display_name)
+        validate_localized_text(self.display_name, name="display_name")
+
+        if self.description is not None:
+            validate_localized_text(self.description, name="description")
+
         validate_bool_value(self.nullable, name="nullable")
 
 
@@ -142,8 +146,8 @@ class BoolFieldSpec:
 class IntFieldSpec:
     """Metadata specification for an integer field."""
 
-    display_name: str
-    description: str | None = None
+    display_name: LocalizedTextValue
+    description: LocalizedTextValue | None = None
     min: int | None = None
     max: int | None = None
     step: int | None = None
@@ -151,7 +155,11 @@ class IntFieldSpec:
     nullable: bool = False
 
     def __post_init__(self) -> None:
-        validate_display_name(self.display_name)
+        validate_localized_text(self.display_name, name="display_name")
+
+        if self.description is not None:
+            validate_localized_text(self.description, name="description")
+
         validate_int_constraints(min=self.min, max=self.max, step=self.step)
         validate_bool_value(self.use_slider, name="use_slider")
         validate_bool_value(self.nullable, name="nullable")
@@ -165,8 +173,8 @@ class IntFieldSpec:
 class FloatFieldSpec:
     """Metadata specification for a floating-point field."""
 
-    display_name: str
-    description: str | None = None
+    display_name: LocalizedTextValue
+    description: LocalizedTextValue | None = None
     min: float | None = None
     max: float | None = None
     step: float | None = None
@@ -174,7 +182,11 @@ class FloatFieldSpec:
     nullable: bool = False
 
     def __post_init__(self) -> None:
-        validate_display_name(self.display_name)
+        validate_localized_text(self.display_name, name="display_name")
+
+        if self.description is not None:
+            validate_localized_text(self.description, name="description")
+
         validate_float_constraints(min=self.min, max=self.max, step=self.step)
         validate_bool_value(self.use_slider, name="use_slider")
         validate_bool_value(self.nullable, name="nullable")
@@ -188,14 +200,18 @@ class FloatFieldSpec:
 class StrFieldSpec:
     """Metadata specification for a string field."""
 
-    display_name: str
-    description: str | None = None
+    display_name: LocalizedTextValue
+    description: LocalizedTextValue | None = None
     max_length: int | None = None
     text_format: TextFormat = TextFormat.PLAIN
     nullable: bool = False
 
     def __post_init__(self) -> None:
-        validate_display_name(self.display_name)
+        validate_localized_text(self.display_name, name="display_name")
+
+        if self.description is not None:
+            validate_localized_text(self.description, name="description")
+
         validate_str_constraints(max_length=self.max_length)
         validate_bool_value(self.nullable, name="nullable")
 
@@ -208,12 +224,16 @@ class StrFieldSpec:
 class DateFieldSpec:
     """Metadata specification for a calendar `datetime.date` field."""
 
-    display_name: str
-    description: str | None = None
+    display_name: LocalizedTextValue
+    description: LocalizedTextValue | None = None
     nullable: bool = False
 
     def __post_init__(self) -> None:
-        validate_display_name(self.display_name)
+        validate_localized_text(self.display_name, name="display_name")
+
+        if self.description is not None:
+            validate_localized_text(self.description, name="description")
+
         validate_bool_value(self.nullable, name="nullable")
 
 
@@ -221,12 +241,16 @@ class DateFieldSpec:
 class TimeFieldSpec:
     """Metadata specification for a `datetime.time` field."""
 
-    display_name: str
-    description: str | None = None
+    display_name: LocalizedTextValue
+    description: LocalizedTextValue | None = None
     nullable: bool = False
 
     def __post_init__(self) -> None:
-        validate_display_name(self.display_name)
+        validate_localized_text(self.display_name, name="display_name")
+
+        if self.description is not None:
+            validate_localized_text(self.description, name="description")
+
         validate_bool_value(self.nullable, name="nullable")
 
 
@@ -234,12 +258,16 @@ class TimeFieldSpec:
 class DatetimeFieldSpec:
     """Metadata specification for a `datetime.datetime` field."""
 
-    display_name: str
-    description: str | None = None
+    display_name: LocalizedTextValue
+    description: LocalizedTextValue | None = None
     nullable: bool = False
 
     def __post_init__(self) -> None:
-        validate_display_name(self.display_name)
+        validate_localized_text(self.display_name, name="display_name")
+
+        if self.description is not None:
+            validate_localized_text(self.description, name="description")
+
         validate_bool_value(self.nullable, name="nullable")
 
 
@@ -247,13 +275,17 @@ class DatetimeFieldSpec:
 class EnumFieldSpec:
     """Metadata specification for an Enum field."""
 
-    display_name: str
+    display_name: LocalizedTextValue
     enum_type: type[Enum] | None = None
-    description: str | None = None
+    description: LocalizedTextValue | None = None
     nullable: bool = False
 
     def __post_init__(self) -> None:
-        validate_display_name(self.display_name)
+        validate_localized_text(self.display_name, name="display_name")
+
+        if self.description is not None:
+            validate_localized_text(self.description, name="description")
+
         validate_bool_value(self.nullable, name="nullable")
 
 
@@ -261,15 +293,19 @@ class EnumFieldSpec:
 class ChoiceFieldSpec[T: ChoiceValue]:
     """Metadata specification for a static or dynamic choice field."""
 
-    display_name: str
+    display_name: LocalizedTextValue
     choices: Sequence[FieldChoice[T]] | ChoiceProvider[T]
     value_type: type[Any] | None = None
-    description: str | None = None
+    description: LocalizedTextValue | None = None
     allow_custom: bool = False
     nullable: bool = False
 
     def __post_init__(self) -> None:
-        validate_display_name(self.display_name)
+        validate_localized_text(self.display_name, name="display_name")
+
+        if self.description is not None:
+            validate_localized_text(self.description, name="description")
+
         validate_bool_value(self.allow_custom, name="allow_custom")
         validate_bool_value(self.nullable, name="nullable")
 
@@ -319,13 +355,15 @@ def _validate_choice_value(spec: ChoiceFieldSpec[Any], value: object) -> ChoiceV
     value_type = spec.value_type
 
     if value_type is None:
-        msg = f"{spec.display_name} choice field is not bound to a schema"
+        label = format_localized_label(spec.display_name)
+        msg = f"{label} choice field is not bound to a schema"
         raise TypeError(msg)
 
     if not _is_choice_value_for_type(value, value_type) or not isinstance(
         value, (str, int, float)
     ):
-        msg = f"{spec.display_name} must be of type {value_type.__name__}"
+        label = format_localized_label(spec.display_name)
+        msg = f"{label} must be of type {value_type.__name__}"
         raise TypeError(msg)
 
     typed_val: ChoiceValue = float(value) if value_type is float else value
@@ -335,7 +373,8 @@ def _validate_choice_value(spec: ChoiceFieldSpec[Any], value: object) -> ChoiceV
         and not spec.allow_custom
         and typed_val not in {c.value for c in spec.choices}
     ):
-        msg = f"{typed_val!r} is not a valid choice for {spec.display_name}"
+        label = format_localized_label(spec.display_name)
+        msg = f"{typed_val!r} is not a valid choice for {label}"
         raise ValueError(msg)
 
     return typed_val
@@ -343,41 +382,55 @@ def _validate_choice_value(spec: ChoiceFieldSpec[Any], value: object) -> ChoiceV
 
 def _validate_bool_spec(spec: BoolFieldSpec, value: object) -> bool:
     """Validate a boolean value against `BoolFieldSpec`."""
-    return validate_bool_value(value, name=spec.display_name)
+    return validate_bool_value(value, name=format_localized_label(spec.display_name))
 
 
 def _validate_int_spec(spec: IntFieldSpec, value: object) -> int:
     """Validate an integer value against `IntFieldSpec` bounds and step."""
     return validate_int_value(
-        value, name=spec.display_name, min=spec.min, max=spec.max, step=spec.step
+        value,
+        name=format_localized_label(spec.display_name),
+        min=spec.min,
+        max=spec.max,
+        step=spec.step,
     )
 
 
 def _validate_float_spec(spec: FloatFieldSpec, value: object) -> float:
     """Validate a float value against `FloatFieldSpec` bounds and step."""
     return validate_float_value(
-        value, name=spec.display_name, min=spec.min, max=spec.max, step=spec.step
+        value,
+        name=format_localized_label(spec.display_name),
+        min=spec.min,
+        max=spec.max,
+        step=spec.step,
     )
 
 
 def _validate_str_spec(spec: StrFieldSpec, value: object) -> str:
     """Validate a string value against `StrFieldSpec` length constraints."""
-    return validate_str_value(value, name=spec.display_name, max_length=spec.max_length)
+    return validate_str_value(
+        value,
+        name=format_localized_label(spec.display_name),
+        max_length=spec.max_length,
+    )
 
 
 def _validate_date_spec(spec: DateFieldSpec, value: object) -> dt.date:
     """Validate a `datetime.date` value against `DateFieldSpec`."""
-    return validate_date_value(value, name=spec.display_name)
+    return validate_date_value(value, name=format_localized_label(spec.display_name))
 
 
 def _validate_time_spec(spec: TimeFieldSpec, value: object) -> dt.time:
     """Validate a `datetime.time` value against `TimeFieldSpec`."""
-    return validate_time_value(value, name=spec.display_name)
+    return validate_time_value(value, name=format_localized_label(spec.display_name))
 
 
 def _validate_datetime_spec(spec: DatetimeFieldSpec, value: object) -> dt.datetime:
     """Validate a `datetime.datetime` value against `DatetimeFieldSpec`."""
-    return validate_datetime_value(value, name=spec.display_name)
+    return validate_datetime_value(
+        value, name=format_localized_label(spec.display_name)
+    )
 
 
 def _validate_enum_spec(spec: EnumFieldSpec, value: object) -> Enum:
@@ -396,7 +449,8 @@ def _validate_enum_spec(spec: EnumFieldSpec, value: object) -> Enum:
     """
     if spec.enum_type is None or not isinstance(value, spec.enum_type):
         enum_name = spec.enum_type.__name__ if spec.enum_type is not None else "Enum"
-        msg = f"{spec.display_name} must be an instance of {enum_name}"
+        label = format_localized_label(spec.display_name)
+        msg = f"{label} must be an instance of {enum_name}"
         raise TypeError(msg)
 
     return value
@@ -441,7 +495,7 @@ def validate_field_value(spec: FieldSpec, value: object) -> FieldValue | None:
         if spec.nullable:
             return None
 
-        msg = f"{spec.display_name} cannot be None"
+        msg = f"{format_localized_label(spec.display_name)} cannot be None"
         raise TypeError(msg)
 
     return _FIELD_VALIDATORS[type(spec)](spec, value)

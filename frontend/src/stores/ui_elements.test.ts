@@ -43,7 +43,7 @@ function makeSnapshot(id: number, route: string): UIData {
 				id + 1,
 				create(UIMarkdownFieldSchema, {
 					elementId: id + 1,
-					text: `md-${String(id)}`,
+					text: { value: { case: "literal", value: `md-${String(id)}` } },
 				}),
 			],
 		]),
@@ -52,7 +52,7 @@ function makeSnapshot(id: number, route: string): UIData {
 				id + 2,
 				create(UIButtonFieldSchema, {
 					elementId: id + 2,
-					text: `btn-${String(id)}`,
+					text: { value: { case: "literal", value: `btn-${String(id)}` } },
 				}),
 			],
 		]),
@@ -61,7 +61,7 @@ function makeSnapshot(id: number, route: string): UIData {
 				id + 3,
 				create(UIValueFieldSchema, {
 					elementId: id + 3,
-					label: `val-${String(id)}`,
+					label: { value: { case: "literal", value: `val-${String(id)}` } },
 				}),
 			],
 		]),
@@ -150,7 +150,11 @@ describe("useUIElementStore", () => {
 				elementId: 1,
 				field: {
 					case: "etree",
-					value: { elementId: 1, visible: true, label: "Timer" },
+					value: {
+						elementId: 1,
+						visible: true,
+						label: { value: { case: "literal", value: "Timer" } },
+					},
 				},
 			}),
 		);
@@ -160,7 +164,11 @@ describe("useUIElementStore", () => {
 				elementId: 2,
 				field: {
 					case: "markdown",
-					value: { elementId: 2, visible: true, text: "Hello" },
+					value: {
+						elementId: 2,
+						visible: true,
+						text: { value: { case: "literal", value: "Hello" } },
+					},
 				},
 			}),
 		);
@@ -170,7 +178,11 @@ describe("useUIElementStore", () => {
 				elementId: 3,
 				field: {
 					case: "button",
-					value: { elementId: 3, visible: true, text: "Run" },
+					value: {
+						elementId: 3,
+						visible: true,
+						text: { value: { case: "literal", value: "Run" } },
+					},
 				},
 			}),
 		);
@@ -180,15 +192,31 @@ describe("useUIElementStore", () => {
 				elementId: 4,
 				field: {
 					case: "value",
-					value: { elementId: 4, visible: true, label: "Gain" },
+					value: {
+						elementId: 4,
+						visible: true,
+						label: { value: { case: "literal", value: "Gain" } },
+					},
 				},
 			}),
 		);
 
-		expect(store.elementTreeValues.get(1)?.label).toBe("Timer");
-		expect(store.markdownFields.get(2)?.text).toBe("Hello");
-		expect(store.buttonFields.get(3)?.text).toBe("Run");
-		expect(store.valueFields.get(4)?.label).toBe("Gain");
+		expect(store.elementTreeValues.get(1)?.label?.value).toStrictEqual({
+			case: "literal",
+			value: "Timer",
+		});
+		expect(store.markdownFields.get(2)?.text?.value).toStrictEqual({
+			case: "literal",
+			value: "Hello",
+		});
+		expect(store.buttonFields.get(3)?.text?.value).toStrictEqual({
+			case: "literal",
+			value: "Run",
+		});
+		expect(store.valueFields.get(4)?.label?.value).toStrictEqual({
+			case: "literal",
+			value: "Gain",
+		});
 
 		for (const [elementType, elementId] of [
 			[UIElementType.ELEMENT_TYPE_ETREE, 1],

@@ -16,7 +16,9 @@ describe("MarkdownField.vue", () => {
 		const field = create(UIMarkdownFieldSchema, {
 			elementId: 1,
 			visible: true,
-			text: "# Race Brief\n\nStay **safe**.",
+			text: {
+				value: { case: "literal", value: "# Race Brief\n\nStay **safe**." },
+			},
 		});
 
 		wrapper = mount(MarkdownField, { props: { field } });
@@ -29,7 +31,13 @@ describe("MarkdownField.vue", () => {
 		const field = create(UIMarkdownFieldSchema, {
 			elementId: 2,
 			visible: true,
-			text: '<script>window.__xss = true;</script>\n\n<img src="x" onerror="alert(1)" />\n\nSafe **text**',
+			text: {
+				value: {
+					case: "literal",
+					value:
+						'<script>window.__xss = true;</script>\n\n<img src="x" onerror="alert(1)" />\n\nSafe **text**',
+				},
+			},
 		});
 
 		wrapper = mount(MarkdownField, { props: { field } });

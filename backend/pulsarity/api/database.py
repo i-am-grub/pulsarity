@@ -1,30 +1,30 @@
-"""Public database attribute registration and typed store API for plugins."""
+"""Public database field & system settings registration and typed store API."""
 
 from typing import Protocol, overload
 
 from pulsarity._core import ctx
-from pulsarity._core.database.attributes import (
-    AttributeOptions,
-    EntityAttributeStore,
+from pulsarity._core.database.field_stores import (
     EntityFieldSchema,
+    EntityFieldStore,
     EntityTarget,
+    FieldOptions,
     FieldVisibility,
-    SystemAttributeStore,
-    SystemFieldSchema,
+    SystemSettingsSchema,
+    SystemSettingsStore,
 )
 
 __all__ = (
-    "AttributeOptions",
-    "EntityAttributeStore",
     "EntityFieldSchema",
+    "EntityFieldStore",
     "EntityTarget",
+    "FieldOptions",
     "FieldVisibility",
-    "SystemAttributeStore",
-    "SystemFieldSchema",
-    "get_entity_store",
-    "get_system_store",
+    "SystemSettingsSchema",
+    "SystemSettingsStore",
+    "get_entity_field_store",
+    "get_system_settings_store",
     "register_entity_fields",
-    "register_system_fields",
+    "register_system_settings",
 )
 
 
@@ -34,10 +34,10 @@ class _EntitySchemaDecorator(Protocol):
     def __call__[T: EntityFieldSchema](self, schema: type[T], /) -> type[T]: ...
 
 
-class _SystemSchemaDecorator(Protocol):
-    """Protocol for `@register_system_fields(...)` class decorator."""
+class _SystemSettingsDecorator(Protocol):
+    """Protocol for `@register_system_settings(...)` class decorator."""
 
-    def __call__[T: SystemFieldSchema](self, schema: type[T], /) -> type[T]: ...
+    def __call__[T: SystemSettingsSchema](self, schema: type[T], /) -> type[T]: ...
 
 
 @overload
@@ -64,7 +64,7 @@ def register_entity_fields[T: EntityFieldSchema](
 
     Supports both direct registration (`register_entity_fields(..., schema=MySchema)`)
     and decorator usage (`@register_entity_fields(...)`). Retrieve the typed
-    store afterwards via `get_entity_store()`.
+    store afterwards via `get_entity_field_store()`.
 
     Args:
         target: Target database entity (e.g., `EntityTarget.PILOT`).
@@ -86,7 +86,7 @@ def register_entity_fields[T: EntityFieldSchema](
     if schema is None:
 
         def _decorator[S: EntityFieldSchema](cls: type[S]) -> type[S]:
-            return ctx.attribute_registry.register_entity_fields(
+            return ctx.field_registry.register_entity_fields(
                 target,
                 namespace=namespace,
                 schema=cls,
@@ -94,7 +94,7 @@ def register_entity_fields[T: EntityFieldSchema](
 
         return _decorator
 
-    return ctx.attribute_registry.register_entity_fields(
+    return ctx.field_registry.register_entity_fields(
         target,
         namespace=namespace,
         schema=schema,
@@ -102,31 +102,32 @@ def register_entity_fields[T: EntityFieldSchema](
 
 
 @overload
-def register_system_fields[T: SystemFieldSchema](
+def register_system_settings[T: SystemSettingsSchema](
     *,
     namespace: str,
     schema: type[T],
 ) -> type[T]: ...
 @overload
-def register_system_fields(
+def register_system_settings(
     *,
     namespace: str,
     schema: None = None,
-) -> _SystemSchemaDecorator: ...
-def register_system_fields[T: SystemFieldSchema](
+) -> _SystemSettingsDecorator: ...
+def register_system_settings[T: SystemSettingsSchema](
     *,
     namespace: str,
     schema: type[T] | None = None,
-) -> type[T] | _SystemSchemaDecorator:
+) -> type[T] | _SystemSettingsDecorator:
     """Register persistent global settings stored in the system database.
 
-    Supports both direct registration (`register_system_fields(..., schema=MySchema)`)
-    and decorator usage (`@register_system_fields(...)`). Retrieve the typed
-    store afterwards via `get_system_store()`.
+    Supports both direct registration
+    (`register_system_settings(..., schema=MySchema)`) and decorator usage
+    (`@register_system_settings(...)`). Retrieve the typed store afterwards via
+    `get_system_settings_store()`.
 
     Args:
         namespace: Unique plugin or subsystem namespace (1-64 characters).
-        schema: `@field_schema`-decorated subclass of `SystemFieldSchema`, or
+        schema: `@field_schema`-decorated subclass of `SystemSettingsSchema`, or
             `None` when used as a class decorator.
 
     Returns:
@@ -135,34 +136,34 @@ def register_system_fields[T: SystemFieldSchema](
 
     Raises:
         TypeError: If `schema` is not a `@field_schema` subclass of
-            `SystemFieldSchema`.
+            `SystemSettingsSchema`.
         ValueError: If `namespace` is invalid, a field lacks a default, or
-            `unique=True` is configured on a system field.
+            `unique=True` is configured on a system setting.
         RuntimeError: If `namespace` is already registered.
     """
     if schema is None:
 
-        def _decorator[S: SystemFieldSchema](cls: type[S]) -> type[S]:
-            return ctx.attribute_registry.register_system_fields(
+        def _decorator[S: SystemSettingsSchema](cls: type[S]) -> type[S]:
+            return ctx.field_registry.register_system_settings(
                 namespace=namespace,
                 schema=cls,
             )
 
         return _decorator
 
-    return ctx.attribute_registry.register_system_fields(
+    return ctx.field_registry.register_system_settings(
         namespace=namespace,
         schema=schema,
     )
 
 
-def get_entity_store[T: EntityFieldSchema](
+def get_entity_field_store[T: EntityFieldSchema](
     target: EntityTarget,
     *,
     namespace: str,
     schema: type[T],
-) -> EntityAttributeStore[T]:
-    """Retrieve the typed `EntityAttributeStore` for a registered schema.
+) -> EntityFieldStore[T]:
+    """Retrieve the typed `EntityFieldStore` for a registered schema.
 
     Args:
         target: Target database entity (e.g., `EntityTarget.PILOT`).
@@ -171,7 +172,7 @@ def get_entity_store[T: EntityFieldSchema](
             `(target, namespace)`.
 
     Returns:
-        An asynchronous typed `EntityAttributeStore` (`await store.get(...)`,
+        An asynchronous typed `EntityFieldStore` (`await store.get(...)`,
         `await store.set(...)`, `await store.update(...)`,
         `await store.find_ids(...)`).
 
@@ -179,33 +180,35 @@ def get_entity_store[T: EntityFieldSchema](
         KeyError: If `(target, namespace)` is not registered.
         TypeError: If `schema` does not match the registered schema class.
     """
-    return ctx.attribute_registry.get_entity_store(
+    return ctx.field_registry.get_entity_field_store(
         target,
         namespace=namespace,
         schema=schema,
     )
 
 
-def get_system_store[T: SystemFieldSchema](
+def get_system_settings_store[T: SystemSettingsSchema](
     *,
     namespace: str,
     schema: type[T],
-) -> SystemAttributeStore[T]:
-    """Retrieve the typed `SystemAttributeStore` for a registered system schema.
+) -> SystemSettingsStore[T]:
+    """Retrieve the typed `SystemSettingsStore` for a registered schema.
 
     Args:
         namespace: Registered plugin or subsystem namespace.
-        schema: Exact `SystemFieldSchema` subclass registered under `namespace`.
+        schema: Exact `SystemSettingsSchema` subclass registered under
+            `namespace`.
 
     Returns:
-        An asynchronous typed `SystemAttributeStore` (`await store.get()`,
-        `await store.set(...)`, `await store.update(...)`).
+        An asynchronous typed `SystemSettingsStore` (`await store.get()`,
+        `await store.set(...)`, `await store.update(...)`,
+        `store.subscribe(...)`).
 
     Raises:
         KeyError: If `namespace` is not registered.
         TypeError: If `schema` does not match the registered schema class.
     """
-    return ctx.attribute_registry.get_system_store(
+    return ctx.field_registry.get_system_settings_store(
         namespace=namespace,
         schema=schema,
     )

@@ -53,7 +53,8 @@ _PROTO_HEADERS = {"Content-Type": "application/x-protobuf"}
 
 @contextmanager
 def _with_permissions(scopes: set[str]) -> Generator[None]:
-    token = ctx.user_permissions_ctx.set(set(scopes))
+    resolved = ctx.permission_registry.resolve_scopes(scopes)
+    token = ctx.user_permissions_ctx.set(resolved)
     try:
         yield
     finally:
@@ -63,23 +64,31 @@ def _with_permissions(scopes: set[str]) -> Generator[None]:
 @field_schema
 class _BindingConfig(TimerConfig):
     initial_nodes: int = int_field(
-        default=2, display_name="Initial Nodes", min=0, max=8
+        default=2, display_name_key=LocalizationKey("initial_nodes"), min=0, max=8
     )
-    start_connected: bool = bool_field(default=True, display_name="Start Connected")
+    start_connected: bool = bool_field(
+        default=True, display_name_key=LocalizationKey("start_connected")
+    )
 
 
 @field_schema
 class _BindingTimerSettings(TimerSettings):
-    min_lap_ms: int = int_field(default=3000, display_name="Min Lap (ms)", min=0)
-    led_enabled: bool = bool_field(default=True, display_name="LED Enabled")
+    min_lap_ms: int = int_field(
+        default=3000, display_name_key=LocalizationKey("min_lap_ms"), min=0
+    )
+    led_enabled: bool = bool_field(
+        default=True, display_name_key=LocalizationKey("led_enabled")
+    )
 
 
 @field_schema
 class _BindingNodeSettings(NodeSettings):
     frequency: int = int_field(
-        default=5800, display_name="Frequency", min=5300, max=5950
+        default=5800, display_name_key=LocalizationKey("frequency"), min=5300, max=5950
     )
-    enter_at: int = int_field(default=120, display_name="Enter RSSI", min=0, max=255)
+    enter_at: int = int_field(
+        default=120, display_name_key=LocalizationKey("enter_rssi"), min=0, max=255
+    )
 
 
 class _BindingFakeTimer:
@@ -139,11 +148,11 @@ class _BindingFakeTimer:
         _ = changed
         self._nodes[node_index] = settings
 
-    @timer_action(uid="calibrate", display_name="Calibrate All")
+    @timer_action(uid="calibrate", display_name_key=LocalizationKey("calibrate_all"))
     async def calibrate(self) -> None:
         self.timer_actions_called.append("calibrate")
 
-    @node_action(uid="calibrate", display_name="Calibrate Node")
+    @node_action(uid="calibrate", display_name_key=LocalizationKey("calibrate_node"))
     async def calibrate_node(self, node_index: int) -> None:
         self.node_actions_called.append(("calibrate", node_index))
 
@@ -218,21 +227,22 @@ async def test_timer_ui_binding_creation_permissions_and_teardown(
         root_tree = ctx.ui_registry.get_tree(root_ids[0])
         assert root_tree is not None
         assert root_tree.label == "Fake Timer #1"
-        assert root_tree.permission is SystemPerms.TIMERS_WRITE
+        assert root_tree.permission is SystemPerms.TIMERS_READ
 
         child_trees = [elem for elem in root_tree if isinstance(elem, UIElementTree)]
         assert [child.label for child in child_trees] == ["Node 1", "Node 2"]
         for child in child_trees:
-            assert child.permission is SystemPerms.TIMERS_WRITE
+            assert child.permission is SystemPerms.TIMERS_READ
 
-        # All projected value fields and buttons carry WRITE_TIMERS
+        # All projected value fields and buttons carry TIMERS_READ / TIMERS_WRITE
         assert len(ctx.ui_registry.value_fields) == 2 + (2 * 2)
         assert len(ctx.ui_registry.button_fields) == 1 + 2
         for elem in (
             *ctx.ui_registry.value_fields.values(),
             *ctx.ui_registry.button_fields.values(),
         ):
-            assert elem.permission is SystemPerms.TIMERS_WRITE
+            assert elem.permission is SystemPerms.TIMERS_READ
+            assert elem.effective_write_permission is SystemPerms.TIMERS_WRITE
 
         await ctx.timer_manager.remove_timer(timer_id)
         _assert_ui_stores_empty()
@@ -266,7 +276,7 @@ async def test_timer_ui_binding_live_sync_and_connection_status_disable(
         min_lap_fields = [
             f
             for f in ctx.ui_registry.value_fields.values()
-            if f.label == "Min Lap (ms)"
+            if f.label == LocalizationKey("min_lap_ms")
         ]
         assert len(min_lap_fields) == 1
         assert min_lap_fields[0].value == 1750
@@ -291,7 +301,7 @@ async def test_timer_ui_binding_live_sync_and_connection_status_disable(
         freq_fields = [
             e
             for e in node_1_tree
-            if isinstance(e, UIValueField) and e.label == "Frequency"
+            if isinstance(e, UIValueField) and e.label == LocalizationKey("frequency")
         ]
         assert freq_fields[0].value == 5740
 
@@ -371,7 +381,9 @@ def _make_async_choice_timer(gate: asyncio.Event) -> tuple[type[Any], type[Any]]
 
     @field_schema
     class _AsyncNodeSettings(NodeSettings):
-        band: str = choice_field(display_name="Band", choices=_slow_bands, default="R")
+        band: str = choice_field(
+            display_name_key=LocalizationKey("band"), choices=_slow_bands, default="R"
+        )
 
     class _AsyncChoiceTimer:
         __meta__: ClassVar[TimerMeta] = TimerMeta(
@@ -527,7 +539,9 @@ async def test_timer_ui_binding_failure_rolls_back_and_shuts_down_timer() -> Non
 
     @field_schema
     class _BrokenNodeSettings(NodeSettings):
-        channel: str = choice_field(display_name="Channel", choices=_broken_choices)
+        channel: str = choice_field(
+            display_name_key=LocalizationKey("channel"), choices=_broken_choices
+        )
 
     class _BrokenBindingTimer:
         __meta__: ClassVar[TimerMeta] = TimerMeta(
@@ -608,13 +622,17 @@ async def test_vertical_slice_http_writeback_and_rbac_for_active_timer(
         assert TIMERS_PAGE_NAME in ui_data.mappings.mapping
 
         # Find timer setting field, node setting field, timer action, and node action
-        values_by_label = {f.label: f.element_id for f in ui_data.values.fields}
-        buttons_by_text = {b.text: b.element_id for b in ui_data.buttons.fields}
+        values_by_label = {
+            f.label.key or f.label.literal: f.element_id for f in ui_data.values.fields
+        }
+        buttons_by_text = {
+            b.text.key or b.text.literal: b.element_id for b in ui_data.buttons.fields
+        }
 
-        min_lap_id = values_by_label["Min Lap (ms)"]
-        freq_id = values_by_label["Frequency"]
-        timer_btn_id = buttons_by_text["Calibrate All"]
-        node_btn_id = buttons_by_text["Calibrate Node"]
+        min_lap_id = values_by_label["min_lap_ms"]
+        freq_id = values_by_label["frequency"]
+        timer_btn_id = buttons_by_text["calibrate_all"]
+        node_btn_id = buttons_by_text["calibrate_node"]
 
         # Update timer setting via HTTP
         resp = await authed_client.post(

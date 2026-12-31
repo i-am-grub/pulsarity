@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import Enum, auto, unique
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
-from pulsarity._core.fields import FieldSchema, field_schema
+from pulsarity._core.fields import FieldSchema, field_schema, validate_localization_key
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -147,47 +147,58 @@ class ActionSpec:
 
     uid: str
     """Action identifier unique within its scope"""
-    display_name: str
-    """Human-readable button label shown in the frontend"""
+    display_name_key: LocalizationKey
+    """Localization key for the button label shown in the frontend"""
     attr_name: str
     """Method attribute name on the `TimerInterface` class"""
-    description: str | None = None
-    """Optional help text for the action"""
+    description_key: LocalizationKey | None = None
+    """Optional localization key for action help text"""
 
 
-def _validate_action_args(uid: str, display_name: str) -> None:
+def _validate_action_args(
+    uid: str,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None,
+) -> tuple[LocalizationKey, LocalizationKey | None]:
     if not isinstance(uid, str) or not uid.strip():
         msg = "Action uid must be a non-empty string"
         raise ValueError(msg)
-    if not isinstance(display_name, str) or not display_name.strip():
-        msg = "Action display_name must be a non-empty string"
-        raise ValueError(msg)
+
+    validated_name = validate_localization_key(
+        display_name_key, name="display_name_key"
+    )
+    validated_desc = (
+        validate_localization_key(description_key, name="description_key")
+        if description_key is not None
+        else None
+    )
+    return validated_name, validated_desc
 
 
 def timer_action[F: Callable[[Any], Awaitable[None]]](
     *,
     uid: str,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
 ) -> Callable[[F], F]:
     """Decorate an async method on a timer interface as a timer-level action.
 
     Args:
         uid: Action identifier unique among timer-level actions on the class.
-        display_name: Human-readable button label shown in the frontend.
-        description: Optional help text describing what the action does.
+        display_name_key: Localization key for the button label shown in the frontend.
+        description_key: Optional localization key for action help text.
 
     Returns:
         Decorator attaching action metadata to the async method.
     """
-    _validate_action_args(uid, display_name)
+    name_key, desc_key = _validate_action_args(uid, display_name_key, description_key)
 
     def decorator(func: F) -> F:
         spec = ActionSpec(
             uid=uid,
-            display_name=display_name,
+            display_name_key=name_key,
             attr_name=getattr(func, "__name__", ""),
-            description=description,
+            description_key=desc_key,
         )
         setattr(func, _TIMER_ACTION_ATTR, spec)
         return func
@@ -198,27 +209,27 @@ def timer_action[F: Callable[[Any], Awaitable[None]]](
 def node_action[F: Callable[[Any, int], Awaitable[None]]](
     *,
     uid: str,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
 ) -> Callable[[F], F]:
     """Decorate an async method on a timer interface as a per-node action.
 
     Args:
         uid: Action identifier unique among per-node actions on the class.
-        display_name: Human-readable button label shown in the frontend.
-        description: Optional help text describing what the action does.
+        display_name_key: Localization key for the button label shown in the frontend.
+        description_key: Optional localization key for action help text.
 
     Returns:
         Decorator attaching action metadata to the async method.
     """
-    _validate_action_args(uid, display_name)
+    name_key, desc_key = _validate_action_args(uid, display_name_key, description_key)
 
     def decorator(func: F) -> F:
         spec = ActionSpec(
             uid=uid,
-            display_name=display_name,
+            display_name_key=name_key,
             attr_name=getattr(func, "__name__", ""),
-            description=description,
+            description_key=desc_key,
         )
         setattr(func, _NODE_ACTION_ATTR, spec)
         return func

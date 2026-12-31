@@ -20,65 +20,83 @@ from pulsarity._core.fields.specs import (
     TimeFieldSpec,
     validate_field_value,
 )
+from pulsarity._core.fields.validators import validate_localization_key
 
 if TYPE_CHECKING:
     import datetime as dt
     from collections.abc import Sequence
 
+    from pulsarity._core.localization import LocalizationKey
+
 FIELD_SPEC_KEY = "_pulsarity_field_spec"
+
+
+def _validate_field_keys(
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None,
+) -> tuple[LocalizationKey, LocalizationKey | None]:
+    """Validate `display_name_key` and optional `description_key`."""
+    validated_name = validate_localization_key(
+        display_name_key, name="display_name_key"
+    )
+    validated_desc = (
+        validate_localization_key(description_key, name="description_key")
+        if description_key is not None
+        else None
+    )
+    return validated_name, validated_desc
 
 
 @overload
 def bool_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[False] = False,
 ) -> bool: ...
 @overload
 def bool_field(
     *,
     default: bool,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[False] = False,
 ) -> bool: ...
 @overload
 def bool_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[True],
 ) -> bool | None: ...
 @overload
 def bool_field(
     *,
     default: bool | None,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[True],
 ) -> bool | None: ...
 def bool_field(
     *,
     default: Any = MISSING,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: bool = False,
 ) -> Any:
     """Declare a typed boolean field on a `@field_schema` dataclass.
 
     Args:
         default: Optional default boolean value (or `None` when `nullable=True`).
-        display_name: Human-readable label shown in UIs.
-        description: Optional help text describing the field.
+        display_name_key: Localization key for the label shown in UIs.
+        description_key: Optional localization key for help text.
         nullable: Whether `None` is a valid value for this field.
 
     Returns:
         A dataclass field descriptor carrying a `BoolFieldSpec`.
     """
-    spec = BoolFieldSpec(
-        display_name=display_name, description=description, nullable=nullable
-    )
+    name_key, desc_key = _validate_field_keys(display_name_key, description_key)
+    spec = BoolFieldSpec(display_name=name_key, description=desc_key, nullable=nullable)
     if default is not MISSING:
         validate_field_value(spec, default)
     return field(default=default, metadata={FIELD_SPEC_KEY: spec})
@@ -87,8 +105,8 @@ def bool_field(
 @overload
 def int_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     min: int | None = None,
     max: int | None = None,
     step: int | None = None,
@@ -99,8 +117,8 @@ def int_field(
 def int_field(
     *,
     default: int,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     min: int | None = None,
     max: int | None = None,
     step: int | None = None,
@@ -110,8 +128,8 @@ def int_field(
 @overload
 def int_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     min: int | None = None,
     max: int | None = None,
     step: int | None = None,
@@ -122,8 +140,8 @@ def int_field(
 def int_field(
     *,
     default: int | None,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     min: int | None = None,
     max: int | None = None,
     step: int | None = None,
@@ -133,8 +151,8 @@ def int_field(
 def int_field(  # noqa: PLR0913
     *,
     default: Any = MISSING,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     min: int | None = None,  # noqa: A002
     max: int | None = None,  # noqa: A002
     step: int | None = None,
@@ -145,8 +163,8 @@ def int_field(  # noqa: PLR0913
 
     Args:
         default: Optional default integer value (or `None` when `nullable=True`).
-        display_name: Human-readable label shown in UIs.
-        description: Optional help text describing the field.
+        display_name_key: Localization key for the label shown in UIs.
+        description_key: Optional localization key for help text.
         min: Optional inclusive minimum value.
         max: Optional inclusive maximum value.
         step: Optional positive step increment.
@@ -157,9 +175,10 @@ def int_field(  # noqa: PLR0913
     Returns:
         A dataclass field descriptor carrying an `IntFieldSpec`.
     """
+    name_key, desc_key = _validate_field_keys(display_name_key, description_key)
     spec = IntFieldSpec(
-        display_name=display_name,
-        description=description,
+        display_name=name_key,
+        description=desc_key,
         min=min,
         max=max,
         step=step,
@@ -174,8 +193,8 @@ def int_field(  # noqa: PLR0913
 @overload
 def float_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     min: float | None = None,
     max: float | None = None,
     step: float | None = None,
@@ -186,8 +205,8 @@ def float_field(
 def float_field(
     *,
     default: float,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     min: float | None = None,
     max: float | None = None,
     step: float | None = None,
@@ -197,8 +216,8 @@ def float_field(
 @overload
 def float_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     min: float | None = None,
     max: float | None = None,
     step: float | None = None,
@@ -209,8 +228,8 @@ def float_field(
 def float_field(
     *,
     default: float | None,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     min: float | None = None,
     max: float | None = None,
     step: float | None = None,
@@ -220,8 +239,8 @@ def float_field(
 def float_field(  # noqa: PLR0913
     *,
     default: Any = MISSING,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     min: float | None = None,  # noqa: A002
     max: float | None = None,  # noqa: A002
     step: float | None = None,
@@ -233,8 +252,8 @@ def float_field(  # noqa: PLR0913
     Args:
         default: Optional default floating-point value (or `None` when
             `nullable=True`).
-        display_name: Human-readable label shown in UIs.
-        description: Optional help text describing the field.
+        display_name_key: Localization key for the label shown in UIs.
+        description_key: Optional localization key for help text.
         min: Optional inclusive minimum value.
         max: Optional inclusive maximum value.
         step: Optional positive step increment.
@@ -245,9 +264,10 @@ def float_field(  # noqa: PLR0913
     Returns:
         A dataclass field descriptor carrying a `FloatFieldSpec`.
     """
+    name_key, desc_key = _validate_field_keys(display_name_key, description_key)
     spec = FloatFieldSpec(
-        display_name=display_name,
-        description=description,
+        display_name=name_key,
+        description=desc_key,
         min=min,
         max=max,
         step=step,
@@ -262,8 +282,8 @@ def float_field(  # noqa: PLR0913
 @overload
 def str_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     max_length: int | None = None,
     text_format: TextFormat = TextFormat.PLAIN,
     nullable: Literal[False] = False,
@@ -272,8 +292,8 @@ def str_field(
 def str_field(
     *,
     default: str,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     max_length: int | None = None,
     text_format: TextFormat = TextFormat.PLAIN,
     nullable: Literal[False] = False,
@@ -281,8 +301,8 @@ def str_field(
 @overload
 def str_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     max_length: int | None = None,
     text_format: TextFormat = TextFormat.PLAIN,
     nullable: Literal[True],
@@ -291,8 +311,8 @@ def str_field(
 def str_field(
     *,
     default: str | None,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     max_length: int | None = None,
     text_format: TextFormat = TextFormat.PLAIN,
     nullable: Literal[True],
@@ -300,8 +320,8 @@ def str_field(
 def str_field(  # noqa: PLR0913
     *,
     default: Any = MISSING,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     max_length: int | None = None,
     text_format: TextFormat = TextFormat.PLAIN,
     nullable: bool = False,
@@ -310,8 +330,8 @@ def str_field(  # noqa: PLR0913
 
     Args:
         default: Optional default string value (or `None` when `nullable=True`).
-        display_name: Human-readable label shown in UIs.
-        description: Optional help text describing the field.
+        display_name_key: Localization key for the label shown in UIs.
+        description_key: Optional localization key for help text.
         max_length: Optional maximum allowed character length.
         text_format: Semantic text format hint (`PLAIN`, `PASSWORD`, `EMAIL`,
             `URL`, or `TEL`).
@@ -320,9 +340,10 @@ def str_field(  # noqa: PLR0913
     Returns:
         A dataclass field descriptor carrying a `StrFieldSpec`.
     """
+    name_key, desc_key = _validate_field_keys(display_name_key, description_key)
     spec = StrFieldSpec(
-        display_name=display_name,
-        description=description,
+        display_name=name_key,
+        description=desc_key,
         max_length=max_length,
         text_format=text_format,
         nullable=nullable,
@@ -335,54 +356,53 @@ def str_field(  # noqa: PLR0913
 @overload
 def date_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[False] = False,
 ) -> dt.date: ...
 @overload
 def date_field(
     *,
     default: dt.date,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[False] = False,
 ) -> dt.date: ...
 @overload
 def date_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[True],
 ) -> dt.date | None: ...
 @overload
 def date_field(
     *,
     default: dt.date | None,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[True],
 ) -> dt.date | None: ...
 def date_field(
     *,
     default: Any = MISSING,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: bool = False,
 ) -> Any:
     """Declare a typed `datetime.date` field on a `@field_schema` dataclass.
 
     Args:
         default: Optional default calendar date value (rejects `datetime`).
-        display_name: Human-readable label shown in UIs.
-        description: Optional help text describing the field.
+        display_name_key: Localization key for the label shown in UIs.
+        description_key: Optional localization key for help text.
         nullable: Whether `None` is a valid value for this field.
 
     Returns:
         A dataclass field descriptor carrying a `DateFieldSpec`.
     """
-    spec = DateFieldSpec(
-        display_name=display_name, description=description, nullable=nullable
-    )
+    name_key, desc_key = _validate_field_keys(display_name_key, description_key)
+    spec = DateFieldSpec(display_name=name_key, description=desc_key, nullable=nullable)
     if default is not MISSING:
         validate_field_value(spec, default)
     return field(default=default, metadata={FIELD_SPEC_KEY: spec})
@@ -391,38 +411,38 @@ def date_field(
 @overload
 def time_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[False] = False,
 ) -> dt.time: ...
 @overload
 def time_field(
     *,
     default: dt.time,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[False] = False,
 ) -> dt.time: ...
 @overload
 def time_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[True],
 ) -> dt.time | None: ...
 @overload
 def time_field(
     *,
     default: dt.time | None,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[True],
 ) -> dt.time | None: ...
 def time_field(
     *,
     default: Any = MISSING,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: bool = False,
 ) -> Any:
     """Declare a typed `datetime.time` field on a `@field_schema` dataclass.
@@ -430,16 +450,15 @@ def time_field(
     Args:
         default: Optional default time-of-day value (or `None` when
             `nullable=True`).
-        display_name: Human-readable label shown in UIs.
-        description: Optional help text describing the field.
+        display_name_key: Localization key for the label shown in UIs.
+        description_key: Optional localization key for help text.
         nullable: Whether `None` is a valid value for this field.
 
     Returns:
         A dataclass field descriptor carrying a `TimeFieldSpec`.
     """
-    spec = TimeFieldSpec(
-        display_name=display_name, description=description, nullable=nullable
-    )
+    name_key, desc_key = _validate_field_keys(display_name_key, description_key)
+    spec = TimeFieldSpec(display_name=name_key, description=desc_key, nullable=nullable)
     if default is not MISSING:
         validate_field_value(spec, default)
     return field(default=default, metadata={FIELD_SPEC_KEY: spec})
@@ -448,38 +467,38 @@ def time_field(
 @overload
 def datetime_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[False] = False,
 ) -> dt.datetime: ...
 @overload
 def datetime_field(
     *,
     default: dt.datetime,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[False] = False,
 ) -> dt.datetime: ...
 @overload
 def datetime_field(
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[True],
 ) -> dt.datetime | None: ...
 @overload
 def datetime_field(
     *,
     default: dt.datetime | None,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[True],
 ) -> dt.datetime | None: ...
 def datetime_field(
     *,
     default: Any = MISSING,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: bool = False,
 ) -> Any:
     """Declare a typed `datetime.datetime` field on a `@field_schema` dataclass.
@@ -487,15 +506,16 @@ def datetime_field(
     Args:
         default: Optional default datetime value (or `None` when
             `nullable=True`).
-        display_name: Human-readable label shown in UIs.
-        description: Optional help text describing the field.
+        display_name_key: Localization key for the label shown in UIs.
+        description_key: Optional localization key for help text.
         nullable: Whether `None` is a valid value for this field.
 
     Returns:
         A dataclass field descriptor carrying a `DatetimeFieldSpec`.
     """
+    name_key, desc_key = _validate_field_keys(display_name_key, description_key)
     spec = DatetimeFieldSpec(
-        display_name=display_name, description=description, nullable=nullable
+        display_name=name_key, description=desc_key, nullable=nullable
     )
     if default is not MISSING:
         validate_field_value(spec, default)
@@ -505,54 +525,53 @@ def datetime_field(
 @overload
 def enum_field[E: Enum](
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[False] = False,
 ) -> E: ...
 @overload
 def enum_field[E: Enum](
     *,
     default: E,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[False] = False,
 ) -> E: ...
 @overload
 def enum_field[E: Enum](
     *,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[True],
 ) -> E | None: ...
 @overload
 def enum_field[E: Enum](
     *,
     default: E | None,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: Literal[True],
 ) -> E | None: ...
 def enum_field(
     *,
     default: Any = MISSING,
-    display_name: str,
-    description: str | None = None,
+    display_name_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
     nullable: bool = False,
 ) -> Any:
     """Declare a typed Enum field on a `@field_schema` dataclass.
 
     Args:
         default: Optional default Enum member (or `None` when `nullable=True`).
-        display_name: Human-readable label shown in UIs.
-        description: Optional help text describing the field.
+        display_name_key: Localization key for the label shown in UIs.
+        description_key: Optional localization key for help text.
         nullable: Whether `None` is a valid value for this field.
 
     Returns:
         A dataclass field descriptor carrying an `EnumFieldSpec`.
     """
-    spec = EnumFieldSpec(
-        display_name=display_name, description=description, nullable=nullable
-    )
+    name_key, desc_key = _validate_field_keys(display_name_key, description_key)
+    spec = EnumFieldSpec(display_name=name_key, description=desc_key, nullable=nullable)
     if default is not MISSING:
         if default is None:
             if not spec.nullable:
@@ -567,9 +586,9 @@ def enum_field(
 @overload
 def choice_field[T: ChoiceValue](
     *,
-    display_name: str,
+    display_name_key: LocalizationKey,
     choices: Sequence[FieldChoice[T]] | ChoiceProvider[T],
-    description: str | None = None,
+    description_key: LocalizationKey | None = None,
     allow_custom: bool = False,
     nullable: Literal[False] = False,
 ) -> T: ...
@@ -577,18 +596,18 @@ def choice_field[T: ChoiceValue](
 def choice_field[T: ChoiceValue](
     *,
     default: T,
-    display_name: str,
+    display_name_key: LocalizationKey,
     choices: Sequence[FieldChoice[T]] | ChoiceProvider[T],
-    description: str | None = None,
+    description_key: LocalizationKey | None = None,
     allow_custom: bool = False,
     nullable: Literal[False] = False,
 ) -> T: ...
 @overload
 def choice_field[T: ChoiceValue](
     *,
-    display_name: str,
+    display_name_key: LocalizationKey,
     choices: Sequence[FieldChoice[T]] | ChoiceProvider[T],
-    description: str | None = None,
+    description_key: LocalizationKey | None = None,
     allow_custom: bool = False,
     nullable: Literal[True],
 ) -> T | None: ...
@@ -596,18 +615,18 @@ def choice_field[T: ChoiceValue](
 def choice_field[T: ChoiceValue](
     *,
     default: T | None,
-    display_name: str,
+    display_name_key: LocalizationKey,
     choices: Sequence[FieldChoice[T]] | ChoiceProvider[T],
-    description: str | None = None,
+    description_key: LocalizationKey | None = None,
     allow_custom: bool = False,
     nullable: Literal[True],
 ) -> T | None: ...
 def choice_field[T: ChoiceValue](  # noqa: PLR0913
     *,
     default: Any = MISSING,
-    display_name: str,
+    display_name_key: LocalizationKey,
     choices: Sequence[FieldChoice[T]] | ChoiceProvider[T],
-    description: str | None = None,
+    description_key: LocalizationKey | None = None,
     allow_custom: bool = False,
     nullable: bool = False,
 ) -> Any:
@@ -615,19 +634,20 @@ def choice_field[T: ChoiceValue](  # noqa: PLR0913
 
     Args:
         default: Optional default choice value (or `None` when `nullable=True`).
-        display_name: Human-readable label shown in UIs.
+        display_name_key: Localization key for the label shown in UIs.
         choices: Static sequence of `FieldChoice` items or a sync/async provider.
-        description: Optional help text describing the field.
+        description_key: Optional localization key for help text.
         allow_custom: Whether values outside the provided choices are allowed.
         nullable: Whether `None` is a valid value for this field.
 
     Returns:
         A dataclass field descriptor carrying a `ChoiceFieldSpec`.
     """
+    name_key, desc_key = _validate_field_keys(display_name_key, description_key)
     spec = ChoiceFieldSpec(
-        display_name=display_name,
+        display_name=name_key,
         choices=choices,
-        description=description,
+        description=desc_key,
         allow_custom=allow_custom,
         nullable=nullable,
     )

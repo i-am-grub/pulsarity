@@ -1,5 +1,6 @@
 import { createI18n, useI18n } from "vue-i18n";
 import { getLocalizationPack, type HttpRequestOptions } from "@/api/http";
+import type { LocalizedText } from "@/protobuf/ui_pb";
 
 export const DEFAULT_LOCALE = "en-us";
 
@@ -133,4 +134,31 @@ export function useLocalizedMessage(): {
 	}
 
 	return { translateMessage };
+}
+
+/**
+ * Resolves a protobuf `LocalizedText` (or plain string) against the active
+ * locale or `"en-us"` fallback, returning the raw key when missing.
+ */
+export function resolveLocalizedText(
+	text: LocalizedText | string | undefined,
+): string {
+	if (text === undefined) {
+		return "";
+	}
+	if (typeof text === "string") {
+		return text;
+	}
+	if (text.value.case === "literal") {
+		return text.value.value;
+	}
+	if (text.value.case === "key") {
+		const key = text.value.value;
+		const path = `messages.${key}`;
+		if (i18n.global.te(path) || i18n.global.te(path, DEFAULT_LOCALE)) {
+			return i18n.global.t(path);
+		}
+		return key;
+	}
+	return "";
 }

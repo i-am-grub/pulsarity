@@ -43,6 +43,7 @@ from pulsarity._core.fields import (
     validate_field_value,
     validate_schema_values,
 )
+from pulsarity._core.localization import LocalizationKey
 from pulsarity.api.fields import bool_field as api_bool_field
 from pulsarity.api.fields import field_schema as api_field_schema
 from pulsarity.api.fields import int_field as api_int_field
@@ -74,25 +75,35 @@ async def _async_ports() -> tuple[FieldChoice[str], ...]:
 
 @field_schema
 class _BaseSchema(FieldSchema):
-    enabled: bool = bool_field(default=True, display_name="Enabled")
+    enabled: bool = bool_field(
+        default=True, display_name_key=LocalizationKey("enabled")
+    )
 
 
 @field_schema
 class _FullSchema(_BaseSchema):
-    port: str = str_field(display_name="Port", max_length=32)
+    port: str = str_field(display_name_key=LocalizationKey("port"), max_length=32)
     baud: int = choice_field(
         default=115200,
-        display_name="Baud Rate",
+        display_name_key=LocalizationKey("baud_rate"),
         choices=(
             FieldChoice("57600", 57600),
             FieldChoice("115200", 115200),
         ),
     )
-    retries: int = int_field(default=2, display_name="Retries", min=0, max=10, step=2)
-    gain: float = float_field(
-        default=1.5, display_name="Gain", min=0.0, max=5.0, step=0.5
+    retries: int = int_field(
+        default=2, display_name_key=LocalizationKey("retries"), min=0, max=10, step=2
     )
-    band: _Band = enum_field(default=_Band.RACE, display_name="Band")
+    gain: float = float_field(
+        default=1.5,
+        display_name_key=LocalizationKey("gain"),
+        min=0.0,
+        max=5.0,
+        step=0.5,
+    )
+    band: _Band = enum_field(
+        default=_Band.RACE, display_name_key=LocalizationKey("band")
+    )
 
 
 def test_field_schema_frozen_slotted_kw_only_and_inheritance() -> None:
@@ -171,59 +182,79 @@ def _untyped(value: object) -> Any:
             id="empty-choice-label",
         ),
         pytest.param(
-            lambda: bool_field(display_name="   "),
+            lambda: BoolFieldSpec(display_name="   "),
             id="blank-display-name",
         ),
         pytest.param(
-            lambda: bool_field(display_name="Flag", default=_untyped(1)),
+            lambda: bool_field(display_name_key=_untyped("plain")),
+            id="non-localization-key-display-name",
+        ),
+        pytest.param(
+            lambda: bool_field(
+                display_name_key=LocalizationKey("flag"), default=_untyped(1)
+            ),
             id="bool-default-int",
         ),
         pytest.param(
-            lambda: int_field(display_name="Count", min=True),
+            lambda: int_field(display_name_key=LocalizationKey("count"), min=True),
             id="int-min-bool",
         ),
         pytest.param(
-            lambda: int_field(display_name="Count", min=10, max=5),
+            lambda: int_field(display_name_key=LocalizationKey("count"), min=10, max=5),
             id="int-min-gt-max",
         ),
         pytest.param(
-            lambda: int_field(display_name="Count", step=0),
+            lambda: int_field(display_name_key=LocalizationKey("count"), step=0),
             id="int-step-zero",
         ),
         pytest.param(
-            lambda: int_field(display_name="Count", default=11, max=10),
+            lambda: int_field(
+                display_name_key=LocalizationKey("count"), default=11, max=10
+            ),
             id="int-default-gt-max",
         ),
         pytest.param(
-            lambda: float_field(display_name="Gain", min=float("nan")),
+            lambda: float_field(
+                display_name_key=LocalizationKey("gain"), min=float("nan")
+            ),
             id="float-nan-min",
         ),
         pytest.param(
-            lambda: float_field(display_name="Gain", min=2.0, max=1.0),
+            lambda: float_field(
+                display_name_key=LocalizationKey("gain"), min=2.0, max=1.0
+            ),
             id="float-min-gt-max",
         ),
         pytest.param(
-            lambda: float_field(display_name="Gain", step=-0.5),
+            lambda: float_field(display_name_key=LocalizationKey("gain"), step=-0.5),
             id="float-negative-step",
         ),
         pytest.param(
-            lambda: float_field(display_name="Gain", default=float("inf")),
+            lambda: float_field(
+                display_name_key=LocalizationKey("gain"), default=float("inf")
+            ),
             id="float-inf-default",
         ),
         pytest.param(
-            lambda: str_field(display_name="Name", max_length=-1),
+            lambda: str_field(display_name_key=LocalizationKey("name"), max_length=-1),
             id="str-negative-max-length",
         ),
         pytest.param(
-            lambda: str_field(display_name="Name", max_length=True),
+            lambda: str_field(
+                display_name_key=LocalizationKey("name"), max_length=True
+            ),
             id="str-bool-max-length",
         ),
         pytest.param(
-            lambda: str_field(display_name="Name", default="abcd", max_length=3),
+            lambda: str_field(
+                display_name_key=LocalizationKey("name"), default="abcd", max_length=3
+            ),
             id="str-default-too-long",
         ),
         pytest.param(
-            lambda: enum_field(display_name="Band", default=_untyped("R")),
+            lambda: enum_field(
+                display_name_key=LocalizationKey("band"), default=_untyped("R")
+            ),
             id="enum-default-not-enum",
         ),
         pytest.param(
@@ -250,16 +281,20 @@ def _untyped(value: object) -> Any:
             id="choice-non-bool-allow-custom",
         ),
         pytest.param(
-            lambda: int_field(display_name="Level", min=0, use_slider=True),
+            lambda: int_field(
+                display_name_key=LocalizationKey("level"), min=0, use_slider=True
+            ),
             id="int-slider-missing-max",
         ),
         pytest.param(
-            lambda: int_field(display_name="Level", max=10, use_slider=True),
+            lambda: int_field(
+                display_name_key=LocalizationKey("level"), max=10, use_slider=True
+            ),
             id="int-slider-missing-min",
         ),
         pytest.param(
             lambda: int_field(
-                display_name="Level",
+                display_name_key=LocalizationKey("level"),
                 min=0,
                 max=10,
                 use_slider=_untyped(1),
@@ -267,37 +302,41 @@ def _untyped(value: object) -> Any:
             id="int-slider-non-bool",
         ),
         pytest.param(
-            lambda: float_field(display_name="Gain", min=0.0, use_slider=True),
+            lambda: float_field(
+                display_name_key=LocalizationKey("gain"), min=0.0, use_slider=True
+            ),
             id="float-slider-missing-max",
         ),
         pytest.param(
-            lambda: float_field(display_name="Gain", max=1.0, use_slider=True),
+            lambda: float_field(
+                display_name_key=LocalizationKey("gain"), max=1.0, use_slider=True
+            ),
             id="float-slider-missing-min",
         ),
         pytest.param(
             lambda: str_field(
-                display_name="Email",
+                display_name_key=LocalizationKey("email"),
                 text_format=_untyped("email"),
             ),
             id="str-invalid-text-format",
         ),
         pytest.param(
             lambda: date_field(
-                display_name="Day",
+                display_name_key=LocalizationKey("day"),
                 default=dt.datetime(2026, 6, 15, tzinfo=dt.UTC),
             ),
             id="date-default-rejects-datetime",
         ),
         pytest.param(
             lambda: time_field(
-                display_name="Start",
+                display_name_key=LocalizationKey("start"),
                 default=_untyped("12:00"),
             ),
             id="time-default-rejects-str",
         ),
         pytest.param(
             lambda: datetime_field(
-                display_name="When",
+                display_name_key=LocalizationKey("when"),
                 default=_untyped(dt.date(2026, 6, 15)),
             ),
             id="datetime-default-rejects-date",
@@ -318,20 +357,20 @@ def test_field_schema_rejects_annotation_mismatches_and_bad_choice_types() -> No
 
         @field_schema
         class _WrongInt(FieldSchema):
-            x: str = int_field(display_name="X")  # type: ignore[assignment]
+            x: str = int_field(display_name_key=LocalizationKey("x"))  # type: ignore[assignment]
 
     with pytest.raises(TypeError, match="Enum subclass"):
 
         @field_schema
         class _WrongEnum(FieldSchema):
-            x: str = enum_field(display_name="X")  # type: ignore[assignment]
+            x: str = enum_field(display_name_key=LocalizationKey("x"))  # type: ignore[assignment]
 
     with pytest.raises(TypeError, match="str, int, or float"):
 
         @field_schema
         class _WrongChoiceAnn(FieldSchema):
             x: bool = choice_field(  # type: ignore[type-var]
-                display_name="X",
+                display_name_key=LocalizationKey("x"),
                 choices=(FieldChoice("Yes", True),),  # type: ignore[arg-type]
             )
 
@@ -340,7 +379,7 @@ def test_field_schema_rejects_annotation_mismatches_and_bad_choice_types() -> No
         @field_schema
         class _WrongStaticChoiceValue(FieldSchema):
             x: int = choice_field(
-                display_name="X",
+                display_name_key=LocalizationKey("x"),
                 choices=(FieldChoice("Bad", True),),  # type: ignore[arg-type]
             )
 
@@ -350,7 +389,7 @@ def test_field_schema_rejects_annotation_mismatches_and_bad_choice_types() -> No
         class _DefaultNotInChoices(FieldSchema):
             x: int = choice_field(
                 default=99,
-                display_name="X",
+                display_name_key=LocalizationKey("x"),
                 choices=(FieldChoice("One", 1),),
             )
 
@@ -600,10 +639,14 @@ async def test_resolve_and_validate_dynamic_choices() -> None:
 
     @field_schema
     class _PortSchema(FieldSchema):
-        sync_port: str = choice_field(display_name="Sync Port", choices=_sync_ports)
-        async_port: str = choice_field(display_name="Async Port", choices=_async_ports)
+        sync_port: str = choice_field(
+            display_name_key=LocalizationKey("sync_port"), choices=_sync_ports
+        )
+        async_port: str = choice_field(
+            display_name_key=LocalizationKey("async_port"), choices=_async_ports
+        )
         custom_port: str = choice_field(
-            display_name="Custom Port",
+            display_name_key=LocalizationKey("custom_port"),
             choices=_async_ports,
             allow_custom=True,
         )
@@ -712,12 +755,16 @@ def test_field_schema_local_enum_and_explicit_defaults() -> None:
 
     @field_schema
     class _LocalSchema(FieldSchema):
-        req_flag: bool = bool_field(display_name="Req Flag")
-        req_label: str = str_field(display_name="Req Label")
-        req_gain: float = float_field(display_name="Req Gain")
-        flag: bool = bool_field(default=False, display_name="Flag")
-        label: str = str_field(default="ok", display_name="Label", max_length=4)
-        mode: _LocalMode = enum_field(default=_LocalMode.FAST, display_name="Mode")
+        req_flag: bool = bool_field(display_name_key=LocalizationKey("req_flag"))
+        req_label: str = str_field(display_name_key=LocalizationKey("req_label"))
+        req_gain: float = float_field(display_name_key=LocalizationKey("req_gain"))
+        flag: bool = bool_field(default=False, display_name_key=LocalizationKey("flag"))
+        label: str = str_field(
+            default="ok", display_name_key=LocalizationKey("label"), max_length=4
+        )
+        mode: _LocalMode = enum_field(
+            default=_LocalMode.FAST, display_name_key=LocalizationKey("mode")
+        )
 
     inst = _LocalSchema(req_flag=True, req_label="hi", req_gain=1.2)
     assert inst.req_flag is True
@@ -755,30 +802,41 @@ def test_temporal_slider_and_text_format_field_schema() -> None:
 
     @field_schema
     class _EventMetaSchema(FieldSchema):
-        req_date: dt.date = date_field(display_name="Required Date")
-        req_time: dt.time = time_field(display_name="Required Time")
-        req_datetime: dt.datetime = datetime_field(display_name="Required Datetime")
+        req_date: dt.date = date_field(
+            display_name_key=LocalizationKey("required_date")
+        )
+        req_time: dt.time = time_field(
+            display_name_key=LocalizationKey("required_time")
+        )
+        req_datetime: dt.datetime = datetime_field(
+            display_name_key=LocalizationKey("required_datetime")
+        )
         event_date: dt.date = date_field(
-            default=dt.date(2026, 7, 4), display_name="Event Date"
+            default=dt.date(2026, 7, 4), display_name_key=LocalizationKey("event_date")
         )
         start_time: dt.time = time_field(
-            default=dt.time(8, 30, 0), display_name="Start Time"
+            default=dt.time(8, 30, 0), display_name_key=LocalizationKey("start_time")
         )
         published_at: dt.datetime = datetime_field(
             default=dt.datetime(2026, 7, 4, 8, 30, tzinfo=dt.UTC),
-            display_name="Published At",
+            display_name_key=LocalizationKey("published_at"),
         )
         contact_email: str = str_field(
             default="race@example.com",
-            display_name="Contact Email",
+            display_name_key=LocalizationKey("contact_email"),
             text_format=TextFormat.EMAIL,
         )
         volume: int = int_field(
-            default=50, display_name="Volume", min=0, max=100, step=5, use_slider=True
+            default=50,
+            display_name_key=LocalizationKey("volume"),
+            min=0,
+            max=100,
+            step=5,
+            use_slider=True,
         )
         sensitivity: float = float_field(
             default=0.5,
-            display_name="Sensitivity",
+            display_name_key=LocalizationKey("sensitivity"),
             min=0.0,
             max=1.0,
             step=0.1,
@@ -811,7 +869,7 @@ def test_temporal_slider_and_text_format_field_schema() -> None:
 
         @field_schema
         class _BadDateAnn(FieldSchema):
-            day: str = date_field(display_name="Day")  # type: ignore[assignment]
+            day: str = date_field(display_name_key=LocalizationKey("day"))  # type: ignore[assignment]
 
 
 def test_public_api_fields_dataclass_transform() -> None:
@@ -819,8 +877,10 @@ def test_public_api_fields_dataclass_transform() -> None:
 
     @api_field_schema
     class _ApiSchema(RulesetCustomFields):
-        enabled: bool = api_bool_field(default=True, display_name="Enabled")
-        count: int = api_int_field(display_name="Count", min=1)
+        enabled: bool = api_bool_field(
+            default=True, display_name_key=LocalizationKey("enabled")
+        )
+        count: int = api_int_field(display_name_key=LocalizationKey("count"), min=1)
 
     instance = _ApiSchema(count=3)
     assert instance.enabled is True
@@ -848,19 +908,35 @@ def test_serialize_and_deserialize_field_and_schema_values() -> None:
 
     @field_schema
     class _PersistSchema(FieldSchema):
-        flag: bool = bool_field(default=True, display_name="Flag")
-        count: int = int_field(default=5, display_name="Count", min=1, max=10)
-        gain: float = float_field(default=1.5, display_name="Gain", min=0.0)
-        label: str = str_field(default="ok", display_name="Label", max_length=10)
-        day: dt.date = date_field(default=dt.date(2026, 7, 4), display_name="Day")
-        at: dt.time = time_field(default=dt.time(9, 0), display_name="At")
+        flag: bool = bool_field(default=True, display_name_key=LocalizationKey("flag"))
+        count: int = int_field(
+            default=5, display_name_key=LocalizationKey("count"), min=1, max=10
+        )
+        gain: float = float_field(
+            default=1.5, display_name_key=LocalizationKey("gain"), min=0.0
+        )
+        label: str = str_field(
+            default="ok", display_name_key=LocalizationKey("label"), max_length=10
+        )
+        day: dt.date = date_field(
+            default=dt.date(2026, 7, 4), display_name_key=LocalizationKey("day")
+        )
+        at: dt.time = time_field(
+            default=dt.time(9, 0), display_name_key=LocalizationKey("at")
+        )
         stamp: dt.datetime = datetime_field(
             default=dt.datetime(2026, 7, 4, 9, 0, tzinfo=dt.UTC),
-            display_name="Stamp",
+            display_name_key=LocalizationKey("stamp"),
         )
-        band: _Band = enum_field(default=_Band.RACE, display_name="Band")
-        int_mode: _IntMode = enum_field(default=_IntMode.ONE, display_name="Int Mode")
-        str_mode: _StrMode = enum_field(default=_StrMode.FAST, display_name="Str Mode")
+        band: _Band = enum_field(
+            default=_Band.RACE, display_name_key=LocalizationKey("band")
+        )
+        int_mode: _IntMode = enum_field(
+            default=_IntMode.ONE, display_name_key=LocalizationKey("int_mode")
+        )
+        str_mode: _StrMode = enum_field(
+            default=_StrMode.FAST, display_name_key=LocalizationKey("str_mode")
+        )
 
     # serialize_field_value handles primitives, Enums, nested Enums, and rejects invalid
     assert serialize_field_value(True) is True
@@ -953,30 +1029,41 @@ def test_nullable_fields_across_specifiers_and_runtime() -> None:
     @field_schema
     class _NullableSchema(FieldSchema):
         flag: Annotated[bool | None, "meta"] = bool_field(
-            default=None, display_name="Flag", nullable=True
+            default=None, display_name_key=LocalizationKey("flag"), nullable=True
         )
         count: int | None = int_field(
-            default=None, display_name="Count", min=1, nullable=True
+            default=None,
+            display_name_key=LocalizationKey("count"),
+            min=1,
+            nullable=True,
         )
         gain: float | None = float_field(
-            default=None, display_name="Gain", min=0.0, nullable=True
+            default=None,
+            display_name_key=LocalizationKey("gain"),
+            min=0.0,
+            nullable=True,
         )
         label: str | None = str_field(
-            default=None, display_name="Label", max_length=10, nullable=True
+            default=None,
+            display_name_key=LocalizationKey("label"),
+            max_length=10,
+            nullable=True,
         )
         day: dt.date | None = date_field(
-            default=None, display_name="Day", nullable=True
+            default=None, display_name_key=LocalizationKey("day"), nullable=True
         )
-        at: dt.time | None = time_field(default=None, display_name="At", nullable=True)
+        at: dt.time | None = time_field(
+            default=None, display_name_key=LocalizationKey("at"), nullable=True
+        )
         stamp: dt.datetime | None = datetime_field(
-            default=None, display_name="Stamp", nullable=True
+            default=None, display_name_key=LocalizationKey("stamp"), nullable=True
         )
         band: _Band | None = enum_field(
-            default=None, display_name="Band", nullable=True
+            default=None, display_name_key=LocalizationKey("band"), nullable=True
         )
         choice: str | None = choice_field(
             default=None,
-            display_name="Choice",
+            display_name_key=LocalizationKey("choice"),
             choices=(FieldChoice("A", "a"),),
             nullable=True,
         )
@@ -1019,10 +1106,12 @@ def test_nullable_fields_across_specifiers_and_runtime() -> None:
 
         @field_schema
         class _BadNullableAnn(FieldSchema):
-            x: int = int_field(default=None, display_name="X", nullable=True)  # ty: ignore[invalid-assignment]
+            x: int = int_field(
+                default=None, display_name_key=LocalizationKey("x"), nullable=True
+            )  # ty: ignore[invalid-assignment]
 
     with pytest.raises(TypeError, match="nullable=False and cannot be annotated"):
 
         @field_schema
         class _BadNonNullableAnn(FieldSchema):
-            x: int | None = int_field(default=1, display_name="X")
+            x: int | None = int_field(default=1, display_name_key=LocalizationKey("x"))

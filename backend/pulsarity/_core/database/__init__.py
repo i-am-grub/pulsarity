@@ -16,7 +16,7 @@ from pulsarity._core.database.role import Role
 from pulsarity._core.database.round import Round, RoundAttribute
 from pulsarity._core.database.signal import SignalHistory
 from pulsarity._core.database.slot import Slot, SlotAttribute
-from pulsarity._core.database.system_attr import SystemAttribute
+from pulsarity._core.database.system_setting import SystemSetting
 from pulsarity._core.database.user import User
 
 __all__ = [
@@ -41,8 +41,8 @@ __all__ = [
     "SignalHistory",
     "Slot",
     "SlotAttribute",
-    "SystemAttribute",
     "SystemPerms",
+    "SystemSetting",
     "User",
 ]
 

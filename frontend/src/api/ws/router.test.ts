@@ -54,7 +54,11 @@ describe("routeWebsocketEvent", () => {
 						elementId: 42,
 						field: {
 							case: "markdown",
-							value: { elementId: 42, visible: true, text: "Live" },
+							value: {
+								elementId: 42,
+								visible: true,
+								text: { value: { case: "literal", value: "Live" } },
+							},
 						},
 					},
 				},
@@ -70,7 +74,10 @@ describe("routeWebsocketEvent", () => {
 			}),
 		);
 
-		expect(store.markdownFields.get(42)?.text).toBe("Live");
+		expect(store.markdownFields.get(42)?.text?.value).toStrictEqual({
+			case: "literal",
+			value: "Live",
+		});
 		expect(store.elementTreeMapping.get("timers")).toStrictEqual([7]);
 	});
 

@@ -6,7 +6,7 @@ import itertools
 import logging
 from importlib.resources import files
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -19,7 +19,10 @@ from tortoise.contrib.starlette import register_tortoise
 
 from pulsarity import _native
 from pulsarity._core import ctx, database
+from pulsarity._core.database.field_stores import EntityTarget
 from pulsarity._core.events.server import ServerShutdown, ServerStartup, SystemHeartBeat
+from pulsarity._core.fields import get_field_specs
+from pulsarity._core.localization import LocalizationKey
 from pulsarity._core.utils import config
 from pulsarity._core.webserver import routes, websockets
 from pulsarity._core.webserver._auth import PulsarityAuthBackend
@@ -197,73 +200,83 @@ async def lifespan(_app: Starlette):
     logger.info("Application shutdown completed")
 
 
+def _warn_if_missing_key(
+    owner: str, key_name: str, key: LocalizationKey | None
+) -> None:
+    """Log a warning when `key` is set and missing from the `en-us` pack."""
+    if key is not None and not ctx.localization_registry.has_default_message(key):
+        logger.warning(
+            "%s references missing en-us %s '%s'",
+            owner,
+            key_name,
+            key.qualified,
+        )
+
+
+def _warn_missing_schema_keys(owner: str, schema: type[Any]) -> None:
+    """Log warnings for `@field_schema` fields missing `en-us` keys."""
+    for field_name, spec in get_field_specs(schema).items():
+        field_owner = f"{owner} field '{field_name}'"
+
+        if isinstance(spec.display_name, LocalizationKey):
+            _warn_if_missing_key(field_owner, "display_name_key", spec.display_name)
+
+        if isinstance(spec.description, LocalizationKey):
+            _warn_if_missing_key(field_owner, "description_key", spec.description)
+
+
 def _warn_missing_localization_keys() -> None:
-    """Log warnings for registered rulesets or timers missing `en-us` keys."""
+    """Log warnings for registered rulesets, timers, schemas, or pages."""
     for ruleset in ctx.ruleset_registry.list_registered():
         meta = ruleset.__meta__
-
-        if not ctx.localization_registry.has_default_message(meta.display_name_key):
-            logger.warning(
-                "Ruleset '%s' references missing en-us display_name_key '%s'",
-                meta.uid,
-                meta.display_name_key.qualified,
-            )
-
-        if (
-            meta.description_key is not None
-            and not ctx.localization_registry.has_default_message(meta.description_key)
-        ):
-            logger.warning(
-                "Ruleset '%s' references missing en-us description_key '%s'",
-                meta.uid,
-                meta.description_key.qualified,
-            )
+        owner = f"Ruleset '{meta.uid}'"
+        _warn_if_missing_key(owner, "display_name_key", meta.display_name_key)
+        _warn_if_missing_key(owner, "description_key", meta.description_key)
+        _warn_missing_schema_keys(owner, meta.fields)
 
     for spec in ctx.timer_registry.list_registered():
         meta = spec.meta
+        owner = f"Timer '{meta.uid}'"
+        _warn_if_missing_key(owner, "display_name_key", meta.display_name_key)
+        _warn_if_missing_key(owner, "description_key", meta.description_key)
+        _warn_missing_schema_keys(f"{owner} config", meta.config_fields)
+        _warn_missing_schema_keys(f"{owner} settings", meta.timer_settings)
+        _warn_missing_schema_keys(f"{owner} node", meta.node_settings)
 
-        if not ctx.localization_registry.has_default_message(meta.display_name_key):
-            logger.warning(
-                "Timer '%s' references missing en-us display_name_key '%s'",
-                meta.uid,
-                meta.display_name_key.qualified,
+        for action in (*spec.timer_actions.values(), *spec.node_actions.values()):
+            action_owner = f"{owner} action '{action.uid}'"
+            _warn_if_missing_key(
+                action_owner, "display_name_key", action.display_name_key
             )
-
-        if (
-            meta.description_key is not None
-            and not ctx.localization_registry.has_default_message(meta.description_key)
-        ):
-            logger.warning(
-                "Timer '%s' references missing en-us description_key '%s'",
-                meta.uid,
-                meta.description_key.qualified,
+            _warn_if_missing_key(
+                action_owner, "description_key", action.description_key
             )
 
     for perm_spec in ctx.permission_registry.specs.values():
-        if not ctx.localization_registry.has_default_message(perm_spec.label_key):
-            logger.warning(
-                "Permission '%s' references missing en-us label_key '%s'",
-                perm_spec.key,
-                perm_spec.label_key.qualified,
+        perm_owner = f"Permission '{perm_spec.key}'"
+        _warn_if_missing_key(perm_owner, "label_key", perm_spec.label_key)
+        _warn_if_missing_key(perm_owner, "description_key", perm_spec.description_key)
+
+    for sys_info in ctx.field_registry.list_system_schemas():
+        _warn_missing_schema_keys(
+            f"SystemSettings '{sys_info.namespace}'", sys_info.schema
+        )
+
+    for target in EntityTarget:
+        for ent_info in ctx.field_registry.list_entity_schemas(target):
+            _warn_missing_schema_keys(
+                f"EntityFields ({target}, '{ent_info.namespace}')", ent_info.schema
             )
 
-        if (
-            perm_spec.description_key is not None
-            and not ctx.localization_registry.has_default_message(
-                perm_spec.description_key
-            )
-        ):
-            logger.warning(
-                "Permission '%s' references missing en-us description_key '%s'",
-                perm_spec.key,
-                perm_spec.description_key.qualified,
-            )
+    for page in ctx.ui_registry.pages:
+        _warn_if_missing_key(f"UIPage '{page.name}'", "title_key", page.title_key)
 
 
 async def server_starup_workflow() -> None:
     """Startup workflow."""
     _native.import_all_submodules()
     await database.sync_permissions()
+    await ctx.ui_registry.hydrate_pending_bindings()
     ctx.timer_manager.start()
     await ctx.event_broker.trigger(ServerStartup())
     _warn_missing_localization_keys()

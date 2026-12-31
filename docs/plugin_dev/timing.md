@@ -65,38 +65,56 @@ async def list_serial_ports() -> tuple[FieldChoice[str], ...]:
     return tuple(FieldChoice(p.device, p.device) for p in ports)
 
 
-@field_schema
-class SerialConfig(TimerConfig):
-    port: str = choice_field(
-        display_name="Serial Port",
-        choices=list_serial_ports,
-        allow_custom=True,
-    )
-    baud_rate: int = int_field(default=115200, display_name="Baud Rate", min=9600)
-
-
-@field_schema
-class ExampleTimerSettings(TimerSettings):
-    min_lap_ms: int = int_field(default=3000, display_name="Minimum Lap (ms)", min=0)
-
-
-@field_schema
-class ExampleNodeSettings(NodeSettings):
-    frequency: int = int_field(
-        default=5800, display_name="Frequency (MHz)", min=5300, max=5950
-    )
-    active: bool = bool_field(default=True, display_name="Active")
-
-
 l10n = register_localizations(
     "example_plugin",
     en_us=LocalizationPack(
         messages={
+            "serial_port": "Serial Port",
+            "baud_rate": "Baud Rate",
+            "min_lap": "Minimum Lap (ms)",
+            "frequency": "Frequency (MHz)",
+            "active": "Active",
+            "calibrate_all": "Calibrate All",
+            "calibrate_node": "Calibrate Node",
             "serial_timer_name": "Example Serial Timer",
             "serial_timer_desc": "Connects to a serial timing device.",
         },
     ),
 )
+
+
+@field_schema
+class SerialConfig(TimerConfig):
+    port: str = choice_field(
+        display_name_key=l10n.key("serial_port"),
+        choices=list_serial_ports,
+        allow_custom=True,
+    )
+    baud_rate: int = int_field(
+        default=115200,
+        display_name_key=l10n.key("baud_rate"),
+        min=9600,
+    )
+
+
+@field_schema
+class ExampleTimerSettings(TimerSettings):
+    min_lap_ms: int = int_field(
+        default=3000,
+        display_name_key=l10n.key("min_lap"),
+        min=0,
+    )
+
+
+@field_schema
+class ExampleNodeSettings(NodeSettings):
+    frequency: int = int_field(
+        default=5800,
+        display_name_key=l10n.key("frequency"),
+        min=5300,
+        max=5950,
+    )
+    active: bool = bool_field(default=True, display_name_key=l10n.key("active"))
 
 
 @register_timer
@@ -149,9 +167,9 @@ class ExampleTimer:
     ) -> None:
         self._nodes[node_index] = settings
 
-    @timer_action(uid="calibrate", display_name="Calibrate All")
+    @timer_action(uid="calibrate", display_name_key=l10n.key("calibrate_all"))
     async def calibrate_all(self) -> None: ...
 
-    @node_action(uid="calibrate", display_name="Calibrate Node")
+    @node_action(uid="calibrate", display_name_key=l10n.key("calibrate_node"))
     async def calibrate_node(self, node_index: int) -> None: ...
 ```

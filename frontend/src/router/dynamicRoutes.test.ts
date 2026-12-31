@@ -218,6 +218,35 @@ describe("createDynamicRouteManager", () => {
 		await manager.loadDynamicRoutes();
 
 		expect(router.hasRoute("temp_page")).toBe(false);
+	});
+
+	it("maps UIPage.title key and literal onto dynamic route meta", async () => {
+		const { create } = await import("@bufbuild/protobuf");
+		const { LocalizedTextSchema } = await import("@/protobuf/ui_pb");
+		const router = createTestRouter();
+		const manager = createDynamicRouteManager(router);
+
+		mockedGetPages.mockResolvedValueOnce([
+			makePage({
+				name: "keyed_page",
+				title: create(LocalizedTextSchema, {
+					value: { case: "key", value: "ext:title" },
+				}),
+			}),
+			makePage({
+				name: "lit_page",
+				title: create(LocalizedTextSchema, {
+					value: { case: "literal", value: "Literal Title" },
+				}),
+			}),
+		]);
+
+		await manager.loadDynamicRoutes();
+
+		const keyed = router.getRoutes().find((r) => r.name === "keyed_page");
+		const lit = router.getRoutes().find((r) => r.name === "lit_page");
+		expect(keyed?.meta.titleKey).toBe("messages.ext:title");
+		expect(lit?.meta.title).toBe("Literal Title");
 		expect(router.hasRoute("home")).toBe(true);
 		expect(router.hasRoute("home_overview")).toBe(true);
 	});
