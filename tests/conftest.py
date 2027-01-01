@@ -19,11 +19,11 @@ from pulsarity._core.database import (
     User,
     setup_default_objects,
 )
-from pulsarity._core.database import user as user_mod
 from pulsarity._core.database.field_stores import FieldStoreRegistry
-from pulsarity._core.database.permission import PermissionRegistry
+from pulsarity._core.database.system import user as user_mod
 from pulsarity._core.events import EventBroker
 from pulsarity._core.localization import LocalizationRegistry
+from pulsarity._core.permission import PermissionRegistry
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RulesetRegistry
 from pulsarity._core.timing_interface.registry import TimerRegistry
@@ -122,11 +122,11 @@ async def _database_init() -> AsyncGenerator[None]:
             },
             "apps": {
                 "system": {
-                    "models": ["pulsarity._core.database"],
+                    "models": ["pulsarity._core.database.system"],
                     "default_connection": "system",
                 },
                 "event": {
-                    "models": ["pulsarity._core.database"],
+                    "models": ["pulsarity._core.database.event"],
                     "default_connection": "event",
                 },
             },

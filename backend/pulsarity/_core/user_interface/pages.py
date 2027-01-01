@@ -8,8 +8,8 @@ from pulsarity._core import ctx
 from pulsarity._core.fields import validate_localization_key
 
 if TYPE_CHECKING:
-    from pulsarity._core.database.permission import SystemPerms
     from pulsarity._core.localization import LocalizationKey
+    from pulsarity._core.permission import SystemPerms
 
 _PAGE_NAME_RE: Final = re.compile(r"[A-Za-z0-9._~-]+")
 

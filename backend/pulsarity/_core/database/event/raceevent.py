@@ -18,7 +18,7 @@ from pulsarity._core.database._base import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from pulsarity._core.database.raceclass import RaceClass
+    from pulsarity._core.database.event.raceclass import RaceClass
 
 
 class RaceEventAttribute(EntityAttributeBase, PulsarityMessageBase):

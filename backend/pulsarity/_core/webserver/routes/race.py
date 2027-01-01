@@ -3,12 +3,12 @@
 from starlette.responses import Response
 from starlette.routing import BaseRoute, Route
 
-from pulsarity._core.database.heat import Heat
-from pulsarity._core.database.permission import SystemPerms
-from pulsarity._core.database.pilot import Pilot
-from pulsarity._core.database.raceclass import RaceClass
-from pulsarity._core.database.raceevent import RaceEvent
-from pulsarity._core.database.round import Round
+from pulsarity._core.database.event.heat import Heat
+from pulsarity._core.database.event.pilot import Pilot
+from pulsarity._core.database.event.raceclass import RaceClass
+from pulsarity._core.database.event.raceevent import RaceEvent
+from pulsarity._core.database.event.round import Round
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes._models import LookupParams, PaginationParams
 from pulsarity._core.webserver.routes._wrapper import ProtobufResponse, endpoint

@@ -17,7 +17,7 @@ from pulsarity._core._protobuf.websocket_pb2 import (
 if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
 
-    from pulsarity._core.database.permission import SystemPerms
+    from pulsarity._core.permission import SystemPerms
 
 server_evt_registry: dict[EventID, type[ServerEventData]] = {}
 client_evt_registry: dict[EventID, type[ClientEventData]] = {}

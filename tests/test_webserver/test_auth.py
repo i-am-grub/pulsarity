@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
-from pulsarity._core.database import Role, SystemPerms, User
-from pulsarity._core.database import user as user_mod
-from pulsarity._core.database.role import SYSTEM_ADMIN_ROLE, UNAUTHENTICATED_ROLE
+from pulsarity._core.database import Role, User
+from pulsarity._core.database.system import user as user_mod
+from pulsarity._core.database.system.role import SYSTEM_ADMIN_ROLE, UNAUTHENTICATED_ROLE
 from pulsarity._core.localization import LocalizationKey
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.utils import config as config_mod
 from pulsarity._core.utils.asyncio import (
     compute_pool_worker_count,

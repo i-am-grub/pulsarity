@@ -51,8 +51,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from httpx2 import AsyncClient
-    from pulsarity._core.database.permission import SystemPerms
     from pulsarity._core.fields import FieldValue
+    from pulsarity._core.permission import SystemPerms
     from pulsarity._core.timing_interface.timer_interface import FullLapData
 
 _PB_HEADER = {"Content-Type": "application/x-protobuf"}

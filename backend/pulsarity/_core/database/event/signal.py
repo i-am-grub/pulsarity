@@ -10,7 +10,7 @@ from pulsarity._core._protobuf import database_pb2
 from pulsarity._core.database._base import ProtobufField, PulsarityBase
 
 if TYPE_CHECKING:
-    from pulsarity._core.database.slot import Slot
+    from pulsarity._core.database.event.slot import Slot
 
 
 class SignalHistory(PulsarityBase):

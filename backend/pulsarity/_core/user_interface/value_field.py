@@ -60,8 +60,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
     from collections.abc import Set as AbstractSet
 
-    from pulsarity._core.database.permission import SystemPerms
     from pulsarity._core.fields import FieldSpec, FieldValue
+    from pulsarity._core.permission import SystemPerms
     from pulsarity._core.user_interface.elements import SyncOrAsyncCallback
 
 

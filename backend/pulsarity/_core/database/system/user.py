@@ -22,7 +22,7 @@ from tortoise.models import Model
 
 from pulsarity._core import ctx
 from pulsarity._core.database._base import PulsarityBase
-from pulsarity._core.database.role import (
+from pulsarity._core.database.system.role import (
     SYSTEM_ADMIN_ROLE,
     UNAUTHENTICATED_ROLE,
     Role,

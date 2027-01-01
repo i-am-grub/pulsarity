@@ -8,14 +8,14 @@ from tortoise.transactions import in_transaction
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
-from pulsarity._core.database.permission import SystemPerms
-from pulsarity._core.database.raceformat import RaceFormat, RulesetField
+from pulsarity._core.database.event.raceformat import RaceFormat, RulesetField
 from pulsarity._core.fields import (
     deserialize_schema_values,
     has_dynamic_choices,
     resolve_schema_choices,
     serialize_schema_values,
 )
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.user_interface.projection import SchemaFormProjection
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes._models import (

@@ -17,8 +17,8 @@ from pulsarity._core.database._base import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from pulsarity._core.database.round import Round
-    from pulsarity._core.database.slot import Slot
+    from pulsarity._core.database.event.round import Round
+    from pulsarity._core.database.event.slot import Slot
 
 
 class HeatAttribute(EntityAttributeBase, PulsarityMessageBase):

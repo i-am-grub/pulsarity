@@ -66,8 +66,8 @@ from pulsarity._core.user_interface.value_field import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from pulsarity._core.database.permission import SystemPerms
     from pulsarity._core.localization import LocalizationKey
+    from pulsarity._core.permission import SystemPerms
     from pulsarity._core.user_interface.elements import SyncOrAsyncCallback
 
 

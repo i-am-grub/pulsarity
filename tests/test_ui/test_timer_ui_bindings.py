@@ -13,7 +13,6 @@ from pulsarity._core._protobuf.ui_pb2 import (
     UIValueUpdateRequest,
 )
 from pulsarity._core.database import Role, User
-from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events.server import UIElementUpdate, UIETreeMappingUpdate
 from pulsarity._core.fields import (
     FieldChoice,
@@ -22,6 +21,7 @@ from pulsarity._core.fields import (
     field_schema,
     int_field,
 )
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.timing_interface import (
     ConnectionStatus,
     NodeSettings,
@@ -49,6 +49,8 @@ if TYPE_CHECKING:
     from httpx2 import AsyncClient
 
 _PROTO_HEADERS = {"Content-Type": "application/x-protobuf"}
+
+pytestmark = pytest.mark.usefixtures("database_init")
 
 
 @contextmanager
@@ -510,7 +512,7 @@ async def test_timer_ui_binding_reorder_and_insert_at_zero(
                         break
 
         sub = asyncio.create_task(_capture_mapping(), eager_start=True)
-        ctx.timer_manager.reorder_timers([id_b, id_a, id_c])
+        await ctx.timer_manager.reorder_timers([id_b, id_a, id_c])
         await asyncio.wait_for(sub, timeout=1.0)
 
         assert len(mapping_events) == 1

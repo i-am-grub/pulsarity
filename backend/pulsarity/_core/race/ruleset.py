@@ -27,7 +27,7 @@ from pulsarity._core.localization import LocalizationKey
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from pulsarity._core.database.raceformat import RaceFormat
+    from pulsarity._core.database.event.raceformat import RaceFormat
     from pulsarity._core.timing_interface.timer_interface import FullLapData
 
 

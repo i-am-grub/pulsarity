@@ -436,6 +436,7 @@ def test_register_timer_rejects_invalid_classes() -> None:
         ctx.timer_registry.register(_DupNodeAction)
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_manager_lifecycle_guards_and_create_validation(
     fake_timer_cls: type[_StructuralFakeTimer],
 ) -> None:
@@ -486,6 +487,7 @@ async def test_manager_lifecycle_guards_and_create_validation(
         await ctx.timer_manager.shutdown()
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_create_timer_rollback_and_isolated_shutdown(
     fake_timer_cls: type[_StructuralFakeTimer],
 ) -> None:
@@ -569,6 +571,7 @@ async def test_create_timer_rollback_and_isolated_shutdown(
     assert fake_timer_cls.instances[-1].shut_down is True
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_remove_and_reorder_maintain_contiguous_indices(
     fake_timer_cls: type[_StructuralFakeTimer],
     monkeypatch: pytest.MonkeyPatch,
@@ -609,7 +612,7 @@ async def test_remove_and_reorder_maintain_contiguous_indices(
         ]
 
         # Reorder live without restarting timers
-        ctx.timer_manager.reorder_timers([id_b, id_a])
+        await ctx.timer_manager.reorder_timers([id_b, id_a])
         laps.clear()
         timer_a.emitter.emit_lap(millis=300, node_index=0)
         timer_b.emitter.emit_lap(millis=400, node_index=0)
@@ -619,7 +622,7 @@ async def test_remove_and_reorder_maintain_contiguous_indices(
         ]
 
         with pytest.raises(ValueError, match="exactly once"):
-            ctx.timer_manager.reorder_timers([id_a, id_a])
+            await ctx.timer_manager.reorder_timers([id_a, id_a])
 
         # Remove primary (id_b); id_a is promoted to index 0 (PRIMARY)
         await ctx.timer_manager.remove_timer(id_b)
@@ -650,6 +653,7 @@ async def test_remove_and_reorder_maintain_contiguous_indices(
         await ctx.timer_manager.shutdown()
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_per_instance_nodes_settings_actions_and_notifications(
     fake_timer_cls: type[_StructuralFakeTimer],
 ) -> None:
@@ -722,6 +726,7 @@ async def test_per_instance_nodes_settings_actions_and_notifications(
         await ctx.timer_manager.shutdown()
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_emitter_enforces_event_loop_thread_boundary(
     fake_timer_cls: type[_StructuralFakeTimer],
 ) -> None:

@@ -18,9 +18,9 @@ from pulsarity._core.database._base import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from pulsarity._core.database.raceevent import RaceEvent
-    from pulsarity._core.database.raceformat import RaceFormat
-    from pulsarity._core.database.round import Round
+    from pulsarity._core.database.event.raceevent import RaceEvent
+    from pulsarity._core.database.event.raceformat import RaceFormat
+    from pulsarity._core.database.event.round import Round
 
 
 class RaceClassAttribute(EntityAttributeBase, PulsarityMessageBase):

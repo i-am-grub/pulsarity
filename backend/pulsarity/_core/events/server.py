@@ -11,8 +11,8 @@ from pulsarity._core._protobuf.websocket_pb2 import (
     PilotDeleteData,
     WebsocketEvent,
 )
-from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events._base import EvtPriority, ServerEventData, server_event
+from pulsarity._core.permission import SystemPerms
 
 if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet

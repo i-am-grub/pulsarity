@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 import pytest
 from pulsarity._core import ctx
-from pulsarity._core.database.raceformat import RaceFormat, RulesetField
+from pulsarity._core.database.event.raceformat import RaceFormat, RulesetField
 from pulsarity._core.fields import (
     FieldSchema,
     bool_field,

@@ -11,9 +11,9 @@ from pulsarity._core.database import (
     Pilot,
     PilotAttribute,
     RaceEvent,
-    SystemPerms,
     SystemSetting,
 )
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.fields import (
     FieldChoice,
     bool_field,
@@ -28,6 +28,7 @@ from pulsarity._core.fields import (
     time_field,
 )
 from pulsarity._core.localization import LocalizationKey
+from pulsarity._core.permission import SystemPerms
 from pulsarity.api import database as api_database
 from pulsarity.api.database import (
     EntityFieldSchema,

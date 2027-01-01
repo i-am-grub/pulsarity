@@ -45,6 +45,7 @@ def test_compute_sinusoidal_sample(
     assert math.isclose(actual, expected, abs_tol=1e-9)
 
 
+@pytest.mark.usefixtures("database_init")
 async def test_sinusoidal_mock_timer_lifecycle_and_node_controls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

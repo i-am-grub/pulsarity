@@ -5,9 +5,9 @@ from uuid import UUID
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
-from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events._base import ClientEventData, client_event
 from pulsarity._core.events.server import SystemHeartBeat
+from pulsarity._core.permission import SystemPerms
 
 
 @client_event

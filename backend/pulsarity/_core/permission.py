@@ -1,4 +1,4 @@
-"""ORM model, built-in enum, and metadata registry for application permissions."""
+"""Built-in permission enum, metadata registry, and plugin registration."""
 
 from __future__ import annotations
 
@@ -9,18 +9,12 @@ from enum import StrEnum, unique
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final
 
-from tortoise import fields
-from tortoise.models import Model
-
 from pulsarity._core import ctx
-from pulsarity._core.database._base import PulsarityBase
 from pulsarity._core.fields import validate_bool_value
 from pulsarity._core.localization import LocalizationKey
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-
-    from pulsarity._core.database.role import Role
 
 MAX_PERMISSION_KEY_LENGTH: Final[int] = 64
 CORE_PERMISSION_DOMAINS: Final[frozenset[str]] = frozenset(
@@ -302,36 +296,6 @@ class PermissionRegistry:
 
         for spec in defaults:
             self.register(spec)
-
-
-class Permission(PulsarityBase):
-    """Permission record stored in the system database."""
-
-    class Meta(Model.Meta):
-        """Tortoise ORM metadata."""
-
-        app = "system"
-        table = "permission"
-
-    value = fields.CharField(max_length=64, unique=True)
-    """Unique permission identifier string."""
-    persistent = fields.BooleanField(default=False)
-    """Whether this entry represents a persistent built-in permission."""
-    roles: fields.ManyToManyRelation[Role]
-    """Roles to which this permission is granted."""
-
-    @classmethod
-    async def verify_persistent(cls) -> None:
-        """Ensure all permissions in ``ctx.permission_registry`` exist in the DB."""
-        existing: set[str] = set(await cls.all().values_list("value", flat=True))
-        missing = [
-            cls(value=spec.key, persistent=spec.builtin)
-            for spec in ctx.permission_registry.specs.values()
-            if spec.key not in existing
-        ]
-
-        if missing:
-            await cls.bulk_create(missing)
 
 
 def _validate_permission_part(value: str, label: str) -> str:
