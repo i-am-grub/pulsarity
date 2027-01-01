@@ -13,7 +13,6 @@ from pulsarity._core.database import (
     RaceEvent,
     SystemSetting,
 )
-from pulsarity._core.permission import SystemPerms
 from pulsarity._core.fields import (
     FieldChoice,
     bool_field,
