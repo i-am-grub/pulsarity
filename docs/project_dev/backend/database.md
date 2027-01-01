@@ -190,9 +190,28 @@ erDiagram
     SignalHistory {
         int id PK
         int slot_id FK
-        string timer_identifier "max 32"
+        string timer_uid "max 128"
         int timer_index "UK with slot"
         blob history "ProtobufField(SignalHistory)"
+    }
+
+    PilotTimerOverride {
+        int id PK
+        int pilot_id FK
+        string timer_uid "max 128"
+        string timer_uuid "max 32, '' sentinel"
+        int node_index "default -1 sentinel"
+        string name "max 80"
+        string value_type "TypedValueModel"
+    }
+
+    SlotTimerOverride {
+        int id PK
+        int slot_id FK
+        string timer_uid "max 128"
+        string timer_uuid "max 32, '' sentinel"
+        string name "max 80"
+        string value_type "TypedValueModel"
     }
 ```
 
@@ -209,7 +228,9 @@ erDiagram
 | `Pilot` | `pilot` | `PulsarityRaceBase` | `Pilot` / `Pilots` | — | Provides `display_callsign`, `display_name`, and `spoken_callsign` fallback properties. | `pilot.py` |
 | `Slot` | `slot` | `PulsarityBase` | — | `(heat, index)`, `(heat, pilot)` | Binds a `Pilot` to a `Heat` at a slot `index`. | `slot.py` |
 | `Lap` | `lap` | `PulsarityBase` | — | `(slot, millis, timer_index)` | Records lap timestamps (`millis`) per `Slot` and `timer_index`. | `lap.py` |
-| `SignalHistory` | `slot_history` | `PulsarityBase` | `SignalHistory` (stored in `history` `ProtobufField`) | `(slot, timer_index)` | Stores `database_pb2.SignalHistory` via `ProtobufField`; sortable by `timer_index`. | `signal.py` |
+| `SignalHistory` | `slot_history` | `PulsarityBase` | `SignalHistory` (stored in `history` `ProtobufField`) | `(slot, timer_index)` | Stores `database_pb2.SignalHistory` keyed by `timer_uid` via `ProtobufField`; sortable by `timer_index`. | `signal.py` |
+| `PilotTimerOverride` | `pilot_timer_override` | `TypedValueModel` | — | `(pilot, timer_uid, timer_uuid, node_index, name)` | Stores per-pilot `NodeSettings` overlays (`""` `timer_uuid` and `-1` `node_index` sentinels). | `timer_overlay.py` |
+| `SlotTimerOverride` | `slot_timer_override` | `TypedValueModel` | — | `(slot, timer_uid, timer_uuid, name)` | Stores per-slot `NodeSettings` overlays (`""` `timer_uuid` sentinel). | `timer_overlay.py` |
 
 ---
 

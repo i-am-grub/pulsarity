@@ -10,9 +10,10 @@ than importing `_core` directly.
 
 | Module / Type | Scope | Responsibility |
 | :--- | :--- | :--- |
-| `timing_interface/timer_interface.py` (`TimerInterface`, `TimerEmitter`, `TimerMeta`, `FullLapData`, `FullSignalData`) | Internal | `asyncio`-native `Protocol` contract, `@timer_action` / `@node_action` decorators, `ConnectionStatus`, and ordered frozen records |
-| `timing_interface/registry.py` (`TimerRegistry`, `RegisteredTimerSpec`, `register_timer`) | Internal | Structural registration (`ctx.timer_registry`), `TimerMeta` / `@field_schema` validation, and `@timer_action` / `@node_action` indexing |
-| `timing_interface/timer_manager.py` (`TimerInterfaceManager`, `_TimerSink`) | Internal | Contiguous `0..N-1` track indexing, per-instance `_TimerSink` dispatch, startup restoration, live UI binding lifecycle, and lifecycle error isolation |
+| `timing_interface/timer_interface.py` (`TimerInterface`, `TimerEmitter`, `TimerMeta`, `NodeFieldOptions`, `OverlayScope`, `FullLapData`, `FullSignalData`) | Internal | `asyncio`-native `Protocol` contract, `@timer_action` / `@node_action` decorators, `NodeSettings` overlay eligibility, `ConnectionStatus`, and ordered frozen records |
+| `timing_interface/registry.py` (`TimerRegistry`, `RegisteredTimerSpec`, `register_timer`) | Internal | Structural registration (`ctx.timer_registry`), `TimerMeta` / `@field_schema` / `NodeFieldOptions` extraction, and `@timer_action` / `@node_action` indexing |
+| `timing_interface/_overlays.py` (`HeatOverlaySnapshot`, `ResolvedNodeOverlay`, `resolve_node_overlay`) | Internal | 6-tier `event.db` pilot/slot overlay resolution, baseline merge helpers, and registry-backed CRUD |
+| `timing_interface/timer_manager.py` (`TimerInterfaceManager`, `_TimerSink`) | Internal | Contiguous `0..N-1` track indexing, per-instance `_TimerSink` dispatch, startup restoration, baseline + overlay layering, live UI binding lifecycle, and lifecycle error isolation |
 | `timing_interface/_persistence.py` (`PersistedTimerRecord`, `TimerPersistenceSync`) | Internal | Transactional `system` DB persistence for timer instances/config/baseline settings and coalesced background sync for hardware-pushed updates |
 | `timing_interface/_ui_bindings.py` (`TIMERS_PAGE_NAME`, `TimerBindingContext`, `TimerUIBinding`, `sync_timers_page_order`) | Internal | Owns per-timer depth-0/1 `LiveSchemaBinding`s, coalesced async node rebuilds, and `"timers"` page ordering under `SystemPerms.TIMERS_WRITE` |
 | `pulsarity.api.timing` | Public | Re-exports the timing contract, `ConnectionStatus`, schema bases, emitter, and action decorators for plugins (pair with `pulsarity.api.fields` for `@field_schema` declarations) |
@@ -52,8 +53,10 @@ flowchart LR
     dataclasses (`@dataclass(frozen=True, slots=True, order=True,
     kw_only=True)`) with `millis: int` declared first so `ValueSortedDict` and
     rulesets sort chronologically while preventing positional `int` field swaps
-    and tuple unpacking accidents. `timer_mode` derives `PRIMARY` when
-    `timer_index == 0` and `SPLIT` otherwise.
+    and tuple unpacking accidents. `FullLapData` carries `timer_identifier`
+    (instance UUID hex) for rulesets, while `FullSignalData` stamps `timer_uid`
+    (registered `TimerMeta.uid`) for portable signal calibration. `timer_mode`
+    derives `PRIMARY` when `timer_index == 0` and `SPLIT` otherwise.
 -   **`TimerInterface` (`Protocol`):** Requires `async def` lifecycle and
     settings methods (`start`, `shutdown`, `apply_timer_settings`,
     `apply_node_settings`) plus `connection_status`, `timer_settings`, and
@@ -88,8 +91,7 @@ flowchart LR
     -   Timer instances (`uuid`, `uid`, track `index`), startup `TimerConfig`,
         baseline `TimerSettings`, and baseline per-node `NodeSettings` are
         persisted transactionally in `system.db` (`TimerInstance` and
-        `TimerField`). Future per-pilot/per-slot overrides will overlay on top
-        from `event.db`.
+        `TimerField`).
     -   `server_starup_workflow()` calls `await ctx.timer_manager.restore_timers()`
         after `ctx.timer_manager.start()`. Missing plugin UIDs or failed
         `start()` calls log a warning/error, skip activating that timer for the
@@ -101,10 +103,31 @@ flowchart LR
         when a timer temporarily reports `0` nodes on disconnect, and saved
         baselines for late-discovered nodes are applied once when those nodes
         first appear.
+-   **Per-pilot & per-slot `NodeSettings` overlays (`_overlays.py`):**
+    -   `NodeSettings` fields opt in via `Annotated[T, NodeFieldOptions(overlay=...)]`
+        (`OverlayScope.NONE` default, `PILOT`, or `PILOT_NODE`).
+    -   `apply_heat_overlays(heat_id)` and `clear_heat_overlays()` layer
+        `event.db` overrides (`PilotTimerOverride` and `SlotTimerOverride`) on
+        top of `system.db` baselines in 6 ascending precedence tiers:
+        `pilot("", -1)` < `pilot("", node_index)` (`PILOT_NODE` only) <
+        `pilot(timer_uuid, -1)` < `pilot(timer_uuid, node_index)` (`PILOT_NODE`
+        only) < `slot("")` < `slot(timer_uuid)`. Each tier deserializes and
+        choice-filters independently so stale portable values fall back cleanly.
+    -   Timers page UI (`TimerUIBinding`) and `TimerPersistenceSync` remain
+        strictly baseline-backed (`entry.baselines`): `update_node_settings()`
+        updates `system.db` + UI and pushes non-overlaid changes to hardware,
+        while hardware `notify_nodes_changed()` merges only non-overlaid fields
+        into `entry.baselines` (guarded by `entry.applying_overlay` during
+        manager overlay pushes).
+    -   `set_pilot_node_overrides()`, `delete_pilot_node_overrides()`,
+        `set_slot_node_overrides()`, and `delete_slot_node_overrides()` validate
+        against `TimerRegistry` (supporting offline writes) and live-push to
+        hardware if the affected pilot or slot is currently loaded.
 -   **Bound `_TimerSink` & `3.14t`/`3.15t` thread guard:** Each timer receives a
-    dedicated slotted `_TimerSink` that stamps `timer_identifier` and live
-    `timer_index`, drops late emissions after `deactivate()`, and raises
-    `RuntimeError` if called from a non-event-loop thread.
+    dedicated slotted `_TimerSink` that stamps `timer_identifier` (on laps),
+    `timer_uid` (on signals), and live `timer_index`, drops late emissions after
+    `deactivate()`, and raises `RuntimeError` if called from a non-event-loop
+    thread.
 -   **Live UI projection & sync hooks (`_ui_bindings.py`):**
     -   After `await instance.start()` succeeds, `create_timer()` projects a
         depth-0 `LiveSchemaBinding` for `timer_settings` + `timer_actions` and

@@ -13,7 +13,11 @@ so no base-class inheritance is required.
     ({py:class}`~pulsarity.api.timing.NodeSettings`) using
     {py:func}`~pulsarity.api.fields.field_schema` and typed field specifiers
     (`bool_field`, `int_field`, `float_field`, `str_field`, `enum_field`,
-    `choice_field`, etc.) from {py:mod}`pulsarity.api.fields`.
+    `choice_field`, etc.) from {py:mod}`pulsarity.api.fields`. Opt individual
+    {py:class}`~pulsarity.api.timing.NodeSettings` fields into per-pilot or
+    per-slot overlays with `Annotated[T, NodeFieldOptions(overlay=...)]` using
+    {py:class}`~pulsarity.api.timing.OverlayScope` (`NONE` default, `PILOT`
+    shared across nodes, or `PILOT_NODE` supporting per-node tuning).
 2.  **Metadata ({py:class}`~pulsarity.api.timing.TimerMeta`):** Attach
     `__meta__: ClassVar[TimerMeta]` on the class with a unique `uid`,
     `display_name_key` ({py:class}`~pulsarity.api.localization.LocalizationKey`),
@@ -36,7 +40,7 @@ so no base-class inheritance is required.
 
 ```python
 from collections.abc import Sequence
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 import serialx
 from pulsarity.api.fields import (
@@ -49,7 +53,9 @@ from pulsarity.api.fields import (
 from pulsarity.api.localization import LocalizationPack, register_localizations
 from pulsarity.api.timing import (
     ConnectionStatus,
+    NodeFieldOptions,
     NodeSettings,
+    OverlayScope,
     TimerConfig,
     TimerEmitter,
     TimerMeta,
@@ -73,6 +79,7 @@ l10n = register_localizations(
             "baud_rate": "Baud Rate",
             "min_lap": "Minimum Lap (ms)",
             "frequency": "Frequency (MHz)",
+            "rssi_threshold": "RSSI Threshold",
             "active": "Active",
             "calibrate_all": "Calibrate All",
             "calibrate_node": "Calibrate Node",
@@ -113,6 +120,14 @@ class ExampleNodeSettings(NodeSettings):
         display_name_key=l10n.key("frequency"),
         min=5300,
         max=5950,
+    )
+    rssi_threshold: Annotated[
+        int, NodeFieldOptions(overlay=OverlayScope.PILOT_NODE)
+    ] = int_field(
+        default=100,
+        display_name_key=l10n.key("rssi_threshold"),
+        min=0,
+        max=255,
     )
     active: bool = bool_field(default=True, display_name_key=l10n.key("active"))
 
