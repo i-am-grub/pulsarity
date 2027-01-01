@@ -32,7 +32,7 @@ structures**, keep stateless calculations in **pure functions**, and prefer
 | `@dataclass(frozen=True, slots=True)` | Primary domain records, events, configs | `frozen=True`, `slots=True`, `kw_only=True` for >3 fields |
 | `NamedTuple` | Compact fixed records, multi-value returns | Unpackable, hashable, minimal memory overhead |
 | `TypedDict` | Unparsed JSON/dict boundaries | Parse into a frozen `dataclass` at the edge |
-| `@unique class ...(Enum)` / `Flag` | Finite states or composite bitmask sets | Composite aliases on `Flag`; compare by `is` / `is not` (except `IntEnum`, which supports `==`) |
+| `@unique class ...(Enum)` / `Flag` | Finite states or composite bitmask sets | Always use `auto()` for values; use `IntEnum` or `StrEnum` explicitly when `int` or `str` values are required; composite aliases on `Flag`; compare by `is` / `is not` (except `IntEnum` / `StrEnum`, which support `==`) |
 | `dict` / `set` / `tuple` | Lookups, deduplication, immutable sequences | Accept `Sequence[T]` / `Mapping[K, V]` in signatures |
 | Generators (`Iterator[T]` / `Iterable[T]`) | Single-pass streams, lazy read-only views | `yield` / `yield from` / generator expressions |
 | `typing.Protocol` | Structural interfaces, decoupled seams, test fakes | Keep narrow and consumer-defined; avoid `@runtime_checkable` unless `isinstance()` is truly needed (checks attribute presence only, not signatures) |
@@ -85,7 +85,8 @@ benefit; otherwise prefer a plain function, concrete type, `Callable`,
     (`collections.abc`, `typing` protocols, type-only module imports) under
     `if TYPE_CHECKING:` to satisfy `ruff` (`TC001`–`TC003`) and minimize
     runtime imports.
--   Compare `Enum` / `Flag` members with `is` / `is not` (except `IntEnum`).
+-   Use `auto()` for `Enum` / `Flag` values; when explicit `int` or `str` values are required, subclass `IntEnum` or `StrEnum` explicitly.
+-   Compare `Enum` / `Flag` members with `is` / `is not` (except `IntEnum` / `StrEnum`).
 
 For verified Python 3.14 code examples, see
 [Data Modeling & Pipeline Patterns](./references/patterns.md).
