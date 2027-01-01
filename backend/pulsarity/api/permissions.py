@@ -1,6 +1,6 @@
 """Public RBAC permission registration API for Pulsarity plugins."""
 
-from pulsarity._core.database.permission import (
+from pulsarity._core.permission import (
     PermissionNamespace,
     SystemPerms,
     register_permission,

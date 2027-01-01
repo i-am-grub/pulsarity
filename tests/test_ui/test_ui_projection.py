@@ -9,7 +9,6 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import FieldType
-from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events import server as server_evts
 from pulsarity._core.fields import (
     ChoiceFieldSpec,
@@ -31,6 +30,7 @@ from pulsarity._core.fields import (
     time_field,
 )
 from pulsarity._core.localization import LocalizationKey
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.timing_interface.timer_interface import ActionSpec
 from pulsarity._core.user_interface.elements import (
     UIButtonField,

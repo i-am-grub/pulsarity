@@ -5,13 +5,16 @@ from pulsarity._core import ctx
 from pulsarity._core.database import (
     Permission,
     Role,
-    SystemPerms,
     User,
     sync_permissions,
 )
-from pulsarity._core.database.permission import PermissionRegistry, PermissionSpec
-from pulsarity._core.database.role import SYSTEM_ADMIN_ROLE, UNAUTHENTICATED_ROLE
+from pulsarity._core.database.system.role import SYSTEM_ADMIN_ROLE, UNAUTHENTICATED_ROLE
 from pulsarity._core.localization import LocalizationKey
+from pulsarity._core.permission import (
+    PermissionRegistry,
+    PermissionSpec,
+    SystemPerms,
+)
 from pulsarity.api import permissions as api_permissions
 from tortoise.exceptions import IntegrityError
 

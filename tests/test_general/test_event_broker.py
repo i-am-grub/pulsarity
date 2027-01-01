@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any, TypedDict
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
-from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events.broker import EventBroker, SlowSubscriberError
 from pulsarity._core.events.server import (
     PilotAdd,
@@ -20,6 +19,7 @@ from pulsarity._core.events.server import (
     SystemPermissionUpdate,
     UIElementUpdate,
 )
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.user_interface.elements import UIButtonField
 
 if TYPE_CHECKING:

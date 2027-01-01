@@ -7,8 +7,8 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, final
 
 from pulsarity._core import ctx
-from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.fields import has_dynamic_choices, resolve_schema_choices
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.timing_interface.timer_interface import ConnectionStatus
 from pulsarity._core.user_interface.projection import (
     BoundAction,

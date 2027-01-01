@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from starlette.background import BackgroundTask
     from starlette.requests import Request
 
-    from pulsarity._core.database.permission import SystemPerms
+    from pulsarity._core.permission import SystemPerms
 
 
 logger = logging.getLogger(__name__)

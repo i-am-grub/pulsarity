@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Any, override
 
 import pytest
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
-from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events._base import (
     ClientEventData,
     EvtPriority,
@@ -15,6 +14,7 @@ from pulsarity._core.events._base import (
     server_event,
     server_evt_registry,
 )
+from pulsarity._core.permission import SystemPerms
 
 if TYPE_CHECKING:
     from collections.abc import Generator

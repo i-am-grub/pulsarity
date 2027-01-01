@@ -1,12 +1,14 @@
 # Database Schema & ORM Entities
 
 Pulsarity uses **Tortoise ORM** with models defined in
-`backend/pulsarity/_core/database/` and re-exported from
-`pulsarity._core.database`. Models are partitioned into two Tortoise ORM apps:
+`backend/pulsarity/_core/database/` (partitioned into `system/` and `event/`
+subpackages) and re-exported from `pulsarity._core.database`. Models are
+registered under two Tortoise ORM apps:
 
--   **`system`**: Authentication, users, roles, permissions, and persistent
-    global system attributes (`user`, `role`, `permission`, `system_attr`). None
-    of the `system` models map to `database.proto` messages.
+-   **`system`**: Authentication, users, roles, permissions, persistent global
+    system settings, and persistent timer configurations/baseline settings
+    (`user`, `role`, `permission`, `system_setting`, `timer_instance`,
+    `timer_field`). None of the `system` models map to `database.proto` messages.
 -   **`event`**: Race structure, participants, timing data, and extensible
     key-value attributes. Entities with Protobuf serialization implement
     `to_message()` (and `iterable_to_message()` on `PulsarityRaceBase`
@@ -69,6 +71,24 @@ erDiagram
         string value UK "max 64"
         bool persistent "default False"
     }
+
+    TimerInstance {
+        int id PK
+        uuid uuid UK
+        string uid "max 128"
+        int index "track order"
+    }
+
+    TimerField {
+        int id PK
+        int timer_id FK
+        string scope "config | timer | node"
+        int node_index "-1 for config/timer"
+        string name "max 80"
+        string value_type "TypedValueModel"
+    }
+
+    TimerInstance ||--o{ TimerField : "fields (CASCADE)"
 ```
 
 ### `system` Models
@@ -79,6 +99,8 @@ erDiagram
 | `Role` | `role` | `PulsarityBase` | M2M to `User` (through `user_role`) and `Permission` (through `role_permission`). `set_permissions()`, `rename()`, and `delete()` protect `SYSTEM_ADMIN` and `UNAUTHENTICATED` invariants; `verify_persistent()` ensures default roles. | `role.py` |
 | `Permission` | `permission` | `PulsarityBase` | Populated in `verify_persistent()` from `ctx.permission_registry` (`PermissionRegistry` holding `SystemPerms` and plugin `PermissionSpec` entries with `domain`, localization keys, `implies`, and `allow_unauthenticated`). | `permission.py` |
 | `SystemSetting` | `system_setting` | `TypedValueModel` | Stores persistent global plugin/subsystem settings keyed by `(namespace, name)`. | `system_setting.py` |
+| `TimerInstance` | `timer_instance` | `PulsarityBase` | Stores persistent timer instances (`uuid`, registered `uid`, and track `index`) restored at startup. | `timer.py` |
+| `TimerField` | `timer_field` | `TypedValueModel` | Stores typed `TimerConfig`, `TimerSettings`, and baseline per-node `NodeSettings` keyed by `(timer, scope, node_index, name)`. | `timer.py` |
 
 ---
 

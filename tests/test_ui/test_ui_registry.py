@@ -13,7 +13,6 @@ from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.ui_pb2 import FieldType, UIElementType
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
-from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.events import server as server_evts
 from pulsarity._core.fields import (
     BoolFieldSpec,
@@ -28,6 +27,7 @@ from pulsarity._core.fields import (
     TextFormat,
     TimeFieldSpec,
 )
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.user_interface.elements import (
     UIButtonField,
     UIElement,

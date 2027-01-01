@@ -16,8 +16,9 @@ from pulsarity._core._protobuf.ui_pb2 import (
     UIValueUpdateRequest,
 )
 from pulsarity._core._protobuf.websocket_pb2 import WebsocketEvent
-from pulsarity._core.database import Role, SystemPerms, User
+from pulsarity._core.database import Role, User
 from pulsarity._core.events.server import UIElementUpdate
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.timing_interface import (
     ConnectionStatus,
     NodeSettings,

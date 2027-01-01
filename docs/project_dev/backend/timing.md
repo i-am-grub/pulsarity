@@ -12,7 +12,8 @@ than importing `_core` directly.
 | :--- | :--- | :--- |
 | `timing_interface/timer_interface.py` (`TimerInterface`, `TimerEmitter`, `TimerMeta`, `FullLapData`, `FullSignalData`) | Internal | `asyncio`-native `Protocol` contract, `@timer_action` / `@node_action` decorators, `ConnectionStatus`, and ordered frozen records |
 | `timing_interface/registry.py` (`TimerRegistry`, `RegisteredTimerSpec`, `register_timer`) | Internal | Structural registration (`ctx.timer_registry`), `TimerMeta` / `@field_schema` validation, and `@timer_action` / `@node_action` indexing |
-| `timing_interface/timer_manager.py` (`TimerInterfaceManager`, `_TimerSink`) | Internal | Contiguous `0..N-1` track indexing, per-instance `_TimerSink` dispatch, live UI binding lifecycle, and lifecycle error isolation |
+| `timing_interface/timer_manager.py` (`TimerInterfaceManager`, `_TimerSink`) | Internal | Contiguous `0..N-1` track indexing, per-instance `_TimerSink` dispatch, startup restoration, live UI binding lifecycle, and lifecycle error isolation |
+| `timing_interface/_persistence.py` (`PersistedTimerRecord`, `TimerPersistenceSync`) | Internal | Transactional `system` DB persistence for timer instances/config/baseline settings and coalesced background sync for hardware-pushed updates |
 | `timing_interface/_ui_bindings.py` (`TIMERS_PAGE_NAME`, `TimerBindingContext`, `TimerUIBinding`, `sync_timers_page_order`) | Internal | Owns per-timer depth-0/1 `LiveSchemaBinding`s, coalesced async node rebuilds, and `"timers"` page ordering under `SystemPerms.TIMERS_WRITE` |
 | `pulsarity.api.timing` | Public | Re-exports the timing contract, `ConnectionStatus`, schema bases, emitter, and action decorators for plugins (pair with `pulsarity.api.fields` for `@field_schema` declarations) |
 
@@ -79,9 +80,27 @@ flowchart LR
     `TimerMeta`, `@field_schema` subclasses, `async def` methods, and action
     specs explicitly without `issubclass(..., TimerInterface)`.
 -   **Contiguous track indexing:** `create_timer`, `remove_timer`, and
-    `reorder_timers` keep `timer_index` contiguous (`0..N-1`) with no duplicate
-    indices or orphaned `PRIMARY` slot. Startup failures roll back cleanly, and
-    `shutdown()` isolates exceptions per timer.
+    `reorder_timers` (`async def`) keep `timer_index` contiguous (`0..N-1`) with
+    no duplicate indices or orphaned `PRIMARY` slot. Startup failures roll back
+    cleanly, and `shutdown()` flushes pending background persistence before
+    isolating exceptions per timer.
+-   **System-DB persistence & startup restoration (`_persistence.py`):**
+    -   Timer instances (`uuid`, `uid`, track `index`), startup `TimerConfig`,
+        baseline `TimerSettings`, and baseline per-node `NodeSettings` are
+        persisted transactionally in `system.db` (`TimerInstance` and
+        `TimerField`). Future per-pilot/per-slot overrides will overlay on top
+        from `event.db`.
+    -   `server_starup_workflow()` calls `await ctx.timer_manager.restore_timers()`
+        after `ctx.timer_manager.start()`. Missing plugin UIDs or failed
+        `start()` calls log a warning/error, skip activating that timer for the
+        session, and preserve its DB record; schema-evolution mismatches fall
+        back to schema defaults (`ignore_invalid=True`).
+    -   Hardware-pushed `notify_settings_changed()` and `notify_nodes_changed()`
+        updates persist asynchronously via a coalesced per-timer
+        `TimerPersistenceSync` coordinator. Saved `NODE` rows are preserved
+        when a timer temporarily reports `0` nodes on disconnect, and saved
+        baselines for late-discovered nodes are applied once when those nodes
+        first appear.
 -   **Bound `_TimerSink` & `3.14t`/`3.15t` thread guard:** Each timer receives a
     dedicated slotted `_TimerSink` that stamps `timer_identifier` and live
     `timer_index`, drops late emissions after `deactivate()`, and raises

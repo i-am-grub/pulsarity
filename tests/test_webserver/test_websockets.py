@@ -10,11 +10,12 @@ from httpx2 import AsyncClient
 from httpx2.websockets import ASGIWebSocketTransport, WebSocketDisconnect
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2, websocket_pb2
-from pulsarity._core.database import Role, SystemPerms, User
-from pulsarity._core.database.role import UNAUTHENTICATED_ROLE
+from pulsarity._core.database import Role, User
+from pulsarity._core.database.system.role import UNAUTHENTICATED_ROLE
 from pulsarity._core.events import EventBroker
 from pulsarity._core.events.server import PilotAdd, SystemHeartBeat
 from pulsarity._core.fields import StrFieldSpec
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.user_interface.elements import UIElementTree
 from pulsarity._core.user_interface.value_field import UITextField
 from pulsarity._core.utils import config

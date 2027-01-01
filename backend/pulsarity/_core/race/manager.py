@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, final
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import database_pb2
-from pulsarity._core.database.lap import Lap
-from pulsarity._core.database.signal import SignalHistory
+from pulsarity._core.database.event.lap import Lap
+from pulsarity._core.database.event.signal import SignalHistory
 from pulsarity._core.race._state import RaceStateManager, RaceStatus
 from pulsarity._core.race.ruleset import (
     RaceRuleset,
@@ -18,7 +18,7 @@ from pulsarity._core.race.ruleset import (
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-    from pulsarity._core.database.raceformat import RaceFormat
+    from pulsarity._core.database.event.raceformat import RaceFormat
     from pulsarity._core.timing_interface.timer_interface import (
         FullLapData,
         FullSignalData,

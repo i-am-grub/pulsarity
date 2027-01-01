@@ -5,8 +5,8 @@ from starlette.routing import BaseRoute, Route
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
-from pulsarity._core.database.permission import SystemPerms
 from pulsarity._core.fields import has_dynamic_choices, resolve_schema_choices
+from pulsarity._core.permission import SystemPerms
 from pulsarity._core.user_interface.projection import SchemaFormProjection
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 from pulsarity._core.webserver.routes._models import (
@@ -128,7 +128,7 @@ async def remove_timer(path: TimerIdParams) -> Response:
 async def reorder_timers(request: ReorderTimersRequest) -> Response:
     """Reorder active timer instances."""
     try:
-        ctx.timer_manager.reorder_timers(request.timer_ids)
+        await ctx.timer_manager.reorder_timers(request.timer_ids)
     except ValueError as exc:
         raise UserValidationError(str(exc)) from exc
 

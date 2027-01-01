@@ -22,7 +22,7 @@ from pulsarity._core.user_interface._codec import encode_localized_text
 if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
 
-    from pulsarity._core.database.permission import SystemPerms
+    from pulsarity._core.permission import SystemPerms
     from pulsarity._core.user_interface.pages import UIPage
 
 logger = logging.getLogger(__name__)

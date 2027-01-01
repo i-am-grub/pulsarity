@@ -14,7 +14,7 @@ from pulsarity._core._protobuf.ui_pb2 import (
     UIValueFields,
     UIValueUpdateRequest,
 )
-from pulsarity._core.database.pilot import Pilot
+from pulsarity._core.database.event.pilot import Pilot
 from pulsarity._core.fields import (
     BoolFieldSpec,
     ChoiceFieldSpec,
@@ -44,10 +44,10 @@ from pulsarity._core.webserver._status_codes import HTTPStatusCodes
 
 if TYPE_CHECKING:
     from httpx2 import AsyncClient
-    from pulsarity._core.database.heat import Heat
-    from pulsarity._core.database.raceclass import RaceClass
-    from pulsarity._core.database.raceevent import RaceEvent
-    from pulsarity._core.database.round import Round
+    from pulsarity._core.database.event.heat import Heat
+    from pulsarity._core.database.event.raceclass import RaceClass
+    from pulsarity._core.database.event.raceevent import RaceEvent
+    from pulsarity._core.database.event.round import Round
 
 _PB_HEADER = {"Content-Type": "application/x-protobuf"}
 

@@ -16,12 +16,12 @@ from starlette.websockets import WebSocket
 
 from pulsarity._core import ctx, events
 from pulsarity._core._protobuf import http_pb2
-from pulsarity._core.database.role import (
+from pulsarity._core.database.system.role import (
     SYSTEM_ADMIN_ROLE,
     UNAUTHENTICATED_ROLE,
     Role,
 )
-from pulsarity._core.database.user import User
+from pulsarity._core.database.system.user import User
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

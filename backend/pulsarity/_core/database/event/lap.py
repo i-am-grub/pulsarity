@@ -9,7 +9,7 @@ from tortoise import fields
 from pulsarity._core.database._base import EntityAttributeBase, PulsarityBase
 
 if TYPE_CHECKING:
-    from pulsarity._core.database.slot import Slot
+    from pulsarity._core.database.event.slot import Slot
 
 
 class LapAttribute(EntityAttributeBase):

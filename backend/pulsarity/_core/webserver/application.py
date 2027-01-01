@@ -128,11 +128,11 @@ def generate_pulsarity_application() -> Starlette:
             "connections": config.get_sqlite_config(),
             "apps": {
                 "system": {
-                    "models": ["pulsarity._core.database"],
+                    "models": ["pulsarity._core.database.system"],
                     "default_connection": "system_db",
                 },
                 "event": {
-                    "models": ["pulsarity._core.database"],
+                    "models": ["pulsarity._core.database.event"],
                     "default_connection": "event_db",
                 },
             },
@@ -278,6 +278,7 @@ async def server_starup_workflow() -> None:
     await database.sync_permissions()
     await ctx.ui_registry.hydrate_pending_bindings()
     ctx.timer_manager.start()
+    await ctx.timer_manager.restore_timers()
     await ctx.event_broker.trigger(ServerStartup())
     _warn_missing_localization_keys()
 

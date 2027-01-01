@@ -13,7 +13,7 @@ from starsessions import session
 import pulsarity
 from pulsarity._core import ctx
 from pulsarity._core._protobuf import http_pb2
-from pulsarity._core.database.user import User
+from pulsarity._core.database.system.user import User
 from pulsarity._core.utils import config
 from pulsarity._core.webserver._auth import resolve_websocket_access
 from pulsarity._core.webserver._rate_limit import AuthRateLimiter, resolve_client_ip

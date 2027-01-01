@@ -19,9 +19,9 @@ from starlette.middleware.cors import CORSMiddleware
 import pulsarity
 from pulsarity._core import ctx
 from pulsarity._core.database.field_stores import FieldStoreRegistry
-from pulsarity._core.database.permission import PermissionRegistry
 from pulsarity._core.events import EventBroker
 from pulsarity._core.localization import LocalizationRegistry
+from pulsarity._core.permission import PermissionRegistry
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RulesetRegistry
 from pulsarity._core.timing_interface.registry import TimerRegistry

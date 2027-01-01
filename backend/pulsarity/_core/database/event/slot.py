@@ -9,10 +9,10 @@ from tortoise import fields
 from pulsarity._core.database._base import EntityAttributeBase, PulsarityBase
 
 if TYPE_CHECKING:
-    from pulsarity._core.database.heat import Heat
-    from pulsarity._core.database.lap import Lap
-    from pulsarity._core.database.pilot import Pilot
-    from pulsarity._core.database.signal import SignalHistory
+    from pulsarity._core.database.event.heat import Heat
+    from pulsarity._core.database.event.lap import Lap
+    from pulsarity._core.database.event.pilot import Pilot
+    from pulsarity._core.database.event.signal import SignalHistory
 
 
 class SlotAttribute(EntityAttributeBase):

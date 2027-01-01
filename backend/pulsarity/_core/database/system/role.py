@@ -9,14 +9,15 @@ from tortoise.models import Model
 
 from pulsarity._core import ctx
 from pulsarity._core.database._base import PulsarityBase
-from pulsarity._core.database.permission import Permission, SystemPerms
+from pulsarity._core.database.system.permission import Permission
+from pulsarity._core.permission import SystemPerms
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from tortoise.backends.base.client import BaseDBAsyncClient
 
-    from pulsarity._core.database.user import User
+    from pulsarity._core.database.system.user import User
 
 SYSTEM_ADMIN_ROLE: Final[str] = "SYSTEM_ADMIN"
 UNAUTHENTICATED_ROLE: Final[str] = "UNAUTHENTICATED"

@@ -24,15 +24,14 @@ from typing import (
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
-from pulsarity._core.database.heat import Heat, HeatAttribute
-from pulsarity._core.database.lap import Lap, LapAttribute
-from pulsarity._core.database.permission import SystemPerms
-from pulsarity._core.database.pilot import Pilot, PilotAttribute
-from pulsarity._core.database.raceclass import RaceClass, RaceClassAttribute
-from pulsarity._core.database.raceevent import RaceEvent, RaceEventAttribute
-from pulsarity._core.database.round import Round, RoundAttribute
-from pulsarity._core.database.slot import Slot, SlotAttribute
-from pulsarity._core.database.system_setting import SystemSetting
+from pulsarity._core.database.event.heat import Heat, HeatAttribute
+from pulsarity._core.database.event.lap import Lap, LapAttribute
+from pulsarity._core.database.event.pilot import Pilot, PilotAttribute
+from pulsarity._core.database.event.raceclass import RaceClass, RaceClassAttribute
+from pulsarity._core.database.event.raceevent import RaceEvent, RaceEventAttribute
+from pulsarity._core.database.event.round import Round, RoundAttribute
+from pulsarity._core.database.event.slot import Slot, SlotAttribute
+from pulsarity._core.database.system.system_setting import SystemSetting
 from pulsarity._core.fields import (
     FieldSchema,
     FieldSpec,
@@ -44,6 +43,7 @@ from pulsarity._core.fields import (
     validate_bool_value,
     validate_field_value,
 )
+from pulsarity._core.permission import SystemPerms
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
