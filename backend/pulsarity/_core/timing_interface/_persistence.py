@@ -521,6 +521,7 @@ class TimerPersistenceSync:
         "_nodes_dirty",
         "_nodes_getter",
         "_pending_nodes",
+        "_post_nodes_sync",
         "_settings_dirty",
         "_settings_getter",
         "_sync_task",
@@ -547,6 +548,8 @@ class TimerPersistenceSync:
             Callable[[int, Mapping[str, object]], Awaitable[None]] | None
         ) = None
         """Optional async callback applying restored node settings on discovery."""
+        self._post_nodes_sync: Callable[[], Awaitable[None]] | None = None
+        """Optional async callback invoked after node baselines are persisted."""
         self._pending_nodes: dict[int, dict[str, object]] = {}
         """Saved node settings waiting for late-discovered hardware nodes."""
         self._settings_dirty: bool = False
@@ -568,6 +571,13 @@ class TimerPersistenceSync:
     ) -> None:
         """Attach the callback used to push saved baselines to discovered nodes."""
         self._apply_pending_node = callback
+
+    def bind_post_nodes_callback(
+        self,
+        callback: Callable[[], Awaitable[None]],
+    ) -> None:
+        """Attach a callback invoked after `nodes` syncs and persists."""
+        self._post_nodes_sync = callback
 
     def set_pending_nodes(
         self,
@@ -641,6 +651,16 @@ class TimerPersistenceSync:
 
         if self._is_active():
             await save_all_nodes_settings(self._instance_id, nodes)
+
+        if self._is_active() and self._post_nodes_sync is not None:
+            try:
+                await self._post_nodes_sync()
+            except Exception:
+                logger.exception(
+                    "Error running post-nodes sync for timer %s (%s)",
+                    self._uid,
+                    self._instance_id,
+                )
 
     async def _sync_loop(self) -> None:
         """Persist queued hardware-pushed settings until all dirty flags clear."""

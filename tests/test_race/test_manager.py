@@ -7,7 +7,15 @@ from typing import TYPE_CHECKING
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
-from pulsarity._core.database import Lap, RaceFormat, SignalHistory, Slot
+from pulsarity._core.database import (
+    Heat,
+    Lap,
+    Pilot,
+    RaceFormat,
+    Round,
+    SignalHistory,
+    Slot,
+)
 from pulsarity._core.race._state import RaceStatus
 from pulsarity._core.race.manager import (
     RaceManager,
@@ -166,6 +174,7 @@ async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -
     """RaceManager records laps/signals underway, persists sorted data, and resets."""
     race_format = await _create_unlimited_format()
     manager = RaceManager()
+    await manager.load_heat((await basic_slot.heat).id)
     started = _event_waiter(EventID.EVENT_RACE_START)
 
     manager.schedule_race(race_format, assigned_start=time.monotonic() + 0.01)
@@ -176,23 +185,23 @@ async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -
 
         # Record a lap while underway
         manager.status_aware_lap_record(
-            basic_slot.id,
+            basic_slot.index,
             FullLapData(
                 millis=1500,
-                node_index=basic_slot.id,
+                node_index=basic_slot.index,
                 timer_identifier="timer-a",
                 timer_index=0,
             ),
         )
 
         with pytest.raises(ValueError, match="Invalid value for lap key"):
-            manager.remove_lap_record(basic_slot.id, 999)
+            manager.remove_lap_record(basic_slot.index, 999)
 
         # Record unsorted signal samples; save_race_data persists them sorted by millis
         manager.status_aware_signal_record(
             FullSignalData(
                 millis=200,
-                node_index=basic_slot.id,
+                node_index=basic_slot.index,
                 value=0.8,
                 timer_uid="timer-a",
                 timer_index=0,
@@ -201,7 +210,7 @@ async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -
         manager.status_aware_signal_record(
             FullSignalData(
                 millis=100,
-                node_index=basic_slot.id,
+                node_index=basic_slot.index,
                 value=0.4,
                 timer_uid="timer-a",
                 timer_index=0,
@@ -212,10 +221,10 @@ async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -
         assert manager.status is RaceStatus.PAUSED
         # Ignored while PAUSED
         manager.status_aware_lap_record(
-            basic_slot.id,
+            basic_slot.index,
             FullLapData(
                 millis=3500,
-                node_index=basic_slot.id,
+                node_index=basic_slot.index,
                 timer_identifier="timer-a",
                 timer_index=0,
             ),
@@ -243,5 +252,81 @@ async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -
     assert list(saved_signals[0].history.millis) == [100, 200]
     assert list(saved_signals[0].history.value) == pytest.approx([0.4, 0.8])
 
+    loaded_heat_id = manager.loaded_heat_id
     await manager.reset()
     assert manager.status is RaceStatus.READY
+    assert manager.loaded_heat_id == loaded_heat_id
+
+
+async def test_race_manager_heat_lifecycle_and_slot_mapping(
+    basic_round: Round,
+) -> None:
+    """load_heat maps node_index -> Slot.id, skips unslotted lanes, and guards state."""
+    race_format = await _create_unlimited_format("slot-map-format")
+    heat = await Heat.create(round=basic_round, heat_num=2)
+    pilot = await Pilot.create(callsign="MappedPilot")
+    slot = await Slot.create(heat=heat, index=2, pilot=pilot)
+    assert slot.id != slot.index
+
+    manager = RaceManager()
+    assert manager.loaded_heat_id is None
+    await manager.unload_heat()  # No-op when nothing is loaded
+
+    with pytest.raises(LookupError, match="Heat with id=99999"):
+        await manager.load_heat(99999)
+    assert manager.loaded_heat_id is None
+
+    # Save without loaded heat fails
+    started_no_heat = _event_waiter(EventID.EVENT_RACE_START)
+    manager.schedule_race(race_format, assigned_start=time.monotonic() + 0.01)
+    await asyncio.wait_for(started_no_heat.wait(), timeout=2.0)
+    with pytest.raises(RuntimeError, match="Unable to load heat"):
+        await manager.load_heat(heat.id)
+    with pytest.raises(RuntimeError, match="Unable to unload heat"):
+        await manager.unload_heat()
+    manager.stop_race()
+    with pytest.raises(RuntimeError, match="without a loaded heat"):
+        await manager.save_race_data()
+    await manager.reset()
+
+    await manager.load_heat(heat.id)
+    assert manager.loaded_heat_id == heat.id
+
+    started = _event_waiter(EventID.EVENT_RACE_START)
+    manager.schedule_race(race_format, assigned_start=time.monotonic() + 0.01)
+    await asyncio.wait_for(started.wait(), timeout=2.0)
+
+    # Slotted lane (index=2 -> slot.id) and unslotted lane (index=3 -> skipped)
+    manager.status_aware_lap_record(
+        2,
+        FullLapData(millis=1200, node_index=2, timer_identifier="t", timer_index=0),
+    )
+    manager.status_aware_lap_record(
+        3,
+        FullLapData(millis=1300, node_index=3, timer_identifier="t", timer_index=0),
+    )
+    manager.status_aware_signal_record(
+        FullSignalData(
+            millis=500, node_index=2, value=1.0, timer_uid="t", timer_index=0
+        )
+    )
+    manager.status_aware_signal_record(
+        FullSignalData(
+            millis=500, node_index=3, value=2.0, timer_uid="t", timer_index=0
+        )
+    )
+    manager.stop_race()
+    await manager.save_race_data()
+
+    laps = await Lap.all()
+    assert len(laps) == 1
+    assert (await laps[0].slot).id == slot.id
+
+    signals = await SignalHistory.all()
+    assert len(signals) == 1
+    assert (await signals[0].slot).id == slot.id
+
+    await manager.reset()
+    assert manager.loaded_heat_id == heat.id
+    await manager.unload_heat()
+    assert manager.loaded_heat_id is None

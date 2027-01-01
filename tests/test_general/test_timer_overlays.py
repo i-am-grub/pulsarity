@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 import uuid
 from typing import Annotated, Any, ClassVar
 
 import pytest
 from pulsarity._core import ctx
-from pulsarity._core.database import Heat, Pilot, Slot
+from pulsarity._core._protobuf.websocket_pb2 import EventID
+from pulsarity._core.database import Heat, Pilot, RaceFormat, Round, Slot
+from pulsarity._core.permission import SystemPerms
+from pulsarity._core.race._state import RaceStatus
 from pulsarity._core.timing_interface._overlays import (
     ANY_NODE_INDEX,
     ANY_TIMER_UUID,
@@ -29,6 +34,14 @@ from pulsarity._core.timing_interface._overlays import (
     set_slot_overrides,
     validate_overlay_fields,
 )
+from pulsarity._core.timing_interface._persistence import (
+    load_persisted_timers,
+    save_node_settings,
+)
+from pulsarity._core.timing_interface._ui_bindings import TIMERS_PAGE_NAME
+from pulsarity._core.user_interface.elements import UIElementTree
+from pulsarity._core.user_interface.value_field import UIValueField
+from pulsarity._native.rulesets.most_progress import MostProgressRuleset
 from pulsarity.api import timing as api_timing
 from pulsarity.api.fields import (
     FieldChoice,
@@ -643,3 +656,380 @@ async def test_overlay_crud_and_snapshot_offline(basic_heat: Heat) -> None:
     assert empty_snap.slots_by_node == {}
     assert empty_snap.pilot_overrides == ()
     assert empty_snap.slot_overrides == ()
+
+
+class _LiveOverlayTimer:
+    """Stateful fake timer tracking hardware nodes and emitting notify_nodes_changed."""
+
+    __meta__: ClassVar[TimerMeta] = TimerMeta(
+        uid="live_overlay_timer",
+        display_name_key=LocalizationKey("live_overlay_timer"),
+        node_settings=_ChoiceOverlayNodeSettings,
+    )
+
+    instances: ClassVar[list[_LiveOverlayTimer]] = []
+
+    def __init__(self, config: EmptyConfig, emitter: TimerEmitter) -> None:
+        self._config = config
+        self.emitter = emitter
+        self._status = ConnectionStatus.CONNECTED
+        self._timer_settings = EmptyTimerSettings()
+        self._nodes: list[_ChoiceOverlayNodeSettings] = [
+            _ChoiceOverlayNodeSettings(frequency=5658 + idx * 37) for idx in range(4)
+        ]
+        self.apply_calls: list[tuple[int, frozenset[str]]] = []
+        self.notify_on_apply = False
+        _LiveOverlayTimer.instances.append(self)
+
+    @property
+    def connection_status(self) -> ConnectionStatus:
+        return self._status
+
+    @property
+    def timer_settings(self) -> EmptyTimerSettings:
+        return self._timer_settings
+
+    @property
+    def nodes(self) -> tuple[_ChoiceOverlayNodeSettings, ...]:
+        return tuple(self._nodes)
+
+    async def start(self) -> None:
+        self.emitter.set_connection_status(ConnectionStatus.CONNECTED)
+
+    async def shutdown(self) -> None:
+        self._status = ConnectionStatus.DISCONNECTED
+
+    async def apply_timer_settings(
+        self, settings: EmptyTimerSettings, changed: frozenset[str]
+    ) -> None:
+        _ = changed
+        self._timer_settings = settings
+
+    async def apply_node_settings(
+        self,
+        node_index: int,
+        settings: _ChoiceOverlayNodeSettings,
+        changed: frozenset[str],
+    ) -> None:
+        self.apply_calls.append((node_index, changed))
+        self._nodes[node_index] = settings
+
+        if self.notify_on_apply:
+            self.emitter.notify_nodes_changed()
+
+    def push_hardware_node(
+        self, node_index: int, node: _ChoiceOverlayNodeSettings
+    ) -> None:
+        self._nodes[node_index] = node
+        self.emitter.notify_nodes_changed()
+
+    def append_hardware_node(self, node: _ChoiceOverlayNodeSettings) -> None:
+        self._nodes.append(node)
+        self.emitter.notify_nodes_changed()
+
+
+def _read_ui_node_values(node_index: int) -> dict[str, object]:
+    """Read current UI element values for `node_index` on the timers page."""
+    token = ctx.user_permissions_ctx.set(frozenset({SystemPerms.TIMERS_READ}))
+    try:
+        root_ids = list(
+            ctx.ui_registry.mappings_to_message().mapping[TIMERS_PAGE_NAME].element_ids
+        )
+    finally:
+        ctx.user_permissions_ctx.reset(token)
+
+    assert len(root_ids) == 1
+    timer_tree = ctx.ui_registry.get_tree(root_ids[0])
+    assert timer_tree is not None
+    node_trees = [el for el in timer_tree if isinstance(el, UIElementTree)]
+    node_tree = node_trees[node_index]
+    values: dict[str, object] = {}
+
+    for el in node_tree:
+        if isinstance(el, UIValueField):
+            key = el.label.key if isinstance(el.label, LocalizationKey) else el.label
+            values[key] = el.value
+
+    return values
+
+
+@pytest.mark.usefixtures("database_init")
+async def test_vertical_slice_heat_load_baseline_ui_and_hardware_sync(
+    basic_round: Round,
+) -> None:
+    """Loading a heat overlays hardware while keeping system.db & Timers UI baseline."""
+    _LiveOverlayTimer.instances.clear()
+    ctx.timer_registry.register(_LiveOverlayTimer)
+    ctx.timer_manager.start()
+
+    pilot_a = await Pilot.create(callsign="Alpha")
+    pilot_b = await Pilot.create(callsign="Bravo")
+    heat_4 = await Heat.create(round=basic_round, heat_num=10)
+    slot_a = await Slot.create(heat=heat_4, index=0, pilot=pilot_a)
+    await Slot.create(heat=heat_4, index=1, pilot=pilot_b)
+
+    await set_pilot_overrides(
+        pilot_a.id,
+        "live_overlay_timer",
+        {"transponder": 111, "rssi_min": 150, "profile": "indoor"},
+    )
+    await set_slot_overrides(slot_a.id, "live_overlay_timer", {"rssi_min": 165})
+    await set_pilot_overrides(
+        pilot_b.id, "live_overlay_timer", {"rssi_min": 180}, node_index=1
+    )
+
+    try:
+        timer_id = await ctx.timer_manager.create_timer("live_overlay_timer")
+        hw = _LiveOverlayTimer.instances[-1]
+        hw.notify_on_apply = True  # Verify re-entrancy guard prevents feedback loop
+
+        await ctx.race_manager.load_heat(heat_4.id)
+
+        # Hardware has effective overlaid values
+        assert hw.nodes[0].transponder == 111
+        assert hw.nodes[0].rssi_min == 165
+        assert hw.nodes[0].profile == "indoor"
+        assert hw.nodes[0].frequency == 5658
+        assert hw.nodes[1].rssi_min == 180
+
+        # system.db and Timers UI still reflect baseline values
+        persisted = (await load_persisted_timers())[0]
+        assert persisted.node_settings[0]["rssi_min"] == 100
+        assert persisted.node_settings[0]["transponder"] == 0
+        ui_node_0 = _read_ui_node_values(0)
+        assert ui_node_0["rssi_min"] == 100
+        assert ui_node_0["transponder"] == 0
+        assert ui_node_0["freq"] == 5658
+
+        # Editing overlaid baseline field updates system.db + UI, not hardware
+        await ctx.timer_manager.update_node_settings(timer_id, 0, {"rssi_min": 120})
+        persisted = (await load_persisted_timers())[0]
+        assert persisted.node_settings[0]["rssi_min"] == 120
+        assert _read_ui_node_values(0)["rssi_min"] == 120
+        assert hw.nodes[0].rssi_min == 165
+
+        # Editing non-overlaid baseline field updates system.db + UI AND hardware
+        await ctx.timer_manager.update_node_settings(timer_id, 0, {"frequency": 5695})
+        persisted = (await load_persisted_timers())[0]
+        assert persisted.node_settings[0]["frequency"] == 5695
+        assert _read_ui_node_values(0)["freq"] == 5695
+        assert hw.nodes[0].frequency == 5695
+
+        # Hardware push: non-overlaid frequency persists; overlaid rssi_min does not
+        hw.push_hardware_node(
+            0,
+            _ChoiceOverlayNodeSettings(
+                frequency=5732, transponder=111, rssi_min=199, profile="indoor"
+            ),
+        )
+        await ctx.timer_manager.wait_for_persistence()
+        persisted = (await load_persisted_timers())[0]
+        assert persisted.node_settings[0]["frequency"] == 5732
+        assert persisted.node_settings[0]["rssi_min"] == 120
+        assert _read_ui_node_values(0)["freq"] == 5732
+        assert _read_ui_node_values(0)["rssi_min"] == 120
+    finally:
+        await ctx.timer_manager.shutdown()
+
+
+@pytest.mark.usefixtures("database_init")
+async def test_vertical_slice_heat_swap_and_unload_reverts_to_baseline(
+    basic_round: Round,
+) -> None:
+    """Swapping 4-slot -> 2-slot heat and unloading reverts unslotted nodes."""
+    _LiveOverlayTimer.instances.clear()
+    ctx.timer_registry.register(_LiveOverlayTimer)
+    ctx.timer_manager.start()
+
+    pilot_a = await Pilot.create(callsign="Alpha")
+    pilot_b = await Pilot.create(callsign="Bravo")
+    heat_4 = await Heat.create(round=basic_round, heat_num=12)
+    slot_a = await Slot.create(heat=heat_4, index=0, pilot=pilot_a)
+    await Slot.create(heat=heat_4, index=1, pilot=pilot_b)
+    slot_c = await Slot.create(
+        heat=heat_4, index=2, pilot=await Pilot.create(callsign="Charlie")
+    )
+    slot_d = await Slot.create(
+        heat=heat_4, index=3, pilot=await Pilot.create(callsign="Delta")
+    )
+
+    heat_2 = await Heat.create(round=basic_round, heat_num=13)
+    await Slot.create(heat=heat_2, index=0, pilot=pilot_a)
+    await Slot.create(heat=heat_2, index=1, pilot=pilot_b)
+
+    await set_pilot_overrides(
+        pilot_a.id,
+        "live_overlay_timer",
+        {"transponder": 111, "rssi_min": 150, "profile": "indoor"},
+    )
+    await set_slot_overrides(slot_a.id, "live_overlay_timer", {"rssi_min": 165})
+    await set_pilot_overrides(
+        pilot_b.id, "live_overlay_timer", {"rssi_min": 180}, node_index=1
+    )
+    await set_slot_overrides(slot_c.id, "live_overlay_timer", {"transponder": 333})
+    await set_slot_overrides(slot_d.id, "live_overlay_timer", {"transponder": 444})
+
+    try:
+        await ctx.timer_manager.create_timer("live_overlay_timer")
+        hw = _LiveOverlayTimer.instances[-1]
+
+        await ctx.race_manager.load_heat(heat_4.id)
+        assert hw.nodes[0].rssi_min == 165
+        assert hw.nodes[2].transponder == 333
+        assert hw.nodes[3].transponder == 444
+
+        # Heat swap (4-slot -> 2-slot) keeps nodes 0-1 overlaid and reverts nodes 2-3
+        await ctx.race_manager.load_heat(heat_2.id)
+        assert hw.nodes[0].rssi_min == 150
+        assert hw.nodes[0].transponder == 111
+        assert hw.nodes[1].rssi_min == 180
+        assert hw.nodes[2].transponder == 0
+        assert hw.nodes[3].transponder == 0
+
+        # Unload reverts all overlaid nodes back to system.db baseline
+        await ctx.race_manager.unload_heat()
+        assert hw.nodes[0].transponder == 0
+        assert hw.nodes[0].rssi_min == 100
+        assert hw.nodes[0].profile == "default"
+        assert hw.nodes[1].rssi_min == 100
+    finally:
+        await ctx.timer_manager.shutdown()
+
+
+@pytest.mark.usefixtures("database_init")
+async def test_live_overlay_mutations_during_racing_and_paused(
+    basic_slot: Slot,
+) -> None:
+    """Pilot and slot overlay updates/deletes push immediately while RACING/PAUSED."""
+    _LiveOverlayTimer.instances.clear()
+    ctx.timer_registry.register(_LiveOverlayTimer)
+    ctx.ruleset_registry.register(MostProgressRuleset)
+    race_format = await RaceFormat.create(
+        name="overlay-race",
+        stage_time_sec=0,
+        random_stage_delay=0,
+        unlimited_time=True,
+        race_time_sec=10,
+        overtime_sec=0,
+        ruleset_id="most_progress",
+    )
+    await race_format.fetch_related("ruleset_fields")
+    ctx.timer_manager.start()
+
+    pilot = await basic_slot.pilot
+    heat = await basic_slot.heat
+    started = asyncio.Event()
+
+    async def _on_start(_data: object) -> None:
+        started.set()
+
+    ctx.event_broker.register_event_callback(_on_start, EventID.EVENT_RACE_START)
+
+    try:
+        timer_id = await ctx.timer_manager.create_timer("live_overlay_timer")
+        hw = _LiveOverlayTimer.instances[-1]
+        await ctx.race_manager.load_heat(heat.id)
+
+        ctx.race_manager.schedule_race(
+            race_format, assigned_start=time.monotonic() + 0.01
+        )
+        await asyncio.wait_for(started.wait(), timeout=2.0)
+        assert ctx.race_manager.status is RaceStatus.RACING
+
+        await ctx.timer_manager.set_pilot_node_overrides(
+            pilot.id, "live_overlay_timer", {"rssi_min": 145}, timer_uuid=timer_id
+        )
+        assert hw.nodes[0].rssi_min == 145
+
+        ctx.race_manager.pause_race()
+        assert ctx.race_manager.status is RaceStatus.PAUSED
+
+        await ctx.timer_manager.set_slot_node_overrides(
+            basic_slot.id, "live_overlay_timer", {"rssi_min": 175}
+        )
+        assert hw.nodes[0].rssi_min == 175
+
+        deleted = await ctx.timer_manager.delete_slot_node_overrides(
+            basic_slot.id, "live_overlay_timer"
+        )
+        assert deleted == 1
+        assert hw.nodes[0].rssi_min == 145
+
+        deleted_pilot = await ctx.timer_manager.delete_pilot_node_overrides(
+            pilot.id, "live_overlay_timer", timer_uuid=timer_id
+        )
+        assert deleted_pilot == 1
+        assert hw.nodes[0].rssi_min == 100
+
+        # system.db baseline untouched
+        persisted = (await load_persisted_timers())[0]
+        assert persisted.node_settings[0]["rssi_min"] == 100
+    finally:
+        if ctx.race_manager.status not in (RaceStatus.READY, RaceStatus.STOPPED):
+            ctx.race_manager.stop_race()
+        await ctx.timer_manager.shutdown()
+
+
+@pytest.mark.usefixtures("database_init")
+async def test_late_discovered_nodes_and_new_timers_receive_active_overlays(
+    basic_round: Round,
+) -> None:
+    """Late-discovered nodes and timers added mid-heat receive baseline + overlay."""
+    _LiveOverlayTimer.instances.clear()
+    ctx.timer_registry.register(_LiveOverlayTimer)
+    ctx.timer_manager.start()
+
+    pilot_4 = await Pilot.create(callsign="Echo")
+    pilot_5 = await Pilot.create(callsign="Foxtrot")
+    heat = await Heat.create(round=basic_round, heat_num=20)
+    await Slot.create(heat=heat, index=4, pilot=pilot_4)
+    await Slot.create(heat=heat, index=5, pilot=pilot_5)
+
+    await set_pilot_overrides(pilot_4.id, "live_overlay_timer", {"rssi_min": 210})
+    await set_pilot_overrides(pilot_5.id, "live_overlay_timer", {"rssi_min": 220})
+
+    try:
+        # Create timer and seed a pending system.db baseline for node 4
+        timer_id = await ctx.timer_manager.create_timer("live_overlay_timer")
+        await save_node_settings(
+            timer_id,
+            4,
+            _ChoiceOverlayNodeSettings(frequency=5917, rssi_min=90),
+        )
+        # Re-create via shutdown + restore_timers so node 4 is pending
+        await ctx.timer_manager.shutdown()
+        ctx.timer_manager.start()
+        await ctx.timer_manager.restore_timers()
+        hw = _LiveOverlayTimer.instances[-1]
+
+        # Load heat while node 4 is pending, then discover node 4 and node 5
+        await ctx.race_manager.load_heat(heat.id)
+        hw.append_hardware_node(_ChoiceOverlayNodeSettings())
+        hw.append_hardware_node(_ChoiceOverlayNodeSettings(frequency=5954))
+        await ctx.timer_manager.wait_for_persistence()
+
+        # Node 4 has restored baseline frequency (5917) + overlaid rssi_min (210)
+        assert hw.nodes[4].frequency == 5917
+        assert hw.nodes[4].rssi_min == 210
+        # Node 5 has hardware frequency (5954) + overlaid rssi_min (220)
+        assert hw.nodes[5].frequency == 5954
+        assert hw.nodes[5].rssi_min == 220
+
+        # system.db preserves baselines (90 and 100), not overlaid values
+        persisted = (await load_persisted_timers())[0]
+        assert persisted.node_settings[4]["rssi_min"] == 90
+        assert persisted.node_settings[5]["rssi_min"] == 100
+
+        # Creating a new timer while heat is loaded also applies active overlays
+        await set_pilot_overrides(pilot_4.id, "live_overlay_timer", {"rssi_min": 215})
+        # Use a 2-slot heat for node 0 on a newly created timer
+        pilot_0 = await Pilot.create(callsign="AlphaNew")
+        heat_0 = await Heat.create(round=basic_round, heat_num=21)
+        await Slot.create(heat=heat_0, index=0, pilot=pilot_0)
+        await set_pilot_overrides(pilot_0.id, "live_overlay_timer", {"rssi_min": 185})
+        await ctx.race_manager.load_heat(heat_0.id)
+        await ctx.timer_manager.create_timer("live_overlay_timer")
+        hw2 = _LiveOverlayTimer.instances[-1]
+        assert hw2.nodes[0].rssi_min == 185
+    finally:
+        await ctx.timer_manager.shutdown()

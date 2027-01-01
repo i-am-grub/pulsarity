@@ -50,6 +50,9 @@ class TimerBindingContext:
     spec: RegisteredTimerSpec
     """Registered timer metadata and action specifications."""
 
+    nodes: Sequence[NodeSettings] | None = None
+    """Optional baseline node settings overriding `interface.nodes` for UI."""
+
 
 @dataclass(slots=True)
 class _NodeUIState:
@@ -275,6 +278,7 @@ class TimerUIBinding:
             An attached, registered `TimerUIBinding`.
         """
         initial_disabled = is_timer_offline(status_getter())
+        effective_nodes = interface.nodes if context.nodes is None else context.nodes
 
         timer_choices = (
             await resolve_schema_choices(context.spec.meta.timer_settings)
@@ -283,7 +287,7 @@ class TimerUIBinding:
         )
         node_choices = (
             await resolve_schema_choices(context.spec.meta.node_settings)
-            if interface.nodes and has_dynamic_choices(context.spec.meta.node_settings)
+            if effective_nodes and has_dynamic_choices(context.spec.meta.node_settings)
             else None
         )
 
@@ -296,7 +300,7 @@ class TimerUIBinding:
         )
         node_bindings = _build_node_bindings(
             context,
-            nodes=interface.nodes,
+            nodes=effective_nodes,
             disabled=initial_disabled,
             resolved_choices=node_choices,
         )

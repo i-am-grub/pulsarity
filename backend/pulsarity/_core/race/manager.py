@@ -3,6 +3,7 @@
 import asyncio
 from collections import defaultdict
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, final
 
 from pulsarity._core import ctx
@@ -16,7 +17,7 @@ from pulsarity._core.race.ruleset import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Mapping
 
     from pulsarity._core.database.event.raceformat import RaceFormat
     from pulsarity._core.timing_interface.timer_interface import (
@@ -56,8 +57,6 @@ SlotData = dict[tuple[int, str], _SignalHistory]
 class RaceManager:
     """Links race state/timing and race data."""
 
-    ___slots__ = ("_state", "_save_lock", "_signal_data", "_ruleset")
-
     def __init__(self) -> None:
         self._state = RaceStateManager()
         """The underlying race state manager"""
@@ -66,9 +65,53 @@ class RaceManager:
         self._signal_data: dict[_SignalKey, _SignalHistory] = defaultdict(
             _SignalHistory
         )
-        """Race signal data storage. Key = (node_index, timer_index, timer_ident)"""
+        """Race signal data storage. Key = (node_index, timer_index, timer_uid)"""
         self._ruleset: RaceRuleset[Any, Any] | None = None
         """The ruleset used for processing race data"""
+        self._loaded_heat_id: int | None = None
+        """Currently loaded `Heat` primary key, or `None` when unloaded."""
+        self._slot_id_by_node: Mapping[int, int] = MappingProxyType({})
+        """Immutable `node_index -> Slot.id` mapping for the loaded heat."""
+
+    @property
+    def loaded_heat_id(self) -> int | None:
+        """Primary key of the currently loaded heat, or `None` when unloaded."""
+        return self._loaded_heat_id
+
+    async def load_heat(self, heat_id: int) -> None:
+        """Load `heat_id`, applying its timer `NodeSettings` overlays.
+
+        Args:
+            heat_id: Primary key of the `Heat` to load.
+
+        Raises:
+            RuntimeError: If `status` is not `RaceStatus.READY`.
+            LookupError: If no `Heat` exists with `heat_id`.
+        """
+        if self.status is not RaceStatus.READY:
+            msg = f"Unable to load heat when status is not {RaceStatus.READY}"
+            raise RuntimeError(msg)
+
+        slot_map = await ctx.timer_manager.apply_heat_overlays(heat_id)
+        self._loaded_heat_id = heat_id
+        self._slot_id_by_node = slot_map
+
+    async def unload_heat(self) -> None:
+        """Unload the current heat and revert active timer overlays to baseline.
+
+        Raises:
+            RuntimeError: If `status` is not `RaceStatus.READY`.
+        """
+        if self.status is not RaceStatus.READY:
+            msg = f"Unable to unload heat when status is not {RaceStatus.READY}"
+            raise RuntimeError(msg)
+
+        if self._loaded_heat_id is None:
+            return
+
+        self._loaded_heat_id = None
+        self._slot_id_by_node = MappingProxyType({})
+        await ctx.timer_manager.clear_heat_overlays()
 
     @property
     def status(self) -> RaceStatus:
@@ -213,15 +256,18 @@ class RaceManager:
     async def _save_lap_data(self) -> None:
         """Saves the lap data to the database."""
         if self._ruleset is not None:
-            laps = (
+            laps = [
                 Lap(
-                    slot_id=lap.node_index,
+                    slot_id=slot_id,
                     millis=lap.millis,
                     timer_index=lap.timer_index,
                 )
                 for lap in self._ruleset.get_laps_iterable()
-            )
-            await Lap.bulk_create(laps, batch_size=25)
+                if (slot_id := self._slot_id_by_node.get(lap.node_index)) is not None
+            ]
+
+            if laps:
+                await Lap.bulk_create(laps, batch_size=25)
         else:
             msg = "Unable to save laps when process is not set"
             raise RuntimeError(msg)
@@ -233,10 +279,15 @@ class RaceManager:
         """
 
         def generate_slot_history() -> Generator[SignalHistory]:
-            for (slot, idx, timer_uid), history in self._signal_data.items():
+            for (node_index, idx, timer_uid), history in self._signal_data.items():
+                slot_id = self._slot_id_by_node.get(node_index)
+
+                if slot_id is None:
+                    continue
+
                 sorted_history = _sort_history(history)
                 yield SignalHistory(
-                    slot_id=slot,
+                    slot_id=slot_id,
                     timer_index=idx,
                     timer_uid=timer_uid,
                     history=database_pb2.SignalHistory(
@@ -244,11 +295,22 @@ class RaceManager:
                     ),
                 )
 
-        await SignalHistory.bulk_create(generate_slot_history(), batch_size=5)
+        histories = list(generate_slot_history())
+
+        if histories:
+            await SignalHistory.bulk_create(histories, batch_size=5)
 
     async def save_race_data(self) -> None:
-        """Saves the race data to the database."""
+        """Saves the race data to the database.
+
+        Raises:
+            RuntimeError: If `status` is `RaceStatus.STOPPED` and no heat is loaded.
+        """
         if self._state.status is RaceStatus.STOPPED:
+            if self._loaded_heat_id is None:
+                msg = "Cannot save race data without a loaded heat"
+                raise RuntimeError(msg)
+
             async with self._save_lock, asyncio.TaskGroup() as tg:
                 tg.create_task(self._save_lap_data())
                 tg.create_task(self._save_signal_data())
