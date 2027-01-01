@@ -173,7 +173,7 @@ class _TimerSink:
             millis=millis,
             node_index=node_index,
             value=value,
-            timer_identifier=self._entry.instance_id.hex,
+            timer_uid=self._entry.uid,
             timer_index=self._entry.index,
         )
         self._manager._on_signal(record)

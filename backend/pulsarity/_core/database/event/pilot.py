@@ -16,6 +16,8 @@ from pulsarity._core.database._base import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from pulsarity._core.database.event.timer_overlay import PilotTimerOverride
+
 
 class PilotAttribute(EntityAttributeBase, PulsarityMessageBase):
     """Typed, namespaced attribute values stored for each pilot."""
@@ -67,6 +69,8 @@ class Pilot(PulsarityRaceBase):  # ty: ignore[missing-type-argument]
     starting a race ordered by recency"""
     attributes: fields.ReverseRelation[PilotAttribute]
     """PilotAttributes for this pilot. Access through awaitable attributes."""
+    timer_overrides: fields.ReverseRelation[PilotTimerOverride]
+    """Per-pilot timer `NodeSettings` overrides."""
 
     @override
     def __repr__(self):

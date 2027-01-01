@@ -28,8 +28,8 @@ class SignalHistory(PulsarityBase):
         "history",
     )
     """The slot the history belongs to"""
-    timer_identifier = fields.CharField(32)
-    """Identifier of the signal's origin interface"""
+    timer_uid = fields.CharField(max_length=128)
+    """Registered `TimerMeta.uid` of the signal's origin timer interface."""
     timer_index = fields.IntField()
     """The index of the timer the signal originated from"""
     history = ProtobufField(database_pb2.SignalHistory)

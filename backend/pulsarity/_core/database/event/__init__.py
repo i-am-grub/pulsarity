@@ -9,6 +9,10 @@ from pulsarity._core.database.event.raceformat import RaceFormat, RulesetField
 from pulsarity._core.database.event.round import Round, RoundAttribute
 from pulsarity._core.database.event.signal import SignalHistory
 from pulsarity._core.database.event.slot import Slot, SlotAttribute
+from pulsarity._core.database.event.timer_overlay import (
+    PilotTimerOverride,
+    SlotTimerOverride,
+)
 
 __all__ = [
     "Heat",
@@ -17,6 +21,7 @@ __all__ = [
     "LapAttribute",
     "Pilot",
     "PilotAttribute",
+    "PilotTimerOverride",
     "RaceClass",
     "RaceClassAttribute",
     "RaceEvent",
@@ -28,4 +33,5 @@ __all__ = [
     "SignalHistory",
     "Slot",
     "SlotAttribute",
+    "SlotTimerOverride",
 ]

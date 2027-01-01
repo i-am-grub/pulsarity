@@ -6,12 +6,14 @@ from pulsarity._core.database import (
     Heat,
     Lap,
     Pilot,
+    PilotTimerOverride,
     RaceClass,
     RaceEvent,
     RaceFormat,
     Round,
     SignalHistory,
     Slot,
+    SlotTimerOverride,
 )
 from tortoise.exceptions import IntegrityError
 
@@ -268,14 +270,81 @@ async def test_signal_history_persists_protobuf_payload(basic_slot: Slot) -> Non
     created = await SignalHistory.create(
         slot=basic_slot,
         history=database_pb2.SignalHistory(millis=millis, value=values),
-        timer_identifier="foo",
+        timer_uid="foo",
         timer_index=1,
     )
     persisted = await SignalHistory.get_by_id(created.id)
 
     assert persisted is not None
     assert persisted.id == created.id
-    assert persisted.timer_identifier == "foo"
+    assert persisted.timer_uid == "foo"
     assert persisted.timer_index == 1
     assert list(persisted.history.millis) == millis
     assert list(persisted.history.value) == pytest.approx(values)
+
+
+async def test_pilot_timer_override_uniqueness_and_cascade(basic_slot: Slot) -> None:
+    """PilotTimerOverride enforces sentinel uniqueness and cascades on Pilot delete."""
+    pilot = await basic_slot.pilot
+    row = await PilotTimerOverride.create(
+        pilot=pilot,
+        timer_uid="mock_sinusoidal",
+        name="amplitude",
+        **PilotTimerOverride.encode_value_columns(120.0),
+    )
+    assert row.timer_uuid == ""
+    assert row.node_index == -1
+    assert row.get_value() == 120.0
+
+    with pytest.raises(IntegrityError):
+        await PilotTimerOverride.create(
+            pilot=pilot,
+            timer_uid="mock_sinusoidal",
+            name="amplitude",
+            **PilotTimerOverride.encode_value_columns(200.0),
+        )
+
+    per_node = await PilotTimerOverride.create(
+        pilot=pilot,
+        timer_uid="mock_sinusoidal",
+        timer_uuid="a" * 32,
+        node_index=2,
+        name="amplitude",
+        **PilotTimerOverride.encode_value_columns(180.0),
+    )
+    assert per_node.get_value() == 180.0
+
+    await pilot.delete()
+    assert await PilotTimerOverride.all().count() == 0
+
+
+async def test_slot_timer_override_uniqueness_and_cascade(basic_slot: Slot) -> None:
+    """SlotTimerOverride enforces sentinel uniqueness and cascades on Slot delete."""
+    row = await SlotTimerOverride.create(
+        slot=basic_slot,
+        timer_uid="mock_sinusoidal",
+        name="phase_deg",
+        **SlotTimerOverride.encode_value_columns(45.0),
+    )
+    assert row.timer_uuid == ""
+    assert row.get_value() == 45.0
+
+    with pytest.raises(IntegrityError):
+        await SlotTimerOverride.create(
+            slot=basic_slot,
+            timer_uid="mock_sinusoidal",
+            name="phase_deg",
+            **SlotTimerOverride.encode_value_columns(90.0),
+        )
+
+    per_timer = await SlotTimerOverride.create(
+        slot=basic_slot,
+        timer_uid="mock_sinusoidal",
+        timer_uuid="b" * 32,
+        name="phase_deg",
+        **SlotTimerOverride.encode_value_columns(135.0),
+    )
+    assert per_timer.get_value() == 135.0
+
+    await basic_slot.delete()
+    assert await SlotTimerOverride.all().count() == 0

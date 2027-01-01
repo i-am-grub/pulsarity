@@ -39,7 +39,7 @@ class _SignalHistoryTuple(NamedTuple):
 class _SignalKey(NamedTuple):
     node_index: int
     timer_index: int
-    timer_ident: str
+    timer_uid: str
 
 
 def _sort_history(history: _SignalHistory) -> _SignalHistoryTuple:
@@ -175,7 +175,7 @@ class RaceManager:
         Args:
             record: The signal record to store
         """
-        key = _SignalKey(record.node_index, record.timer_index, record.timer_identifier)
+        key = _SignalKey(record.node_index, record.timer_index, record.timer_uid)
         a = self._signal_data[key]
         a.millis.append(record.millis)
         a.value.append(record.value)
@@ -233,12 +233,12 @@ class RaceManager:
         """
 
         def generate_slot_history() -> Generator[SignalHistory]:
-            for (slot, idx, ident), history in self._signal_data.items():
+            for (slot, idx, timer_uid), history in self._signal_data.items():
                 sorted_history = _sort_history(history)
                 yield SignalHistory(
                     slot_id=slot,
                     timer_index=idx,
-                    timer_identifier=ident,
+                    timer_uid=timer_uid,
                     history=database_pb2.SignalHistory(
                         millis=sorted_history.millis, value=sorted_history.value
                     ),

@@ -51,8 +51,8 @@ class FullSignalData:
     """Index of the node"""
     value: float
     """The signal reading value"""
-    timer_identifier: str
-    """Identifier of the origin timer instance"""
+    timer_uid: str
+    """Registered `TimerMeta.uid` of the origin timer interface"""
     timer_index: int
     """Track index of the timer (`0` is `PRIMARY`)"""
 

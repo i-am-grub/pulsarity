@@ -138,7 +138,7 @@ async def test_race_manager_status_aware_recording_ignored_when_ready() -> None:
             millis=1000,
             node_index=0,
             value=50.0,
-            timer_identifier="timer",
+            timer_uid="timer",
             timer_index=0,
         )
     )
@@ -194,7 +194,7 @@ async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -
                 millis=200,
                 node_index=basic_slot.id,
                 value=0.8,
-                timer_identifier="timer-a",
+                timer_uid="timer-a",
                 timer_index=0,
             )
         )
@@ -203,7 +203,7 @@ async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -
                 millis=100,
                 node_index=basic_slot.id,
                 value=0.4,
-                timer_identifier="timer-a",
+                timer_uid="timer-a",
                 timer_index=0,
             )
         )
@@ -239,7 +239,7 @@ async def test_race_manager_records_removes_saves_and_resets(basic_slot: Slot) -
     saved_signals = await SignalHistory.all()
     assert len(saved_signals) == 1
     assert saved_signals[0].timer_index == 0
-    assert saved_signals[0].timer_identifier == "timer-a"
+    assert saved_signals[0].timer_uid == "timer-a"
     assert list(saved_signals[0].history.millis) == [100, 200]
     assert list(saved_signals[0].history.value) == pytest.approx([0.4, 0.8])
 
