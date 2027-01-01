@@ -37,6 +37,8 @@ class PilotTimerOverride(TypedValueModel):
         on_delete=fields.CASCADE,
     )
     """Owning `Pilot`."""
+    if TYPE_CHECKING:
+        pilot_id: int
     timer_uid = fields.CharField(max_length=128)
     """Registered `TimerMeta.uid` this override targets."""
     timer_uuid = fields.CharField(max_length=32, default=ANY_TIMER_UUID)
@@ -65,6 +67,8 @@ class SlotTimerOverride(TypedValueModel):
         on_delete=fields.CASCADE,
     )
     """Owning `Slot`."""
+    if TYPE_CHECKING:
+        slot_id: int
     timer_uid = fields.CharField(max_length=128)
     """Registered `TimerMeta.uid` this override targets."""
     timer_uuid = fields.CharField(max_length=32, default=ANY_TIMER_UUID)
