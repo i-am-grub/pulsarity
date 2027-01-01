@@ -936,7 +936,7 @@ async def test_live_overlay_mutations_during_racing_and_paused(
         await asyncio.wait_for(started.wait(), timeout=2.0)
         assert ctx.race_manager.status is RaceStatus.RACING
 
-        await ctx.timer_manager.set_pilot_node_overrides(
+        await ctx.race_manager.set_pilot_node_overrides(
             pilot.id, "live_overlay_timer", {"rssi_min": 145}, timer_uuid=timer_id
         )
         assert hw.nodes[0].rssi_min == 145
@@ -944,18 +944,18 @@ async def test_live_overlay_mutations_during_racing_and_paused(
         ctx.race_manager.pause_race()
         assert ctx.race_manager.status is RaceStatus.PAUSED
 
-        await ctx.timer_manager.set_slot_node_overrides(
+        await ctx.race_manager.set_slot_node_overrides(
             basic_slot.id, "live_overlay_timer", {"rssi_min": 175}
         )
         assert hw.nodes[0].rssi_min == 175
 
-        deleted = await ctx.timer_manager.delete_slot_node_overrides(
+        deleted = await ctx.race_manager.delete_slot_node_overrides(
             basic_slot.id, "live_overlay_timer"
         )
         assert deleted == 1
         assert hw.nodes[0].rssi_min == 145
 
-        deleted_pilot = await ctx.timer_manager.delete_pilot_node_overrides(
+        deleted_pilot = await ctx.race_manager.delete_pilot_node_overrides(
             pilot.id, "live_overlay_timer", timer_uuid=timer_id
         )
         assert deleted_pilot == 1

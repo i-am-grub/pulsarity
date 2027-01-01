@@ -140,18 +140,23 @@ stateDiagram-v2
 `RaceManager` (instantiated as `ctx.race_manager`) owns `_state`
 (`RaceStateManager`), `_save_lock` (`asyncio.Lock`), `_signal_data`
 (`defaultdict(_SignalHistory)` keyed by `_SignalKey(node_index, timer_index,
-timer_uid)`), `_ruleset` (`RaceRuleset | None`), `_loaded_heat_id` (`int |
-None`), and `_slot_id_by_node` (`Mapping[int, int]`).
+timer_uid)`), `_ruleset` (`RaceRuleset | None`), and `_heat_snapshot`
+(`HeatOverlaySnapshot | None`).
 
 ### Heat Loading & Scheduling
 
 -   **`await load_heat(heat_id)` / `await unload_heat()`:** Require
-    `status is RaceStatus.READY`. `load_heat()` applies `event.db` overlays
-    across active timers via `ctx.timer_manager.apply_heat_overlays(heat_id)`
-    and caches the resulting `node_index -> Slot.id` mapping in
-    `_slot_id_by_node`. `unload_heat()` clears `_loaded_heat_id` /
-    `_slot_id_by_node` and reverts active timers to `system.db` baselines via
-    `ctx.timer_manager.clear_heat_overlays()`.
+    `status is RaceStatus.READY`. `load_heat()` retrieves the
+    `HeatOverlaySnapshot` (slot bindings and `event.db` overrides) into
+    `_heat_snapshot` and pushes it to active timers via
+    `ctx.timer_manager.apply_overlays(snapshot)`. `unload_heat()` clears
+    `_heat_snapshot` and reverts active timers to `system.db` baselines via
+    `ctx.timer_manager.clear_overlays()`.
+-   **`set_pilot_node_overrides()` / `delete_pilot_node_overrides()` /
+    `set_slot_node_overrides()` / `delete_slot_node_overrides()`:** Persist
+    `event.db` overrides via `_overlays.py` and, if the affected pilot or slot
+    is in `_heat_snapshot`, reload the snapshot and call
+    `ctx.timer_manager.apply_overlays(...)`.
 -   **`schedule_race(format_: RaceFormat, assigned_start: float)`:** Verifies
     `status is RaceStatus.READY`, resolves the ruleset class via
     `ctx.ruleset_registry.get(format_.ruleset_id)`, builds an immutable
@@ -170,21 +175,22 @@ None`), and `_slot_id_by_node` (`Mapping[int, int]`).
 ### Persistence & Reset
 
 -   **`await save_race_data()`:** Runs only when `self._state.status is
-    RaceStatus.STOPPED` and raises `RuntimeError` if `_loaded_heat_id is None`.
+    RaceStatus.STOPPED` and raises `RuntimeError` if `_heat_snapshot is None`.
     Acquires `self._save_lock` and runs `_save_lap_data()` and
     `_save_signal_data()` concurrently inside an `asyncio.TaskGroup`:
-    -   `_save_lap_data()` maps `lap.node_index` through `_slot_id_by_node`
-        (skipping unslotted lanes) and calls `Lap.bulk_create(..., batch_size=25)`.
-    -   `_save_signal_data()` maps `node_index` through `_slot_id_by_node`,
-        sorts each `_SignalHistory` by `millis` via `_sort_history()`,
-        serializes it into `database_pb2.SignalHistory`, and calls
-        `SignalHistory.bulk_create(..., batch_size=5)` with `timer_uid`.
+    -   `_save_lap_data()` maps `lap.node_index` through
+        `_heat_snapshot.slots_by_node` (skipping unslotted lanes) and calls
+        `Lap.bulk_create(..., batch_size=25)`.
+    -   `_save_signal_data()` maps `node_index` through
+        `_heat_snapshot.slots_by_node`, sorts each `_SignalHistory` by `millis`
+        via `_sort_history()`, serializes it into `database_pb2.SignalHistory`,
+        and calls `SignalHistory.bulk_create(..., batch_size=5)` with
+        `timer_uid`.
 -   **`await reset()`:** Requires `RaceStatus.STOPPED` and acquires
     `self._save_lock` (preventing reset mid-save) before calling
     `self._state.reset()`, clearing `self._ruleset = None`, and calling
-    `self._signal_data.clear()`. `_loaded_heat_id` and `_slot_id_by_node` are
-    preserved across `reset()` so operators can re-run the heat or swap/unload
-    cleanly while `READY`.
+    `self._signal_data.clear()`. `_heat_snapshot` is preserved across `reset()`
+    so operators can re-run the heat or swap/unload cleanly while `READY`.
 
 ---
 

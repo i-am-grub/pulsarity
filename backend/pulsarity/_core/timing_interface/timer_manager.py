@@ -18,14 +18,9 @@ from pulsarity._core.fields import (
 from pulsarity._core.timing_interface._overlays import (
     HeatOverlaySnapshot,
     ResolvedNodeOverlay,
-    delete_pilot_overrides,
-    delete_slot_overrides,
-    load_heat_overlay_snapshot,
     merge_hardware_baseline,
     resolve_effective_node_settings,
     resolve_node_overlay,
-    set_pilot_overrides,
-    set_slot_overrides,
 )
 from pulsarity._core.timing_interface._persistence import (
     NewTimerSnapshot,
@@ -55,7 +50,7 @@ from pulsarity._core.timing_interface.timer_interface import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
     from pulsarity._core.fields import FieldChoice
     from pulsarity._core.timing_interface.registry import RegisteredTimerSpec
@@ -873,20 +868,30 @@ class TimerInterfaceManager:
 
         await self._apply_snapshot_to_entry(entry, self._active_heat)
 
-    async def apply_heat_overlays(self, heat_id: int) -> Mapping[int, int]:
-        """Load `heat_id` overlays and push effective `NodeSettings` to active timers.
+    async def apply_overlays(
+        self,
+        snapshot: HeatOverlaySnapshot,
+        *,
+        timer_uid: str | None = None,
+        timer_uuid: uuid.UUID | None = None,
+    ) -> None:
+        """Apply `snapshot` overlays to active timers (or a filtered subset).
 
-        Returns:
-            Immutable mapping from `node_index` to `Slot.id` for `heat_id`.
-
-        Raises:
-            LookupError: If no `Heat` exists with `heat_id`.
+        Args:
+            snapshot: Pre-loaded heat slot and override snapshot.
+            timer_uid: Optional `TimerMeta.uid` filter when refreshing one timer type.
+            timer_uuid: Optional instance UUID filter when refreshing one timer.
         """
-        snapshot = await load_heat_overlay_snapshot(heat_id)
         self._active_heat = snapshot
         choices_cache: dict[str, Mapping[str, Sequence[FieldChoice[Any]]] | None] = {}
 
         for entry in tuple(self._ordered_timers):
+            if timer_uid is not None and entry.uid != timer_uid:
+                continue
+
+            if timer_uuid is not None and entry.instance_id != timer_uuid:
+                continue
+
             if entry.uid not in choices_cache:
                 choices_cache[entry.uid] = (
                     await resolve_schema_choices(entry.spec.meta.node_settings)
@@ -898,9 +903,7 @@ class TimerInterfaceManager:
                 entry, snapshot, choices_cache[entry.uid]
             )
 
-        return snapshot.slot_id_by_node()
-
-    async def clear_heat_overlays(self) -> None:
+    async def clear_overlays(self) -> None:
         """Clear active overlays and revert all overlaid hardware nodes to baseline."""
         self._active_heat = None
 
@@ -913,127 +916,6 @@ class TimerInterfaceManager:
                     await self._push_node_settings(
                         entry, node_index, entry.baselines[node_index]
                     )
-
-    async def _refresh_active_heat_for_timer(
-        self,
-        timer_uid: str,
-        timer_uuid: uuid.UUID | None,
-    ) -> None:
-        """Reload `_active_heat` and push updated overlays to matching timers."""
-        if self._active_heat is None:
-            return
-
-        snapshot = await load_heat_overlay_snapshot(self._active_heat.heat_id)
-        self._active_heat = snapshot
-
-        for entry in tuple(self._ordered_timers):
-            if entry.uid != timer_uid:
-                continue
-
-            if timer_uuid is not None and entry.instance_id != timer_uuid:
-                continue
-
-            await self._apply_snapshot_to_entry(entry, snapshot)
-
-    async def set_pilot_node_overrides(
-        self,
-        pilot_id: int,
-        timer_uid: str,
-        updates: Mapping[str, object],
-        *,
-        timer_uuid: uuid.UUID | None = None,
-        node_index: int | None = None,
-    ) -> None:
-        """Persist pilot overrides to `event.db` and live-push if pilot is loaded."""
-        await set_pilot_overrides(
-            pilot_id,
-            timer_uid,
-            updates,
-            timer_uuid=timer_uuid,
-            node_index=node_index,
-        )
-
-        if self._active_heat is not None and any(
-            b.pilot_id == pilot_id for b in self._active_heat.slots_by_node.values()
-        ):
-            await self._refresh_active_heat_for_timer(timer_uid, timer_uuid)
-
-    async def delete_pilot_node_overrides(
-        self,
-        pilot_id: int,
-        timer_uid: str,
-        field_names: Iterable[str] | None = None,
-        *,
-        timer_uuid: uuid.UUID | None = None,
-        node_index: int | None = None,
-    ) -> int:
-        """Delete pilot overrides from `event.db` and live-push if pilot is loaded."""
-        deleted = await delete_pilot_overrides(
-            pilot_id,
-            timer_uid,
-            field_names,
-            timer_uuid=timer_uuid,
-            node_index=node_index,
-        )
-
-        if (
-            deleted
-            and self._active_heat is not None
-            and any(
-                b.pilot_id == pilot_id for b in self._active_heat.slots_by_node.values()
-            )
-        ):
-            await self._refresh_active_heat_for_timer(timer_uid, timer_uuid)
-
-        return deleted
-
-    async def set_slot_node_overrides(
-        self,
-        slot_id: int,
-        timer_uid: str,
-        updates: Mapping[str, object],
-        *,
-        timer_uuid: uuid.UUID | None = None,
-    ) -> None:
-        """Persist slot overrides to `event.db` and live-push if slot is loaded."""
-        await set_slot_overrides(
-            slot_id,
-            timer_uid,
-            updates,
-            timer_uuid=timer_uuid,
-        )
-
-        if self._active_heat is not None and any(
-            b.slot_id == slot_id for b in self._active_heat.slots_by_node.values()
-        ):
-            await self._refresh_active_heat_for_timer(timer_uid, timer_uuid)
-
-    async def delete_slot_node_overrides(
-        self,
-        slot_id: int,
-        timer_uid: str,
-        field_names: Iterable[str] | None = None,
-        *,
-        timer_uuid: uuid.UUID | None = None,
-    ) -> int:
-        """Delete slot overrides from `event.db` and live-push if slot is loaded."""
-        deleted = await delete_slot_overrides(
-            slot_id,
-            timer_uid,
-            field_names,
-            timer_uuid=timer_uuid,
-        )
-
-        if (
-            deleted
-            and self._active_heat is not None
-            and any(
-                b.slot_id == slot_id for b in self._active_heat.slots_by_node.values()
-            )
-        ):
-            await self._refresh_active_heat_for_timer(timer_uid, timer_uuid)
-
-        return deleted
 
     async def run_timer_action(self, uuid_: uuid.UUID, action_uid: str) -> None:
         """Invoke a registered timer-level action on an active timer.

@@ -106,8 +106,9 @@ flowchart LR
 -   **Per-pilot & per-slot `NodeSettings` overlays (`_overlays.py`):**
     -   `NodeSettings` fields opt in via `Annotated[T, NodeFieldOptions(overlay=...)]`
         (`OverlayScope.NONE` default, `PILOT`, or `PILOT_NODE`).
-    -   `apply_heat_overlays(heat_id)` and `clear_heat_overlays()` layer
-        `event.db` overrides (`PilotTimerOverride` and `SlotTimerOverride`) on
+    -   `apply_overlays(snapshot)` and `clear_overlays()` layer
+        `HeatOverlaySnapshot` overrides (`PilotTimerOverride` and
+        `SlotTimerOverride`, retrieved by `RaceManager` from `event.db`) on
         top of `system.db` baselines in 6 ascending precedence tiers:
         `pilot("", -1)` < `pilot("", node_index)` (`PILOT_NODE` only) <
         `pilot(timer_uuid, -1)` < `pilot(timer_uuid, node_index)` (`PILOT_NODE`
@@ -119,10 +120,11 @@ flowchart LR
         while hardware `notify_nodes_changed()` merges only non-overlaid fields
         into `entry.baselines` (guarded by `entry.applying_overlay` during
         manager overlay pushes).
-    -   `set_pilot_node_overrides()`, `delete_pilot_node_overrides()`,
-        `set_slot_node_overrides()`, and `delete_slot_node_overrides()` validate
-        against `TimerRegistry` (supporting offline writes) and live-push to
-        hardware if the affected pilot or slot is currently loaded.
+    -   `RaceManager.set_pilot_node_overrides()`,
+        `delete_pilot_node_overrides()`, `set_slot_node_overrides()`, and
+        `delete_slot_node_overrides()` validate against `TimerRegistry`
+        (supporting offline writes) and call `apply_overlays()` to live-push
+        when the affected pilot or slot is currently loaded.
 -   **Bound `_TimerSink` & `3.14t`/`3.15t` thread guard:** Each timer receives a
     dedicated slotted `_TimerSink` that stamps `timer_identifier` (on laps),
     `timer_uid` (on signals), and live `timer_index`, drops late emissions after
