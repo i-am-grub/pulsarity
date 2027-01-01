@@ -188,7 +188,7 @@ def test_full_lap_and_signal_data_contracts() -> None:
 
     lap = FullLapData(millis=1000, node_index=1, timer_identifier="t1", timer_index=0)
     signal = FullSignalData(
-        millis=1000, node_index=1, value=0.5, timer_identifier="t1", timer_index=0
+        millis=1000, node_index=1, value=0.5, timer_uid="t1", timer_index=0
     )
 
     assert lap.timer_mode is TimerMode.PRIMARY
@@ -201,7 +201,7 @@ def test_full_lap_and_signal_data_contracts() -> None:
     assert signal in {
         signal,
         FullSignalData(
-            millis=999, node_index=0, value=0.0, timer_identifier="x", timer_index=0
+            millis=999, node_index=0, value=0.0, timer_uid="x", timer_index=0
         ),
     }
 
@@ -257,7 +257,7 @@ def test_timer_mode_from_timer_index(
         millis=1000,
         node_index=0,
         value=0.7,
-        timer_identifier="t1",
+        timer_uid="t1",
         timer_index=timer_index,
     )
     assert lap.timer_mode is expected_mode
@@ -795,13 +795,15 @@ async def test_vertical_slice_timer_ingestion_through_race_manager(
     register_timer(fake_timer_cls)
     ctx.timer_manager.start()
     try:
-        timer_id = await ctx.timer_manager.create_timer(
+        await ctx.timer_manager.create_timer(
             "fake_serial_timer", {"port": "/dev/ttyUSB0"}
         )
         timer = fake_timer_cls.instances[-1]
 
         # Signals while READY do not crash and are not persisted to RaceManager
-        timer.emitter.emit_signal(millis=50, node_index=basic_slot.id, value=0.2)
+        timer.emitter.emit_signal(millis=50, node_index=basic_slot.index, value=0.2)
+
+        await ctx.race_manager.load_heat((await basic_slot.heat).id)
 
         started = asyncio.Event()
 
@@ -814,8 +816,8 @@ async def test_vertical_slice_timer_ingestion_through_race_manager(
         )
         await asyncio.wait_for(started.wait(), timeout=2.0)
 
-        timer.emitter.emit_lap(millis=1500, node_index=basic_slot.id)
-        timer.emitter.emit_signal(millis=1500, node_index=basic_slot.id, value=0.75)
+        timer.emitter.emit_lap(millis=1500, node_index=basic_slot.index)
+        timer.emitter.emit_signal(millis=1500, node_index=basic_slot.index, value=0.75)
 
         ctx.race_manager.stop_race()
         await ctx.race_manager.save_race_data()
@@ -830,6 +832,6 @@ async def test_vertical_slice_timer_ingestion_through_race_manager(
     saved_signals = await SignalHistory.all()
     assert len(saved_signals) == 1
     assert saved_signals[0].timer_index == 0
-    assert saved_signals[0].timer_identifier == timer_id.hex
+    assert saved_signals[0].timer_uid == "fake_serial_timer"
     assert list(saved_signals[0].history.millis) == [1500]
     assert list(saved_signals[0].history.value) == pytest.approx([0.75])

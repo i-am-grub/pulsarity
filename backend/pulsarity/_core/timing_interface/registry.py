@@ -2,8 +2,17 @@
 
 import inspect
 from dataclasses import dataclass, replace
+from dataclasses import fields as dc_fields
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, final
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    final,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 from pulsarity._core import ctx
 from pulsarity._core.fields import FieldSchema, is_field_schema
@@ -12,6 +21,7 @@ from pulsarity._core.timing_interface.timer_interface import (
     _NODE_ACTION_ATTR,
     _TIMER_ACTION_ATTR,
     ActionSpec,
+    NodeFieldOptions,
     NodeSettings,
     TimerConfig,
     TimerInterface,
@@ -45,6 +55,41 @@ class RegisteredTimerSpec:
 
     node_actions: Mapping[str, ActionSpec]
     """Read-only mapping of per-node `@node_action` specs keyed by UID."""
+
+    node_field_options: Mapping[str, NodeFieldOptions]
+    """Read-only mapping of `NodeSettings` field names to `NodeFieldOptions`."""
+
+
+def _extract_field_node_options(field_name: str, ann: Any) -> NodeFieldOptions:
+    """Extract at most one `NodeFieldOptions` instance from `Annotated[...]`."""
+    found: list[NodeFieldOptions] = []
+    current = ann
+
+    while get_origin(current) is Annotated:
+        args = get_args(current)
+        current = args[0]
+        found.extend(meta for meta in args[1:] if isinstance(meta, NodeFieldOptions))
+
+    if len(found) > 1:
+        msg = f"Field '{field_name}' may define at most one NodeFieldOptions"
+        raise TypeError(msg)
+
+    return found[0] if found else NodeFieldOptions()
+
+
+def _extract_node_field_options(
+    schema: type[NodeSettings],
+) -> Mapping[str, NodeFieldOptions]:
+    """Extract `NodeFieldOptions` metadata for every field on `schema`."""
+    annotations = get_type_hints(schema, include_extras=True)
+    options = {
+        dc_field.name: _extract_field_node_options(
+            dc_field.name,
+            annotations.get(dc_field.name),
+        )
+        for dc_field in dc_fields(schema)
+    }
+    return MappingProxyType(options)
 
 
 def _validate_schema_type(
@@ -189,11 +234,13 @@ class TimerRegistry:
                 raise TypeError(msg)
 
         timer_actions, node_actions = _collect_actions(interface)
+        node_field_options = _extract_node_field_options(meta.node_settings)
         self._registered[meta.uid] = RegisteredTimerSpec(
             cls=interface,
             meta=meta,
             timer_actions=timer_actions,
             node_actions=node_actions,
+            node_field_options=node_field_options,
         )
 
         return interface

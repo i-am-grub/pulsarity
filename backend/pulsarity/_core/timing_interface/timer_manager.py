@@ -3,7 +3,7 @@
 import logging
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple, final
 
@@ -14,6 +14,13 @@ from pulsarity._core.fields import (
     has_dynamic_choices,
     resolve_schema_choices,
     validate_schema_values,
+)
+from pulsarity._core.timing_interface._overlays import (
+    HeatOverlaySnapshot,
+    ResolvedNodeOverlay,
+    merge_hardware_baseline,
+    resolve_effective_node_settings,
+    resolve_node_overlay,
 )
 from pulsarity._core.timing_interface._persistence import (
     NewTimerSnapshot,
@@ -47,7 +54,10 @@ if TYPE_CHECKING:
 
     from pulsarity._core.fields import FieldChoice
     from pulsarity._core.timing_interface.registry import RegisteredTimerSpec
-    from pulsarity._core.timing_interface.timer_interface import TimerConfig
+    from pulsarity._core.timing_interface.timer_interface import (
+        NodeSettings,
+        TimerConfig,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +100,12 @@ class _ActiveTimer:
     """Latest hardware `ConnectionStatus` pushed through `sink`."""
     persistence_sync: TimerPersistenceSync
     """Coalesced background persistence coordinator for hardware-pushed updates."""
+    baselines: list[NodeSettings] = field(default_factory=list)
+    """Authoritative `system.db` baseline `NodeSettings` per node index."""
+    active_overlays: dict[int, ResolvedNodeOverlay] = field(default_factory=dict)
+    """Active `event.db` overlays keyed by `node_index`."""
+    applying_overlay: bool = False
+    """Re-entrancy guard set while pushing effective settings to hardware."""
     ui_binding: TimerUIBinding | None = None
     """Attached UI projection coordinator, or `None` during startup/rollback."""
     restoring: bool = False
@@ -173,7 +189,7 @@ class _TimerSink:
             millis=millis,
             node_index=node_index,
             value=value,
-            timer_identifier=self._entry.instance_id.hex,
+            timer_uid=self._entry.uid,
             timer_index=self._entry.index,
         )
         self._manager._on_signal(record)
@@ -217,6 +233,7 @@ class TimerInterfaceManager:
 
     __slots__ = (
         "_active_by_id",
+        "_active_heat",
         "_loop_thread_id",
         "_ordered_timers",
         "_started",
@@ -227,6 +244,8 @@ class TimerInterfaceManager:
         """Active timer records indexed by instance UUID."""
         self._ordered_timers: list[_ActiveTimer] = []
         """Active timer records ordered by zero-based track index."""
+        self._active_heat: HeatOverlaySnapshot | None = None
+        """Currently loaded heat overlay snapshot, or `None` when unloaded."""
         self._started: bool = False
         """Whether `start()` has bound this manager to an active event loop."""
         self._loop_thread_id: int | None = None
@@ -410,11 +429,12 @@ class TimerInterfaceManager:
 
         sink = _TimerSink(self, loop_thread_id)
         instance = spec.cls(config, sink)
+        baselines = list(instance.nodes)
         persistence_sync = TimerPersistenceSync(
             instance_id=instance_id,
             uid=uid,
             settings_getter=lambda: instance.timer_settings,
-            nodes_getter=lambda: instance.nodes,
+            nodes_getter=lambda: baselines,
         )
         entry = _ActiveTimer(
             instance_id=instance_id,
@@ -425,10 +445,14 @@ class TimerInterfaceManager:
             index=0,
             connection_status=instance.connection_status,
             persistence_sync=persistence_sync,
+            baselines=baselines,
             restoring=restoring,
         )
         persistence_sync.bind_pending_callback(
             partial(self._apply_pending_node_settings, entry)
+        )
+        persistence_sync.bind_post_nodes_callback(
+            partial(self._sync_entry_overlays, entry)
         )
         sink.bind(entry)
 
@@ -458,6 +482,7 @@ class TimerInterfaceManager:
 
         try:
             if restore_record is None:
+                entry.baselines[:] = entry.interface.nodes
                 await save_timer_instance(
                     NewTimerSnapshot(
                         instance_id=entry.instance_id,
@@ -465,7 +490,7 @@ class TimerInterfaceManager:
                         index=entry.index,
                         config=config,
                         timer_settings=entry.interface.timer_settings,
-                        nodes=entry.interface.nodes,
+                        nodes=entry.baselines,
                     ),
                     tuple(t.instance_id for t in self._ordered_timers),
                 )
@@ -476,6 +501,7 @@ class TimerInterfaceManager:
                     restore_record,
                     entry.persistence_sync,
                 )
+                entry.baselines[:] = entry.interface.nodes
         except Exception:
             self._rollback_entry(entry)
             await self._shutdown_interface_safely(entry)
@@ -494,6 +520,10 @@ class TimerInterfaceManager:
         await self._start_and_sync_entry(entry, prepared.config, restore_record)
         await self._attach_timer_ui(entry, delete_on_failure=persist)
         entry.restoring = False
+
+        if self._active_heat is not None:
+            await self._apply_snapshot_to_entry(entry, self._active_heat)
+
         return entry.instance_id
 
     async def _attach_timer_ui(
@@ -510,6 +540,7 @@ class TimerInterfaceManager:
                     manager=self,
                     timer_id=entry.instance_id,
                     spec=entry.spec,
+                    nodes=entry.baselines,
                 ),
                 entry.interface,
                 index=entry.index,
@@ -542,14 +573,14 @@ class TimerInterfaceManager:
             raw_values,
         )
 
-        if (
-            applied
-            and entry.ui_binding is not None
-            and node_index < len(entry.interface.nodes)
-        ):
-            entry.ui_binding.sync_single_node(
-                node_index, entry.interface.nodes[node_index]
-            )
+        if applied and node_index < len(entry.interface.nodes):
+            if node_index < len(entry.baselines):
+                entry.baselines[node_index] = entry.interface.nodes[node_index]
+
+            if entry.ui_binding is not None and node_index < len(entry.baselines):
+                entry.ui_binding.sync_single_node(
+                    node_index, entry.baselines[node_index]
+                )
 
     def _rollback_entry(self, entry: _ActiveTimer) -> None:
         """Roll back a partially created timer entry and detach any UI bindings."""
@@ -699,7 +730,10 @@ class TimerInterfaceManager:
         node_index: int,
         updates: Mapping[str, object],
     ) -> None:
-        """Validate and apply per-node settings updates to an active timer.
+        """Validate and apply baseline per-node settings updates to an active timer.
+
+        Updates the `system.db` baseline and Timers UI, and pushes any non-overlaid
+        changes to hardware while keeping active overlays layered on top.
 
         Args:
             uuid_: Target timer instance UUID.
@@ -713,9 +747,8 @@ class TimerInterfaceManager:
             TypeError: If any value has an incompatible type.
         """
         entry = self._get_active(uuid_)
-        nodes = entry.interface.nodes
 
-        if node_index < 0 or node_index >= len(nodes):
+        if node_index < 0 or node_index >= len(entry.baselines):
             msg = f"Node index {node_index} out of range"
             raise IndexError(msg)
 
@@ -729,19 +762,159 @@ class TimerInterfaceManager:
             updates,
             resolved_choices=resolved_choices,
         )
-        new_settings, changed = apply_schema_updates(nodes[node_index], validated)
+        new_baseline, changed = apply_schema_updates(
+            entry.baselines[node_index], validated
+        )
 
         if changed:
-            await entry.interface.apply_node_settings(node_index, new_settings, changed)
+            overlay = entry.active_overlays.get(node_index)
+            effective, _ = resolve_effective_node_settings(new_baseline, overlay)
+            await self._push_node_settings(entry, node_index, effective)
 
             if node_index < len(entry.interface.nodes):
+                overlaid_fields = (
+                    overlay.overlaid_fields if overlay is not None else frozenset()
+                )
+                entry.baselines[node_index] = merge_hardware_baseline(
+                    new_baseline,
+                    entry.interface.nodes[node_index],
+                    overlaid_fields,
+                )
                 await save_node_settings(
-                    entry.instance_id, node_index, entry.interface.nodes[node_index]
+                    entry.instance_id, node_index, entry.baselines[node_index]
                 )
 
                 if entry.ui_binding is not None:
                     entry.ui_binding.sync_single_node(
-                        node_index, entry.interface.nodes[node_index]
+                        node_index, entry.baselines[node_index]
+                    )
+
+    async def _push_node_settings(
+        self,
+        entry: _ActiveTimer,
+        node_index: int,
+        target: NodeSettings,
+    ) -> None:
+        """Push `target` to hardware `node_index` if any field differs."""
+        hw_nodes = entry.interface.nodes
+
+        if node_index >= len(hw_nodes):
+            return
+
+        current_hw = hw_nodes[node_index]
+        diff = frozenset(
+            name
+            for name in entry.spec.node_field_options
+            if getattr(target, name) != getattr(current_hw, name)
+        )
+
+        if not diff:
+            return
+
+        entry.applying_overlay = True
+        try:
+            await entry.interface.apply_node_settings(node_index, target, diff)
+        finally:
+            entry.applying_overlay = False
+
+    async def _apply_snapshot_to_entry(
+        self,
+        entry: _ActiveTimer,
+        snapshot: HeatOverlaySnapshot,
+        resolved_choices: Mapping[str, Sequence[FieldChoice[Any]]] | None = None,
+    ) -> None:
+        """Apply `snapshot` overlays (or revert unslotted nodes) on `entry`."""
+        if not entry.baselines:
+            return
+
+        if resolved_choices is None and has_dynamic_choices(
+            entry.spec.meta.node_settings
+        ):
+            resolved_choices = await resolve_schema_choices(
+                entry.spec.meta.node_settings
+            )
+
+        for node_index in range(len(entry.baselines)):
+            binding = snapshot.slots_by_node.get(node_index)
+
+            if binding is None:
+                entry.active_overlays.pop(node_index, None)
+                await self._push_node_settings(
+                    entry, node_index, entry.baselines[node_index]
+                )
+            else:
+                overlay = resolve_node_overlay(
+                    spec=entry.spec,
+                    timer_uuid=entry.instance_id,
+                    binding=binding,
+                    snapshot=snapshot,
+                    resolved_choices=resolved_choices,
+                )
+
+                if overlay.overlaid_fields:
+                    entry.active_overlays[node_index] = overlay
+                else:
+                    entry.active_overlays.pop(node_index, None)
+
+                effective, _ = resolve_effective_node_settings(
+                    entry.baselines[node_index], overlay
+                )
+                await self._push_node_settings(entry, node_index, effective)
+
+    async def _sync_entry_overlays(self, entry: _ActiveTimer) -> None:
+        """Re-apply active heat overlays after late-discovered node syncs."""
+        if self._active_heat is None:
+            return
+
+        await self._apply_snapshot_to_entry(entry, self._active_heat)
+
+    async def apply_overlays(
+        self,
+        snapshot: HeatOverlaySnapshot,
+        *,
+        timer_uid: str | None = None,
+        timer_uuid: uuid.UUID | None = None,
+    ) -> None:
+        """Apply `snapshot` overlays to active timers (or a filtered subset).
+
+        Args:
+            snapshot: Pre-loaded heat slot and override snapshot.
+            timer_uid: Optional `TimerMeta.uid` filter when refreshing one timer type.
+            timer_uuid: Optional instance UUID filter when refreshing one timer.
+        """
+        self._active_heat = snapshot
+        choices_cache: dict[str, Mapping[str, Sequence[FieldChoice[Any]]] | None] = {}
+
+        for entry in tuple(self._ordered_timers):
+            if timer_uid is not None and entry.uid != timer_uid:
+                continue
+
+            if timer_uuid is not None and entry.instance_id != timer_uuid:
+                continue
+
+            if entry.uid not in choices_cache:
+                choices_cache[entry.uid] = (
+                    await resolve_schema_choices(entry.spec.meta.node_settings)
+                    if has_dynamic_choices(entry.spec.meta.node_settings)
+                    else None
+                )
+
+            await self._apply_snapshot_to_entry(
+                entry, snapshot, choices_cache[entry.uid]
+            )
+
+    async def clear_overlays(self) -> None:
+        """Clear active overlays and revert all overlaid hardware nodes to baseline."""
+        self._active_heat = None
+
+        for entry in tuple(self._ordered_timers):
+            overlaid_indices = sorted(entry.active_overlays)
+            entry.active_overlays.clear()
+
+            for node_index in overlaid_indices:
+                if node_index < len(entry.baselines):
+                    await self._push_node_settings(
+                        entry, node_index, entry.baselines[node_index]
                     )
 
     async def run_timer_action(self, uuid_: uuid.UUID, action_uid: str) -> None:
@@ -794,6 +967,7 @@ class TimerInterfaceManager:
 
         self._active_by_id.clear()
         self._ordered_timers.clear()
+        self._active_heat = None
         self._started = False
         self._loop_thread_id = None
 
@@ -839,10 +1013,35 @@ class TimerInterfaceManager:
             entry.ui_binding.sync_connection_status(entry.connection_status)
 
     def _on_nodes_changed(self, entry: _ActiveTimer) -> None:
-        """Sync or rebuild per-node UI bindings and schedule persistence."""
+        """Merge non-overlaid hardware changes into baselines, sync UI, and persist."""
+        if entry.applying_overlay:
+            return
+
+        hw_nodes = tuple(entry.interface.nodes)
+        old_len = len(entry.baselines)
+        new_len = len(hw_nodes)
+        merged: list[NodeSettings] = [
+            merge_hardware_baseline(
+                entry.baselines[idx],
+                hw_nodes[idx],
+                entry.active_overlays[idx].overlaid_fields
+                if idx in entry.active_overlays
+                else frozenset(),
+            )
+            for idx in range(min(old_len, new_len))
+        ]
+
+        if new_len > old_len:
+            merged.extend(hw_nodes[old_len:])
+        elif new_len < old_len:
+            for stale_idx in [idx for idx in entry.active_overlays if idx >= new_len]:
+                entry.active_overlays.pop(stale_idx, None)
+
+        entry.baselines[:] = merged
+
         if entry.ui_binding is not None:
             entry.ui_binding.sync_nodes(
-                lambda: entry.interface.nodes,
+                lambda: entry.baselines,
                 lambda: entry.connection_status,
             )
 

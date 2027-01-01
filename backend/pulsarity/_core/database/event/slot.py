@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from pulsarity._core.database.event.lap import Lap
     from pulsarity._core.database.event.pilot import Pilot
     from pulsarity._core.database.event.signal import SignalHistory
+    from pulsarity._core.database.event.timer_overlay import SlotTimerOverride
 
 
 class SlotAttribute(EntityAttributeBase):
@@ -61,3 +62,5 @@ class Slot(PulsarityBase):
     """The slot's time series values for the race"""
     attributes: fields.ReverseRelation[SlotAttribute]
     """The custom attributes of the slot"""
+    timer_overrides: fields.ReverseRelation[SlotTimerOverride]
+    """Per-slot timer `NodeSettings` overrides."""

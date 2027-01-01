@@ -14,9 +14,18 @@ from pulsarity._core.race.ruleset import (
     RaceRuleset,
     SafeRaceFormat,
 )
+from pulsarity._core.timing_interface._overlays import (
+    HeatOverlaySnapshot,
+    delete_pilot_overrides,
+    delete_slot_overrides,
+    load_heat_overlay_snapshot,
+    set_pilot_overrides,
+    set_slot_overrides,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    import uuid
+    from collections.abc import Generator, Iterable, Mapping
 
     from pulsarity._core.database.event.raceformat import RaceFormat
     from pulsarity._core.timing_interface.timer_interface import (
@@ -39,7 +48,7 @@ class _SignalHistoryTuple(NamedTuple):
 class _SignalKey(NamedTuple):
     node_index: int
     timer_index: int
-    timer_ident: str
+    timer_uid: str
 
 
 def _sort_history(history: _SignalHistory) -> _SignalHistoryTuple:
@@ -56,8 +65,6 @@ SlotData = dict[tuple[int, str], _SignalHistory]
 class RaceManager:
     """Links race state/timing and race data."""
 
-    ___slots__ = ("_state", "_save_lock", "_signal_data", "_ruleset")
-
     def __init__(self) -> None:
         self._state = RaceStateManager()
         """The underlying race state manager"""
@@ -66,9 +73,171 @@ class RaceManager:
         self._signal_data: dict[_SignalKey, _SignalHistory] = defaultdict(
             _SignalHistory
         )
-        """Race signal data storage. Key = (node_index, timer_index, timer_ident)"""
+        """Race signal data storage. Key = (node_index, timer_index, timer_uid)"""
         self._ruleset: RaceRuleset[Any, Any] | None = None
         """The ruleset used for processing race data"""
+        self._heat_snapshot: HeatOverlaySnapshot | None = None
+        """Loaded heat slot bindings and timer overrides, or `None` when unloaded."""
+
+    @property
+    def loaded_heat_id(self) -> int | None:
+        """Primary key of the currently loaded heat, or `None` when unloaded."""
+        if self._heat_snapshot is None:
+            return None
+
+        return self._heat_snapshot.heat_id
+
+    async def load_heat(self, heat_id: int) -> None:
+        """Load `heat_id`, retrieving and applying its timer `NodeSettings` overlays.
+
+        Args:
+            heat_id: Primary key of the `Heat` to load.
+
+        Raises:
+            RuntimeError: If `status` is not `RaceStatus.READY`.
+            LookupError: If no `Heat` exists with `heat_id`.
+        """
+        if self.status is not RaceStatus.READY:
+            msg = f"Unable to load heat when status is not {RaceStatus.READY}"
+            raise RuntimeError(msg)
+
+        snapshot = await load_heat_overlay_snapshot(heat_id)
+        self._heat_snapshot = snapshot
+        await ctx.timer_manager.apply_overlays(snapshot)
+
+    async def unload_heat(self) -> None:
+        """Unload the current heat and revert active timer overlays to baseline.
+
+        Raises:
+            RuntimeError: If `status` is not `RaceStatus.READY`.
+        """
+        if self.status is not RaceStatus.READY:
+            msg = f"Unable to unload heat when status is not {RaceStatus.READY}"
+            raise RuntimeError(msg)
+
+        if self._heat_snapshot is None:
+            return
+
+        self._heat_snapshot = None
+        await ctx.timer_manager.clear_overlays()
+
+    async def _refresh_loaded_heat_overlays(
+        self,
+        timer_uid: str,
+        timer_uuid: uuid.UUID | None,
+    ) -> None:
+        """Reload the active heat's overrides and push updates to matching timers."""
+        if self._heat_snapshot is None:
+            return
+
+        snapshot = await load_heat_overlay_snapshot(self._heat_snapshot.heat_id)
+        self._heat_snapshot = snapshot
+        await ctx.timer_manager.apply_overlays(
+            snapshot,
+            timer_uid=timer_uid,
+            timer_uuid=timer_uuid,
+        )
+
+    async def set_pilot_node_overrides(
+        self,
+        pilot_id: int,
+        timer_uid: str,
+        updates: Mapping[str, object],
+        *,
+        timer_uuid: uuid.UUID | None = None,
+        node_index: int | None = None,
+    ) -> None:
+        """Persist pilot overrides to `event.db` and live-push if pilot is loaded."""
+        await set_pilot_overrides(
+            pilot_id,
+            timer_uid,
+            updates,
+            timer_uuid=timer_uuid,
+            node_index=node_index,
+        )
+
+        if self._heat_snapshot is not None and any(
+            b.pilot_id == pilot_id for b in self._heat_snapshot.slots_by_node.values()
+        ):
+            await self._refresh_loaded_heat_overlays(timer_uid, timer_uuid)
+
+    async def delete_pilot_node_overrides(
+        self,
+        pilot_id: int,
+        timer_uid: str,
+        field_names: Iterable[str] | None = None,
+        *,
+        timer_uuid: uuid.UUID | None = None,
+        node_index: int | None = None,
+    ) -> int:
+        """Delete pilot overrides from `event.db` and live-push if pilot is loaded."""
+        deleted = await delete_pilot_overrides(
+            pilot_id,
+            timer_uid,
+            field_names,
+            timer_uuid=timer_uuid,
+            node_index=node_index,
+        )
+
+        if (
+            deleted
+            and self._heat_snapshot is not None
+            and any(
+                b.pilot_id == pilot_id
+                for b in self._heat_snapshot.slots_by_node.values()
+            )
+        ):
+            await self._refresh_loaded_heat_overlays(timer_uid, timer_uuid)
+
+        return deleted
+
+    async def set_slot_node_overrides(
+        self,
+        slot_id: int,
+        timer_uid: str,
+        updates: Mapping[str, object],
+        *,
+        timer_uuid: uuid.UUID | None = None,
+    ) -> None:
+        """Persist slot overrides to `event.db` and live-push if slot is loaded."""
+        await set_slot_overrides(
+            slot_id,
+            timer_uid,
+            updates,
+            timer_uuid=timer_uuid,
+        )
+
+        if self._heat_snapshot is not None and any(
+            b.slot_id == slot_id for b in self._heat_snapshot.slots_by_node.values()
+        ):
+            await self._refresh_loaded_heat_overlays(timer_uid, timer_uuid)
+
+    async def delete_slot_node_overrides(
+        self,
+        slot_id: int,
+        timer_uid: str,
+        field_names: Iterable[str] | None = None,
+        *,
+        timer_uuid: uuid.UUID | None = None,
+    ) -> int:
+        """Delete slot overrides from `event.db` and live-push if slot is loaded."""
+        deleted = await delete_slot_overrides(
+            slot_id,
+            timer_uid,
+            field_names,
+            timer_uuid=timer_uuid,
+        )
+
+        if (
+            deleted
+            and self._heat_snapshot is not None
+            and any(
+                b.slot_id == slot_id for b in self._heat_snapshot.slots_by_node.values()
+            )
+        ):
+            await self._refresh_loaded_heat_overlays(timer_uid, timer_uuid)
+
+        return deleted
 
     @property
     def status(self) -> RaceStatus:
@@ -175,7 +344,7 @@ class RaceManager:
         Args:
             record: The signal record to store
         """
-        key = _SignalKey(record.node_index, record.timer_index, record.timer_identifier)
+        key = _SignalKey(record.node_index, record.timer_index, record.timer_uid)
         a = self._signal_data[key]
         a.millis.append(record.millis)
         a.value.append(record.value)
@@ -212,16 +381,20 @@ class RaceManager:
 
     async def _save_lap_data(self) -> None:
         """Saves the lap data to the database."""
-        if self._ruleset is not None:
-            laps = (
+        if self._ruleset is not None and self._heat_snapshot is not None:
+            slots_by_node = self._heat_snapshot.slots_by_node
+            laps = [
                 Lap(
-                    slot_id=lap.node_index,
+                    slot_id=binding.slot_id,
                     millis=lap.millis,
                     timer_index=lap.timer_index,
                 )
                 for lap in self._ruleset.get_laps_iterable()
-            )
-            await Lap.bulk_create(laps, batch_size=25)
+                if (binding := slots_by_node.get(lap.node_index)) is not None
+            ]
+
+            if laps:
+                await Lap.bulk_create(laps, batch_size=25)
         else:
             msg = "Unable to save laps when process is not set"
             raise RuntimeError(msg)
@@ -231,24 +404,44 @@ class RaceManager:
 
         Each history is lazily processed before it is written to the database.
         """
+        if self._heat_snapshot is None:
+            return
+
+        slots_by_node = self._heat_snapshot.slots_by_node
 
         def generate_slot_history() -> Generator[SignalHistory]:
-            for (slot, idx, ident), history in self._signal_data.items():
+            for (node_index, idx, timer_uid), history in self._signal_data.items():
+                binding = slots_by_node.get(node_index)
+
+                if binding is None:
+                    continue
+
                 sorted_history = _sort_history(history)
                 yield SignalHistory(
-                    slot_id=slot,
+                    slot_id=binding.slot_id,
                     timer_index=idx,
-                    timer_identifier=ident,
+                    timer_uid=timer_uid,
                     history=database_pb2.SignalHistory(
                         millis=sorted_history.millis, value=sorted_history.value
                     ),
                 )
 
-        await SignalHistory.bulk_create(generate_slot_history(), batch_size=5)
+        histories = list(generate_slot_history())
+
+        if histories:
+            await SignalHistory.bulk_create(histories, batch_size=5)
 
     async def save_race_data(self) -> None:
-        """Saves the race data to the database."""
+        """Saves the race data to the database.
+
+        Raises:
+            RuntimeError: If `status` is `RaceStatus.STOPPED` and no heat is loaded.
+        """
         if self._state.status is RaceStatus.STOPPED:
+            if self._heat_snapshot is None:
+                msg = "Cannot save race data without a loaded heat"
+                raise RuntimeError(msg)
+
             async with self._save_lock, asyncio.TaskGroup() as tg:
                 tg.create_task(self._save_lap_data())
                 tg.create_task(self._save_signal_data())

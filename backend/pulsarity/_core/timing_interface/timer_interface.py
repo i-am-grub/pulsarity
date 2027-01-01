@@ -1,7 +1,7 @@
 """Timing interface protocol, data records, and metadata definitions."""
 
 from dataclasses import dataclass
-from enum import Enum, auto, unique
+from enum import Enum, StrEnum, auto, unique
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from pulsarity._core.fields import FieldSchema, field_schema, validate_localization_key
@@ -51,8 +51,8 @@ class FullSignalData:
     """Index of the node"""
     value: float
     """The signal reading value"""
-    timer_identifier: str
-    """Identifier of the origin timer instance"""
+    timer_uid: str
+    """Registered `TimerMeta.uid` of the origin timer interface"""
     timer_index: int
     """Track index of the timer (`0` is `PRIMARY`)"""
 
@@ -88,6 +88,31 @@ class FullLapData:
         if self.timer_index:
             return TimerMode.SPLIT
         return TimerMode.PRIMARY
+
+
+@unique
+class OverlayScope(StrEnum):
+    """Per-pilot/per-slot overlay eligibility for a `NodeSettings` field."""
+
+    NONE = "none"
+    """Hardware-fixed baseline field; never overlaid by pilot or slot."""
+    PILOT = "pilot"
+    """Pilot-level override shared across nodes, plus optional slot override."""
+    PILOT_NODE = "pilot_node"
+    """Pilot-level override supporting per-node specificity, plus slot override."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NodeFieldOptions:
+    """Overlay metadata attached to a `NodeSettings` field via `Annotated`."""
+
+    overlay: OverlayScope = OverlayScope.NONE
+    """Whether and how this field can be overlaid by pilot/slot overrides."""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.overlay, OverlayScope):
+            msg = "overlay must be an OverlayScope member"
+            raise TypeError(msg)
 
 
 class TimerConfig(FieldSchema):

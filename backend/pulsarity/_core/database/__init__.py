@@ -7,6 +7,7 @@ from pulsarity._core.database.event import (
     LapAttribute,
     Pilot,
     PilotAttribute,
+    PilotTimerOverride,
     RaceClass,
     RaceClassAttribute,
     RaceEvent,
@@ -18,6 +19,7 @@ from pulsarity._core.database.event import (
     SignalHistory,
     Slot,
     SlotAttribute,
+    SlotTimerOverride,
 )
 from pulsarity._core.database.system import (
     Permission,
@@ -37,6 +39,7 @@ __all__ = [
     "Permission",
     "Pilot",
     "PilotAttribute",
+    "PilotTimerOverride",
     "RaceClass",
     "RaceClassAttribute",
     "RaceEvent",
@@ -49,6 +52,7 @@ __all__ = [
     "SignalHistory",
     "Slot",
     "SlotAttribute",
+    "SlotTimerOverride",
     "SystemSetting",
     "TimerField",
     "TimerFieldScope",
