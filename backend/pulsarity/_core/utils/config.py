@@ -5,6 +5,7 @@ import datetime as dt
 import ipaddress
 import json
 import logging
+import re
 import secrets
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache, partial
@@ -19,6 +20,8 @@ type IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 DEFAULT_CONFIG_FILE = Path("config.json")
 _IPV4_MAPPED_PREFIX_LEN: Final[int] = 96
+_MDNS_LABEL_MAX_LEN: Final[int] = 63
+_INVALID_MDNS_CHARS_RE: Final[re.Pattern[str]] = re.compile(r"[^a-z0-9-]+")
 
 
 logger = logging.getLogger(__name__)
@@ -71,6 +74,33 @@ def _parse_trusted_proxies(entries: tuple[str, ...]) -> tuple[IPNetwork, ...]:
     return tuple(networks)
 
 
+def sanitize_mdns_hostname(name: str) -> str:
+    """Normalize an arbitrary server or host name into a valid mDNS label.
+
+    Strips any trailing ``.local`` or ``.local.`` suffix, lowercases, replaces
+    disallowed characters with hyphens, trims leading/trailing hyphens, and
+    truncates to the 63-octet DNS label limit.
+
+    Args:
+        name: Raw server or host name.
+
+    Returns:
+        A valid single-label mDNS hostname, defaulting to ``"pulsarity"`` when
+        no valid characters remain.
+    """
+    cleaned = name.strip().lower()
+
+    if cleaned.endswith(".local."):
+        cleaned = cleaned[:-7]
+    elif cleaned.endswith(".local"):
+        cleaned = cleaned[:-6]
+
+    cleaned = _INVALID_MDNS_CHARS_RE.sub("-", cleaned).strip("-")
+    cleaned = cleaned[:_MDNS_LABEL_MAX_LEN].rstrip("-")
+
+    return cleaned or "pulsarity"
+
+
 def _parse_types(params: list[tuple[str, Any]]) -> dict[str, Any]:
     vals: dict[str, Any] = {}
 
@@ -97,17 +127,36 @@ class _SecretsConfig:
 @dataclass
 class _WebserverConfig:
     host: str = "127.0.0.1"
+    """IP address or interface the webserver binds to."""
     port: int = 5000
+    """TCP port the webserver listens on."""
+    self_signed_certs: bool = False
+    """Auto-generate and use a local CA and short-lived server TLS certificate."""
     key_file: Path | None = None
+    """Path to the server TLS private key PEM file."""
     key_password: str | None = None
+    """Optional passphrase decrypting ``key_file``."""
     cert_file: Path | None = None
+    """Path to the server TLS certificate PEM file."""
+    ca_key_file: Path | None = None
+    """Path to the local CA private key when ``self_signed_certs`` is enabled."""
     ca_cert_file: Path | None = None
+    """Path to the CA certificate PEM file."""
     origins: list[str] = field(default_factory=list)
+    """Allowed CORS origin URLs."""
     trusted_proxies: list[str] = field(default_factory=list)
+    """Trusted reverse-proxy IP addresses or CIDR networks."""
 
     def __post_init__(self):
+        if not isinstance(self.self_signed_certs, bool):
+            msg = "self_signed_certs must be a boolean"
+            raise TypeError(msg)
+
         self.key_file = Path(self.key_file) if self.key_file is not None else None
         self.cert_file = Path(self.cert_file) if self.cert_file is not None else None
+        self.ca_key_file = (
+            Path(self.ca_key_file) if self.ca_key_file is not None else None
+        )
         self.ca_cert_file = (
             Path(self.ca_cert_file) if self.ca_cert_file is not None else None
         )
@@ -119,14 +168,59 @@ class _WebserverConfig:
         _ = self.trusted_proxy_networks
 
     @property
-    def using_ssl(self):
+    def using_ssl(self) -> bool:
         """Property defining if ssl is expected to be used."""
-        return self.key_file is not None and self.cert_file is not None
+        return (
+            self.key_file is not None and self.cert_file is not None
+        ) or self.self_signed_certs
+
+    def resolved_cert_paths(self) -> tuple[Path, Path, Path, Path]:
+        """Return ``(ca_key, ca_cert, server_key, server_cert)`` file paths."""
+        return (
+            self.ca_key_file or Path("certs/ca.key"),
+            self.ca_cert_file or Path("certs/ca.crt"),
+            self.key_file or Path("certs/server.key"),
+            self.cert_file or Path("certs/server.crt"),
+        )
 
     @property
     def trusted_proxy_networks(self) -> tuple[IPNetwork, ...]:
         """Parsed IPv4/IPv6 networks for configured trusted reverse proxies."""
         return _parse_trusted_proxies(tuple(self.trusted_proxies))
+
+
+@dataclass
+class _MdnsConfig:
+    """Configuration for mDNS server advertisement and device discovery."""
+
+    enabled: bool = True
+    """Enable mDNS advertisement and discovery."""
+    hostname: str | None = None
+    """Optional mDNS hostname override (defaults to sanitized server_name)."""
+    advertise: bool = True
+    """Advertise this Pulsarity server via mDNS when enabled."""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            msg = "mdns.enabled must be a boolean"
+            raise TypeError(msg)
+
+        if not isinstance(self.advertise, bool):
+            msg = "mdns.advertise must be a boolean"
+            raise TypeError(msg)
+
+        if self.hostname is not None:
+            if not isinstance(self.hostname, str):
+                msg = "mdns.hostname must be a string or None"
+                raise TypeError(msg)
+
+            stripped = self.hostname.strip()
+
+            if not stripped:
+                msg = "mdns.hostname must not be empty"
+                raise ValueError(msg)
+
+            self.hostname = stripped
 
 
 @dataclass
@@ -157,6 +251,8 @@ class PulsarityConfig:
 
     secrets: _SecretsConfig = field(default_factory=_SecretsConfig)
     webserver: _WebserverConfig = field(default_factory=_WebserverConfig)
+    mdns: _MdnsConfig = field(default_factory=_MdnsConfig)
+    """mDNS discovery and advertisement settings."""
     general: _GeneralConfig = field(default_factory=_GeneralConfig)
     _lock: asyncio.locks.Lock = field(default_factory=asyncio.locks.Lock, init=False)
     _from_save: bool = field(default=False, init=False)
@@ -166,8 +262,15 @@ class PulsarityConfig:
             self.secrets = _SecretsConfig(**self.secrets)
         if isinstance(self.webserver, dict):
             self.webserver = _WebserverConfig(**self.webserver)
+        if isinstance(self.mdns, dict):
+            self.mdns = _MdnsConfig(**self.mdns)
         if isinstance(self.general, dict):
             self.general = _GeneralConfig(**self.general)
+
+    @property
+    def mdns_hostname(self) -> str:
+        """Sanitized single-label mDNS hostname for this server."""
+        return sanitize_mdns_hostname(self.mdns.hostname or self.general.server_name)
 
     @classmethod
     def from_file(cls, filepath: Path) -> Self:

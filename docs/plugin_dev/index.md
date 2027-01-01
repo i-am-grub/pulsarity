@@ -4,7 +4,7 @@ Pulsarity allows for the ability to add features through plugins. The detailed
 documentation of the submodules forming the API can be found here:
 
 Import plugin APIs from `pulsarity.api.database`, `pulsarity.api.events`,
-`pulsarity.api.fields`, `pulsarity.api.localization`,
+`pulsarity.api.fields`, `pulsarity.api.localization`, `pulsarity.api.mdns`,
 `pulsarity.api.permissions`, `pulsarity.api.ruleset`, `pulsarity.api.timing`,
 `pulsarity.api.ui`, and `pulsarity.api.utils`.
 

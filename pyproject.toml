@@ -29,9 +29,11 @@ dependencies = [
     "packaging==26.4",
     "httpx2[http2,ws]==2.18.1",
     "serialx==1.15.1",
+    "zeroconf==0.154.1",
     "pulsarity-localization",
     # Upstream Dependencies
     "idna==3.22",                                 # anyio, httpx2
+    "ifaddr==0.2.0",                              # zeroconf
     "typing-extensions==4.16.0",                  # anyio, serialx
     "cffi==2.1.1",                                # argon, cryptography
     "argon2-cffi-bindings==26.2.0",               # argon

@@ -14,6 +14,7 @@ from pulsarity._core.utils.config import (
     PulsarityConfig,
     generate_logging_config,
     get_sqlite_config,
+    sanitize_mdns_hostname,
 )
 from pulsarity._core.utils.logging import AutoQueueListener, generate_default_config
 
@@ -46,6 +47,76 @@ def test_pulsarity_config_ssl_and_path_coercion(
 
     assert cfg.webserver.using_ssl is expected_ssl
     assert cfg.webserver.ca_cert_file == Path("ca.pem")
+
+
+def test_pulsarity_config_mdns_and_self_signed_cert_defaults(tmp_path: Path) -> None:
+    """PulsarityConfig handles mdns settings, self_signed_certs, and cert paths."""
+    raw: dict[str, Any] = {
+        "webserver": {
+            "self_signed_certs": True,
+            "ca_key_file": "custom/ca.key",
+        },
+        "mdns": {
+            "enabled": True,
+            "hostname": "Track Timer 1.local.",
+            "advertise": False,
+        },
+    }
+    cfg = PulsarityConfig(**raw)
+
+    assert cfg.webserver.using_ssl is True
+    assert cfg.webserver.resolved_cert_paths() == (
+        Path("custom/ca.key"),
+        Path("certs/ca.crt"),
+        Path("certs/server.key"),
+        Path("certs/server.crt"),
+    )
+    assert cfg.mdns.enabled is True
+    assert cfg.mdns.advertise is False
+    assert cfg.mdns_hostname == "track-timer-1"
+
+    cfg_path = tmp_path / "config.json"
+    cfg.write_config_to_file(cfg_path)
+    reloaded = PulsarityConfig.from_file(cfg_path)
+    assert reloaded.webserver.self_signed_certs is True
+    assert reloaded.webserver.ca_key_file == Path("custom/ca.key")
+    assert reloaded.mdns.advertise is False
+    assert reloaded.mdns_hostname == "track-timer-1"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param("Pulsarity", "pulsarity", id="simple"),
+        pytest.param("Track_01.local.", "track-01", id="strip-local-dot"),
+        pytest.param("My Node.LOCAL", "my-node", id="strip-local-upper"),
+        pytest.param("!!!", "pulsarity", id="fallback"),
+        pytest.param("a" * 80, "a" * 63, id="truncate-63"),
+    ],
+)
+def test_sanitize_mdns_hostname(raw: str, expected: str) -> None:
+    """sanitize_mdns_hostname normalizes arbitrary names into valid mDNS labels."""
+    assert sanitize_mdns_hostname(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "exc_type"),
+    [
+        pytest.param(
+            {"webserver": {"self_signed_certs": "yes"}}, TypeError, id="ssl-type"
+        ),
+        pytest.param({"mdns": {"enabled": "yes"}}, TypeError, id="mdns-enabled-type"),
+        pytest.param({"mdns": {"advertise": 1}}, TypeError, id="mdns-advertise-type"),
+        pytest.param({"mdns": {"hostname": 123}}, TypeError, id="mdns-host-type"),
+        pytest.param({"mdns": {"hostname": "   "}}, ValueError, id="mdns-host-empty"),
+    ],
+)
+def test_pulsarity_config_mdns_and_ssl_validation_errors(
+    kwargs: dict[str, Any], exc_type: type[Exception]
+) -> None:
+    """Invalid mdns or self_signed_certs config fields raise TypeError/ValueError."""
+    with pytest.raises(exc_type):
+        PulsarityConfig(**kwargs)
 
 
 def test_pulsarity_config_coerces_nested_dicts_and_iso_datetime() -> None:

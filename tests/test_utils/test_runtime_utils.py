@@ -2,9 +2,12 @@
 
 import asyncio
 import contextvars
+import datetime as dt
 import io
+import ipaddress
 import logging
 import os
+import stat
 import subprocess
 import sys
 import threading
@@ -13,8 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from cryptography import x509
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from pulsarity._core.utils.asyncio import (
     compute_pool_worker_count,
     create_compute_executor,
@@ -26,30 +30,436 @@ from pulsarity._core.utils.asyncio import (
 from pulsarity._core.utils.background import BackgroundTaskManager
 from pulsarity._core.utils.config import _GeneralConfig
 from pulsarity._core.utils.connections import WebsocketConnTracker
-from pulsarity._core.utils.crypto import generate_self_signed_cert
+from pulsarity._core.utils.crypto import (
+    cert_needs_renewal,
+    ensure_self_signed_certs,
+    generate_local_ca,
+    generate_server_cert,
+    normalize_san_entries,
+    resolve_cert_reference_time,
+)
 from pulsarity._core.utils.env import EnvironmentType, is_raspberry_pi, uv_in_env
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def test_generate_self_signed_cert_creates_matching_ec_pem_pair(
+def test_normalize_san_entries_deduplicates_and_includes_loopback() -> None:
+    """normalize_san_entries includes loopback defaults and skips unspecified IPs."""
+    dns_names, ip_addresses = normalize_san_entries(
+        dns_names=["  Pulsarity.Local. ", "LOCALHOST", "", "track.local"],
+        ip_addresses=[
+            "0.0.0.0",  # noqa: S104
+            "::",
+            "192.168.1.50",
+            "127.0.0.1",
+            ipaddress.IPv4Address("192.168.1.50"),
+            "fe80::1",
+        ],
+    )
+
+    assert dns_names == ("localhost", "pulsarity.local", "track.local")
+    assert ip_addresses == (
+        ipaddress.IPv4Address("127.0.0.1"),
+        ipaddress.IPv6Address("::1"),
+        ipaddress.IPv4Address("192.168.1.50"),
+        ipaddress.IPv6Address("fe80::1"),
+    )
+
+
+def test_generate_local_ca_and_server_cert_constraints_and_permissions(
     tmp_path: Path,
 ) -> None:
-    """generate_self_signed_cert writes a matching EC key and self-signed cert."""
-    key_file = tmp_path / "server.key"
-    cert_file = tmp_path / "server.crt"
+    """Local CA and leaf cert have proper X.509 constraints, SANs, and POSIX perms."""
+    now = dt.datetime(2027, 1, 1, 12, 0, tzinfo=dt.UTC)
+    ca_key_file = tmp_path / "certs" / "ca.key"
+    ca_cert_file = tmp_path / "certs" / "ca.crt"
+    leaf_key_file = tmp_path / "certs" / "server.key"
+    leaf_cert_file = tmp_path / "certs" / "server.crt"
 
-    generate_self_signed_cert(key_file, cert_file)
+    ca_key, ca_cert = generate_local_ca(ca_key_file, ca_cert_file, now=now)
+    leaf_cert = generate_server_cert(
+        leaf_key_file,
+        leaf_cert_file,
+        ca_key=ca_key,
+        ca_cert=ca_cert,
+        dns_names=["pulsarity.local"],
+        ip_addresses=["192.168.1.25"],
+        now=now,
+    )
 
-    key = serialization.load_pem_private_key(key_file.read_bytes(), password=None)
-    cert = x509.load_pem_x509_certificate(cert_file.read_bytes())
+    loaded_leaf_key = serialization.load_pem_private_key(
+        leaf_key_file.read_bytes(), password=None
+    )
+    assert isinstance(loaded_leaf_key, ec.EllipticCurvePrivateKey)
+    assert loaded_leaf_key.public_key() == leaf_cert.public_key()
 
-    assert isinstance(key, ec.EllipticCurvePrivateKey)
-    assert key.public_key() == cert.public_key()
-    assert cert.issuer == cert.subject
-    cn = cert.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)[0].value
-    assert cn == "Pulsarity Webserver"
+    ca_bc = ca_cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+    assert ca_bc.ca is True
+    assert ca_bc.path_length == 0
+
+    leaf_bc = leaf_cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+    assert leaf_bc.ca is False
+
+    leaf_ku = leaf_cert.extensions.get_extension_for_class(x509.KeyUsage).value
+    assert leaf_ku.digital_signature is True
+    assert leaf_ku.key_cert_sign is False
+
+    leaf_eku = leaf_cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+    assert ExtendedKeyUsageOID.SERVER_AUTH in leaf_eku
+
+    assert (leaf_cert.not_valid_after_utc - now).days == 395
+    assert leaf_cert.not_valid_before_utc == now - dt.timedelta(days=1)
+    assert (leaf_cert.not_valid_after_utc - leaf_cert.not_valid_before_utc).days <= 398
+    assert ca_cert.not_valid_before_utc == now - dt.timedelta(days=365)
+    leaf_cert.verify_directly_issued_by(ca_cert)
+
+    san = leaf_cert.extensions.get_extension_for_class(
+        x509.SubjectAlternativeName
+    ).value
+    assert san.get_values_for_type(x509.DNSName) == ["localhost", "pulsarity.local"]
+    assert ipaddress.IPv4Address("192.168.1.25") in san.get_values_for_type(
+        x509.IPAddress
+    )
+
+    if os.name == "posix":
+        assert stat.S_IMODE(ca_key_file.stat().st_mode) == 0o600
+        assert stat.S_IMODE(leaf_key_file.stat().st_mode) == 0o600
+
+
+def test_cert_needs_renewal_checks_validity_san_presence_and_mismatch(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """cert_needs_renewal detects expiry and SAN drift without wiping on stale clock."""
+    now = dt.datetime(2027, 1, 1, 12, 0, tzinfo=dt.UTC)
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "NoSAN")])
+    no_san_cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(days=1))
+        .not_valid_after(now + dt.timedelta(days=395))
+        .sign(key, hashes.SHA256())
+    )
+
+    assert cert_needs_renewal(no_san_cert, now=now) is True
+    assert cert_needs_renewal(no_san_cert, now=now + dt.timedelta(days=380)) is True
+
+    with_san_cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(days=1))
+        .not_valid_after(now + dt.timedelta(days=395))
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [
+                    x509.DNSName("localhost"),
+                    x509.DNSName("pulsarity.local"),
+                    x509.IPAddress(ipaddress.IPv4Address("127.0.0.1")),
+                    x509.IPAddress(ipaddress.IPv6Address("::1")),
+                ]
+            ),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+
+    assert (
+        cert_needs_renewal(
+            with_san_cert,
+            expected_dns_names=["pulsarity.local"],
+            now=now,
+        )
+        is False
+    )
+
+    with caplog.at_level(logging.WARNING):
+        assert (
+            cert_needs_renewal(
+                with_san_cert,
+                expected_dns_names=["pulsarity.local"],
+                now=now - dt.timedelta(days=10),
+            )
+            is False
+        )
+    assert any("stale" in rec.message for rec in caplog.records)
+    assert (
+        cert_needs_renewal(
+            with_san_cert,
+            expected_dns_names=["other.local"],
+            now=now,
+        )
+        is True
+    )
+    assert (
+        cert_needs_renewal(
+            with_san_cert,
+            expected_ip_addresses=["192.168.1.99"],
+            now=now,
+        )
+        is True
+    )
+
+
+def test_ensure_self_signed_certs_lifecycle_and_recovery(tmp_path: Path) -> None:
+    """ensure_self_signed_certs reuses valid pairs and recovers from drift."""
+    now = dt.datetime(2027, 1, 1, 12, 0, tzinfo=dt.UTC)
+    ca_key = tmp_path / "ca.key"
+    ca_cert = tmp_path / "ca.crt"
+    leaf_key = tmp_path / "server.key"
+    leaf_cert = tmp_path / "server.crt"
+
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10"],
+            now=now,
+        )
+        is True
+    )
+
+    # Identical inputs reuse existing CA and leaf cert.
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10"],
+            now=now,
+        )
+        is False
+    )
+
+    # Backward/stale system clock preserves both existing CA and leaf cert.
+    ca_cert_bytes = ca_cert.read_bytes()
+    leaf_cert_bytes = leaf_cert.read_bytes()
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10"],
+            now=now - dt.timedelta(days=400),
+        )
+        is False
+    )
+    assert ca_cert.read_bytes() == ca_cert_bytes
+    assert leaf_cert.read_bytes() == leaf_cert_bytes
+
+    # Adding a new LAN IP triggers leaf renewal while preserving CA.
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10", "192.168.1.11"],
+            now=now,
+        )
+        is True
+    )
+    assert ca_cert.read_bytes() == ca_cert_bytes
+
+    # Mismatched leaf key triggers leaf renewal.
+    other_leaf_key = ec.generate_private_key(ec.SECP256R1())
+    leaf_key.write_bytes(
+        other_leaf_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    )
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10", "192.168.1.11"],
+            now=now,
+        )
+        is True
+    )
+
+    # Non-EC leaf key triggers leaf renewal.
+    rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    leaf_key.write_bytes(
+        rsa_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    )
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10", "192.168.1.11"],
+            now=now,
+        )
+        is True
+    )
+
+    # Corrupt leaf cert triggers leaf renewal.
+    leaf_cert.write_bytes(b"not a pem cert")
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10", "192.168.1.11"],
+            now=now,
+        )
+        is True
+    )
+
+    # Leaf signed by a different CA triggers leaf renewal.
+    other_ca_key = tmp_path / "other_ca.key"
+    other_ca_cert = tmp_path / "other_ca.crt"
+    o_key, o_cert = generate_local_ca(other_ca_key, other_ca_cert, now=now)
+    generate_server_cert(
+        leaf_key,
+        leaf_cert,
+        ca_key=o_key,
+        ca_cert=o_cert,
+        dns_names=["pulsarity.local"],
+        ip_addresses=["192.168.1.10", "192.168.1.11"],
+        now=now,
+    )
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10", "192.168.1.11"],
+            now=now,
+        )
+        is True
+    )
+
+    # Corrupt or expiring CA triggers full CA + leaf regeneration.
+    ca_cert.write_bytes(b"corrupt")
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10", "192.168.1.11"],
+            now=now,
+        )
+        is True
+    )
+    assert ca_cert.read_bytes() != ca_cert_bytes
+
+    # Mismatched CA key/cert triggers CA regeneration.
+    ca_key.write_bytes(other_ca_key.read_bytes())
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10", "192.168.1.11"],
+            now=now,
+        )
+        is True
+    )
+
+    # Non-EC CA key triggers CA regeneration.
+    ca_key.write_bytes(
+        rsa_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    )
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10", "192.168.1.11"],
+            now=now,
+        )
+        is True
+    )
+
+    # Expiring CA triggers CA regeneration.
+    assert (
+        ensure_self_signed_certs(
+            ca_key,
+            ca_cert,
+            leaf_key,
+            leaf_cert,
+            dns_names=["pulsarity.local"],
+            ip_addresses=["192.168.1.10", "192.168.1.11"],
+            now=now + dt.timedelta(days=365 * 10),
+        )
+        is True
+    )
+
+
+@pytest.mark.parametrize(
+    ("floor_time", "expected"),
+    [
+        pytest.param(None, dt.datetime(2027, 1, 1, 12, 0, tzinfo=dt.UTC), id="none"),
+        pytest.param(
+            dt.datetime(2026, 12, 1, 12, 0, tzinfo=dt.UTC),
+            dt.datetime(2027, 1, 1, 12, 0, tzinfo=dt.UTC),
+            id="aware-past",
+        ),
+        pytest.param(
+            dt.datetime(2027, 2, 1, 12, 0, tzinfo=dt.UTC),
+            dt.datetime(2027, 2, 1, 12, 0, tzinfo=dt.UTC),
+            id="aware-future",
+        ),
+        pytest.param(
+            dt.datetime(2026, 12, 1, 12, 0),  # noqa: DTZ001
+            dt.datetime(2027, 1, 1, 12, 0, tzinfo=dt.UTC),
+            id="naive-past",
+        ),
+        pytest.param(
+            dt.datetime(2027, 2, 1, 12, 0),  # noqa: DTZ001
+            dt.datetime(2027, 2, 1, 12, 0, tzinfo=dt.UTC),
+            id="naive-future",
+        ),
+    ],
+)
+def test_resolve_cert_reference_time(
+    floor_time: dt.datetime | None,
+    expected: dt.datetime,
+) -> None:
+    """resolve_cert_reference_time clamps lagging clocks up to floor_time in UTC."""
+    now = dt.datetime(2027, 1, 1, 12, 0, tzinfo=dt.UTC)
+    assert resolve_cert_reference_time(now, floor_time) == expected
 
 
 @pytest.mark.parametrize(

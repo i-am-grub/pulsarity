@@ -97,9 +97,17 @@ flowchart LR
     `UIPage`, `UIElementTree`, validated `UIValueField`/`UIButtonField`
     controls, and `@field_schema` projections (`LiveSchemaBinding` and
     `SchemaFormProjection`).
+-   **mDNS Discovery & Self-Signed TLS (`mdns.py`, `utils/crypto.py`):**
+    [mDNS Discovery & Self-Signed TLS](mdns.md) managing `MdnsManager`
+    (`ctx.mdns_manager`) for `_pulsarity._tcp.local.` / `_http(s)._tcp.local.`
+    advertisement, device browsing, and local CA + short-lived TLS cert
+    generation.
+-   **Plugin Installation Manager (Planned):**
+    [Plugin Installation Manager](plugin_manager.md) design notes for plugin
+    updates, HTTP `Date` clock-sanity checks, and post-sync TLS leaf renewal.
 -   **Plugin API (`pulsarity.api`):** Stable public interface used by built-in
     `_native/` modules and external community plugins (`database`, `events`,
-    `fields`, `localization`, `ruleset`, and `timing`).
+    `fields`, `localization`, `mdns`, `ruleset`, and `timing`).
 
 ```{toctree}
 :maxdepth: 1

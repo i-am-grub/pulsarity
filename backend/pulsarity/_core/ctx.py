@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from pulsarity._core.database.field_stores import FieldStoreRegistry
     from pulsarity._core.events import EventBroker
     from pulsarity._core.localization import LocalizationRegistry
+    from pulsarity._core.mdns import MdnsManager
     from pulsarity._core.permission import PermissionRegistry
     from pulsarity._core.race.manager import RaceManager
     from pulsarity._core.race.ruleset import RulesetRegistry
@@ -37,6 +38,7 @@ background_tasks: BackgroundTaskManager
 compute_executor: ThreadPoolExecutor
 evt_loop: AbstractEventLoop
 event_broker: EventBroker
+mdns_manager: MdnsManager
 race_manager: RaceManager
 timer_manager: TimerInterfaceManager
 

@@ -23,6 +23,7 @@ from pulsarity._core.database.field_stores import FieldStoreRegistry
 from pulsarity._core.database.system import user as user_mod
 from pulsarity._core.events import EventBroker
 from pulsarity._core.localization import LocalizationRegistry
+from pulsarity._core.mdns import MdnsManager
 from pulsarity._core.permission import PermissionRegistry
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RulesetRegistry
@@ -82,6 +83,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     ctx.background_tasks = BackgroundTaskManager()
     ctx.event_broker = EventBroker()
     ctx.localization_registry = LocalizationRegistry()
+    ctx.mdns_manager = MdnsManager()
     ctx.permission_registry = PermissionRegistry()
     ctx.race_manager = RaceManager()
     ctx.ruleset_registry = RulesetRegistry()
@@ -94,6 +96,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
 
     yield
 
+    await ctx.mdns_manager.shutdown()
     await ctx.background_tasks.shutdown(5)
     ctx.compute_executor.shutdown(wait=True)
     ctx.auth_cache.invalidate_all()

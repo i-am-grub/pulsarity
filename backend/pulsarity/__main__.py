@@ -1,6 +1,7 @@
 """Pulsarity server entry point."""
 
 import asyncio
+import datetime as dt
 import logging
 import os
 import platform
@@ -21,6 +22,7 @@ from pulsarity._core import ctx
 from pulsarity._core.database.field_stores import FieldStoreRegistry
 from pulsarity._core.events import EventBroker
 from pulsarity._core.localization import LocalizationRegistry
+from pulsarity._core.mdns import MdnsManager, get_local_ip_strings
 from pulsarity._core.permission import PermissionRegistry
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RulesetRegistry
@@ -30,11 +32,17 @@ from pulsarity._core.user_interface.registry import UIRegistry
 from pulsarity._core.utils import config
 from pulsarity._core.utils.asyncio import create_compute_executor
 from pulsarity._core.utils.background import BackgroundTaskManager
+from pulsarity._core.utils.crypto import (
+    ensure_self_signed_certs,
+    resolve_cert_reference_time,
+)
 from pulsarity._core.webserver import application
 from pulsarity._core.webserver._auth import AuthScopeCache
 
 if TYPE_CHECKING:
     from starlette.types import ASGIApp
+
+    from pulsarity._core.utils.config import PulsarityConfig
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +67,55 @@ def _signal_shutdown(*_) -> None:
     logger.debug("Server shutdown signaled")
 
 
+def _resolve_ssl_files(
+    configs: PulsarityConfig,
+) -> tuple[Path | None, Path | None, Path | None]:
+    """Return ``(ssl_key, ssl_cert, ssl_ca)`` paths, generating certs if enabled."""
+    if not configs.webserver.self_signed_certs:
+        return (
+            configs.webserver.key_file,
+            configs.webserver.cert_file,
+            configs.webserver.ca_cert_file,
+        )
+
+    ca_key, ca_cert, ssl_key, ssl_cert = configs.webserver.resolved_cert_paths()
+    dns_names = (f"{configs.mdns_hostname}.local",)
+    local_ips = get_local_ip_strings(configs.webserver.host)
+    raw_now = dt.datetime.now(dt.UTC)
+    ref_now = resolve_cert_reference_time(
+        raw_now,
+        configs.general.last_modified_time,
+    )
+
+    if ref_now > raw_now:
+        logger.warning(
+            "System clock (%s) is behind config last_modified_time (%s); "
+            "using %s for TLS certificate checks",
+            raw_now,
+            configs.general.last_modified_time,
+            ref_now,
+        )
+
+    ensure_self_signed_certs(
+        ca_key,
+        ca_cert,
+        ssl_key,
+        ssl_cert,
+        dns_names=dns_names,
+        ip_addresses=local_ips,
+        now=ref_now,
+    )
+
+    return ssl_key, ssl_cert, ca_cert
+
+
 def _generate_server() -> PulsarityServer:
     """Build the Pulsarity application from a Granian server.
 
     This also configures logging for the application.
     """
     configs = config.config_manager
+    ssl_key, ssl_cert, ssl_ca = _resolve_ssl_files(configs)
 
     app: ASGIApp = application.generate_pulsarity_application()
 
@@ -82,10 +133,10 @@ def _generate_server() -> PulsarityServer:
         interface=Interfaces.ASGI,
         log_level=LogLevels.info,
         log_dictconfig=config.generate_logging_config(configs.general.debug),
-        ssl_key=configs.webserver.key_file,
-        ssl_cert=configs.webserver.cert_file,
+        ssl_key=ssl_key,
+        ssl_cert=ssl_cert,
         ssl_key_password=configs.webserver.key_password,
-        ssl_ca=configs.webserver.ca_cert_file,
+        ssl_ca=ssl_ca,
     )
 
 
@@ -122,22 +173,27 @@ async def _server() -> None:
     logger.info("Server shutdown completed")
 
 
-def main() -> None:
-    """Run the default Pulsarity server."""
-    Path("logs").mkdir(exist_ok=True)
-
+def _init_context() -> None:
+    """Populate application-wide managers and registries on ``ctx``."""
     ctx.field_registry = FieldStoreRegistry()
     ctx.auth_cache = AuthScopeCache()
     ctx.background_tasks = BackgroundTaskManager()
     ctx.compute_executor = create_compute_executor()
     ctx.event_broker = EventBroker()
     ctx.localization_registry = LocalizationRegistry()
+    ctx.mdns_manager = MdnsManager()
     ctx.permission_registry = PermissionRegistry()
     ctx.race_manager = RaceManager()
     ctx.ruleset_registry = RulesetRegistry()
     ctx.timer_manager = TimerInterfaceManager()
     ctx.timer_registry = TimerRegistry()
     ctx.ui_registry = UIRegistry()
+
+
+def main() -> None:
+    """Run the default Pulsarity server."""
+    Path("logs").mkdir(exist_ok=True)
+    _init_context()
 
     asyncio.run(_server())
 

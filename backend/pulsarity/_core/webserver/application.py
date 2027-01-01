@@ -277,6 +277,7 @@ async def server_starup_workflow() -> None:
     _native.import_all_submodules()
     await database.sync_permissions()
     await ctx.ui_registry.hydrate_pending_bindings()
+    await ctx.mdns_manager.start()
     ctx.timer_manager.start()
     await ctx.timer_manager.restore_timers()
     await ctx.event_broker.trigger(ServerStartup())
@@ -287,4 +288,5 @@ async def server_shutdown_workflow() -> None:
     """Shutdown workflow."""
     await ctx.event_broker.trigger(ServerShutdown())
     await ctx.timer_manager.shutdown()
+    await ctx.mdns_manager.shutdown()
     await ctx.background_tasks.shutdown(5)
