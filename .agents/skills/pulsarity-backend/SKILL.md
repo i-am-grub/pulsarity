@@ -109,12 +109,22 @@ on Ubuntu and macOS:
     docstrings on private methods and module-level `_helper` functions (not
     just public APIs), including `Args:` / `Returns:` / `Raises:` when
     non-obvious.
--   **Class attribute docstrings:** When documenting class attributes, fields,
-    enum members, or parameters (e.g., Tortoise ORM fields, dataclasses, enums,
-    or stateful class attributes), place a one-line docstring (`"""..."""`)
-    directly beneath the attribute definition so Sphinx and IDEs render the
-    description, and do **not** put a blank line between that docstring and the
-    next field or member.
+-   **Class & instance attribute docstrings:** When documenting class attributes,
+    fields, enum members, or instance attributes (e.g., Tortoise ORM fields,
+    `@dataclass` fields, `Enum` members, or `self._attr` assignments in
+    `__init__`), place a one-line docstring (`"""..."""`) directly beneath the
+    attribute definition so Sphinx and IDEs render the description, and do
+    **not** put a blank line between that docstring and the next field, member,
+    or `self._attr` assignment:
+
+    ```python
+    @dataclass(frozen=True, slots=True)
+    class Example:
+        uid: str
+        """Unique identifier."""
+        index: int
+        """Zero-based order index."""
+    ```
 -   **Vertical whitespace for readability:** Match the repository's airy,
     scannable layout (while staying compatible with `ruff format`):
     -   Put a blank line between distinct logical groups of unrelated

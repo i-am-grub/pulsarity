@@ -49,7 +49,9 @@
     `.agents/skills/pulsarity-backend/SKILL.md` for free-threaded Python
     (`3.14t`/`3.15t`) concurrency, Starlette `@endpoint`/WebSocket handlers,
     Tortoise ORM conventions, `pulsarity.api` hygiene, Google-style docstrings
-    on **both public and private** methods/helpers, and readable vertical
+    on **both public and private** methods/helpers, attribute docstrings
+    (including `@dataclass` fields and `self._attr` assignments in `__init__`)
+    with **no blank line** before the next attribute, and readable vertical
     whitespace (blank lines separating unrelated logical groups and surrounding
     `if`/`for`/`while`/`try`/`with` blocks).
 -   **Plugin API stability (`backend/pulsarity/api/`):** Do not introduce
