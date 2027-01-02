@@ -11,6 +11,7 @@ Submodules:
     ``pulsarity.api.mdns``: Async mDNS service discovery and advertisement.
     ``pulsarity.api.permissions``: Custom RBAC permissions and ``SystemPerms``.
     ``pulsarity.api.ruleset``: ``RaceRuleset``, ``SoloRuleset``, and metrics.
+    ``pulsarity.api.testing``: Isolated test context, fakes, and contracts.
     ``pulsarity.api.timing``: ``TimerInterface``, ``TimerEmitter``, and actions.
     ``pulsarity.api.ui``: Pages, sections, controls, and ``SettingsBinding``.
     ``pulsarity.api.utils``: Compute-pool offloading and thread marshaling.

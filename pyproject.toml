@@ -63,6 +63,9 @@ repository = "https://github.com/i-am-grub/pulsarity"
 [project.scripts]
 pulsarity = "pulsarity.__main__:main"
 
+[project.entry-points.pytest11]
+pulsarity = "pulsarity.api.testing"
+
 [build-system]
 requires = ["hatchling==1.33.0", "versioningit==3.3.0"]
 build-backend = "hatchling.build"
@@ -80,6 +83,7 @@ artifacts = ["backend/pulsarity/frontend/**", "backend/pulsarity/docs/**"]
 "docs/plugin_dev/mdns.md" = "pulsarity/_data/docs/plugin_dev/mdns.md"
 "docs/plugin_dev/permissions.md" = "pulsarity/_data/docs/plugin_dev/permissions.md"
 "docs/plugin_dev/ruleset.md" = "pulsarity/_data/docs/plugin_dev/ruleset.md"
+"docs/plugin_dev/testing.md" = "pulsarity/_data/docs/plugin_dev/testing.md"
 "docs/plugin_dev/timing.md" = "pulsarity/_data/docs/plugin_dev/timing.md"
 "docs/plugin_dev/ui.md" = "pulsarity/_data/docs/plugin_dev/ui.md"
 "docs/plugin_dev/utils.md" = "pulsarity/_data/docs/plugin_dev/utils.md"

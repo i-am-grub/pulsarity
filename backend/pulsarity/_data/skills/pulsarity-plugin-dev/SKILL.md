@@ -125,12 +125,20 @@ Run `pulsarity docs <topic>` for complete examples and API details:
 | `mdns` | `pulsarity docs mdns` | `browse_services`, `discover_services`, `register_service` |
 | `permissions` | `pulsarity docs permissions` | `PermissionNamespace`, `SystemPerms`, `implies` |
 | `ruleset` | `pulsarity docs ruleset` | `RaceRuleset`, `SoloRuleset`, `SoloLapsManager`, metrics |
+| `testing` | `pulsarity docs testing` | `pulsarity_context`, `RecordingTimerEmitter`, `RaceDriver`, contracts |
 | `timing` | `pulsarity docs timing` | `TimerInterface`, `TimerEmitter`, `NodeFieldOptions`, actions |
 | `ui` | `pulsarity docs ui` | `Page`, `AdminPage`, `Section`, `Group`, `SettingsBinding` |
 | `utils` | `pulsarity docs utils` | `run_in_compute_pool`, `run_coroutine_from_thread`, `ValueSortedDict` |
 
 ## Testing Tips
 
+-   Use `pulsarity.api.testing` (`pulsarity_context` pytest fixture or
+    `plugin_test_context()`) for isolated registries without booting Granian or
+    SQLite.
+-   Validate plugins with `assert_valid_timer_interface(...)`,
+    `assert_valid_ruleset(...)`, and `assert_valid_field_schema(...)`, and
+    drive scenarios with `RecordingTimerEmitter`, `RaceDriver`, and
+    `EventDispatcher`.
 -   Test pure scoring, metric, and validation helpers directly without booting
     the server.
 -   Verify `@field_schema` bounds, defaults, `nullable` behavior, and invalid
