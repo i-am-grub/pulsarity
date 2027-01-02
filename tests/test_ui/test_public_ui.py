@@ -19,6 +19,7 @@ from pulsarity._core._protobuf.websocket_pb2 import WebsocketEvent
 from pulsarity._core.database import Role, User
 from pulsarity._core.events.server import UIElementUpdate
 from pulsarity._core.permission import SystemPerms
+from pulsarity._core.server import _warn_missing_localization_keys
 from pulsarity._core.timing_interface import (
     ConnectionStatus,
     NodeSettings,
@@ -30,7 +31,6 @@ from pulsarity._core.timing_interface import (
     timer_action,
 )
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
-from pulsarity._core.webserver.application import _warn_missing_localization_keys
 from pulsarity.api.database import (
     FieldOptions,
     FieldVisibility,

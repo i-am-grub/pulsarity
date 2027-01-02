@@ -92,8 +92,8 @@ flowchart LR
         baseline `TimerSettings`, and baseline per-node `NodeSettings` are
         persisted transactionally in `system.db` (`TimerInstance` and
         `TimerField`).
-    -   `server_starup_workflow()` calls `await ctx.timer_manager.restore_timers()`
-        after `ctx.timer_manager.start()`. Missing plugin UIDs or failed
+    -   `server_startup_workflow()` (`backend/pulsarity/_core/server.py`) calls
+        `await ctx.timer_manager.restore_timers()` after `ctx.timer_manager.start()`. Missing plugin UIDs or failed
         `start()` calls log a warning/error, skip activating that timer for the
         session, and preserve its DB record; schema-evolution mismatches fall
         back to schema defaults (`ignore_invalid=True`).

@@ -12,10 +12,13 @@ context binding.
 ## Application Mounting & Middleware
 
 `generate_pulsarity_application()`
-(`backend/pulsarity/_core/webserver/application.py`) mounts
-`generate_api_application()` at `/api` (alongside optional SPA static files at
-`/`). Inside `generate_api_application()`, `routes.ROUTES + websockets.ROUTES`
-are served behind three Starlette middleware layers (outermost to innermost):
+(`backend/pulsarity/_core/webserver/application.py`) configures `CORSMiddleware`
+from `config_manager.webserver.origins` and mounts `generate_api_application()`
+at `/api` (alongside optional SPA static files at `/` and built docs at
+`/docs`). Server-wide ASGI `lifespan` and Tortoise ORM initialization are wired
+in `backend/pulsarity/_core/server.py`. Inside `generate_api_application()`,
+`routes.ROUTES + websockets.ROUTES` are served behind three Starlette middleware
+layers (outermost to innermost):
 
 1.  **`SessionMiddleware`** (`starsessions`, `CookieStore`): Rolling 30-minute
     cookie sessions (`cookie_same_site="strict"`, `cookie_https_only` from

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
+from pulsarity._core.utils import config
 from pulsarity._core.webserver import application
 
 if TYPE_CHECKING:
@@ -98,3 +99,43 @@ async def test_missing_docs_and_frontend_dirs_log_warnings_and_skip_mounts(
     ) as client:
         assert (await client.get("/docs/")).status_code == 404
         assert (await client.get("/")).status_code == 404
+
+
+async def test_cors_middleware_allows_configured_origin_and_rejects_other(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CORSMiddleware on generate_pulsarity_application enforces configured origins."""
+    monkeypatch.setattr(application, "files", lambda _pkg: tmp_path)
+    monkeypatch.setattr(
+        config.config_manager.webserver,
+        "origins",
+        ["https://allowed.example"],
+    )
+    app = application.generate_pulsarity_application()
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        allowed_resp = await client.options(
+            "/api/auth-check",
+            headers={
+                "Origin": "https://allowed.example",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        rejected_resp = await client.options(
+            "/api/auth-check",
+            headers={
+                "Origin": "https://blocked.example",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+
+    assert allowed_resp.status_code == 200
+    assert allowed_resp.headers["access-control-allow-origin"] == (
+        "https://allowed.example"
+    )
+    assert rejected_resp.status_code == 400
+    assert "access-control-allow-origin" not in rejected_resp.headers

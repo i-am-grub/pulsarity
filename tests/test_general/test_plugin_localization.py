@@ -19,8 +19,8 @@ from pulsarity._core.localization import (
     validate_local_key,
     validate_namespace,
 )
+from pulsarity._core.server import _warn_missing_localization_keys
 from pulsarity._core.webserver._status_codes import HTTPStatusCodes
-from pulsarity._core.webserver.application import _warn_missing_localization_keys
 from pulsarity._native.rulesets.fastest_consec import FastestConsecRuleset
 from pulsarity._native.rulesets.fastest_lap import FastestLapRuleset
 from pulsarity._native.rulesets.first_to_lap import FirstToLapRuleset

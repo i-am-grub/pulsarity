@@ -49,7 +49,7 @@ flowchart LR
 | `_core/localization.py` (`LocalizationRegistry`, `LocalizationPack`, `LocalizationNamespace`, `LocalizationKey`) | Internal | Thread-safe runtime registry (`ctx.localization_registry`), validation helpers, server-side core + plugin merging, and per-locale cache management |
 | `pulsarity.api.localization` | Public | Re-exports `LocalizationKey`, `LocalizationNamespace`, `LocalizationPack`, `register_localizations`, and `register_localization_dir` for plugins |
 | `_core/webserver/routes/auth.py` (`get_localization_pack`, `get_server_info`) | Internal | Exposes `GET /api/server-info` (`language_packs` from core) and `GET /api/localization-pack/{key}` (merged `http_pb2.LocalizationData` or `204`) |
-| `_core/webserver/application.py` (`_warn_missing_localization_keys`) | Internal | Logs startup warnings for registered rulesets or timers whose `display_name_key` or `description_key` is absent from `en-us` |
+| `_core/server.py` (`_warn_missing_localization_keys`) | Internal | Logs startup warnings for registered rulesets or timers whose `display_name_key` or `description_key` is absent from `en-us` |
 
 ## Key & Validation Contracts
 
