@@ -1,13 +1,27 @@
-# Plugin Installation Manager (Planned)
+# Plugin Manager & Installation
+
+## Phase 1: Runtime Discovery & Lifecycle (`plugins/`)
+
+`PluginManager` (`pulsarity._core.plugins.manager`) discovers external Python
+packages registered under the `pulsarity.plugins` entry-point group, syncs
+`PluginState` rows in `system.db` (defaulting newly discovered plugins to
+enabled), validates `PluginMeta` and PEP 440 `pulsarity_version` bounds,
+resolves `requires` dependencies topologically, and runs `setup(ctx)` /
+`teardown(ctx)` with per-plugin failure isolation and lazy isolated
+`plugins_data/<namespace>/` directories.
+
+External plugin loading can be bypassed at boot with `pulsarity --no-plugins`.
+
+## Phase 2: Online Installation Manager (Planned)
 
 > [!NOTE]
-> The plugin installation manager is not yet implemented. This document
-> captures planned design notes and cross-subsystem integration points so they
-> are preserved during implementation.
+> The online plugin installation manager (community registry, PyPI/GitHub
+> installer, and Admin UI management routes) is planned to layer on top of
+> `PluginManager` (`list_plugins()`, `get_plugin()`, `set_enabled()`).
 
-The plugin installation manager will handle discovering, installing, updating,
-and removing external Pulsarity plugins from online registries as well as
-offline archives.
+The installation manager will handle discovering, installing, updating, and
+removing external Pulsarity plugins from online registries as well as offline
+archives.
 
 ## Online Time Validation & TLS Certificate Synergy
 

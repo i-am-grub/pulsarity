@@ -33,7 +33,7 @@ Example:
     ```
 
 Documentation:
-    Run ``pulsarity docs plugins`` for the full guide.
+    Run ``pulsarity docs plugin`` for the full guide.
 """
 
 from pulsarity._core.plugins.contract import (

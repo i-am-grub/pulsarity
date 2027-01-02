@@ -828,7 +828,7 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     if args.command in (None, "serve"):
         from pulsarity._core.server import run_server  # noqa: PLC0415
 
-        return run_server(no_plugins=args.no_plugins)
+        return run_server(no_plugins=True) if args.no_plugins else run_server()
 
     if args.command == "docs":
         return _handle_docs(parser, args)

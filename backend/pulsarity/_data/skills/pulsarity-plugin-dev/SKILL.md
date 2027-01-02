@@ -39,10 +39,21 @@ reflect the exact signatures for the installed version.
 
 -   **Import only from `pulsarity.api.*`.** Never import `pulsarity._core.*` or
     `pulsarity._native.*`; internal modules have no stability guarantee.
--   **Plugin loading status:** External plugin discovery and entry-point
-    installation are still under active development. For now, register plugin
-    components via `pulsarity.api.*` decorators and registration functions when
-    your plugin module is imported or initialized.
+-   **Entry-point plugin contract (`pulsarity.api.plugin`):** External plugins
+    are standard Python packages exposing a `PulsarityPlugin` subclass under
+    `[project.entry-points."pulsarity.plugins"]` whose entry-point name matches
+    `PluginMeta.namespace`. Register components in `async def setup(self, ctx)`
+    and clean up in `async def teardown(self, ctx)`.
+-   **Scaffolding & diagnostics CLI:**
+    -   `pulsarity plugin new <namespace>` scaffolds a `pip`/`uv`-ready package
+        with `pyproject.toml`, `py.typed`, `locales/en-us.json`, and tests.
+    -   `pulsarity plugin check [target] [--json]` validates forbidden imports,
+        `PulsarityPlugin` contract, lifecycle, schemas, rulesets, timers, and
+        `en-us` keys in an isolated context.
+    -   `pulsarity plugin inspect` prints live server version, `EventID`s,
+        `EntityTarget`s, default UI pages, and `SystemPerms` in JSON.
+    -   `assert_valid_plugin` and `pulsarity_context.load_plugin(...)` test the
+        plugin contract in `pytest`.
 
 ## Runtime & Free-Threaded Concurrency
 
