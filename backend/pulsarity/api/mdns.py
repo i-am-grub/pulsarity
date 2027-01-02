@@ -1,4 +1,37 @@
-"""Public mDNS discovery and service advertisement API for plugins."""
+"""Async mDNS service discovery and advertisement for Pulsarity plugins.
+
+Browse live network services with ``browse_services``, run one-shot discovery
+with ``discover_services``, inspect cached records with
+``get_discovered_services``, and advertise services with ``register_service``.
+
+Invariants:
+    - Check ``is_mdns_running()`` or handle ``RuntimeError`` when the server's
+      shared mDNS responder is disabled.
+    - ``browse_services`` callbacks must be ``async def`` coroutine functions
+      (``TypeError`` otherwise).
+    - Always close returned ``MdnsBrowserHandle`` and
+      ``MdnsRegistrationHandle`` objects via ``async with`` or
+      ``await handle.close()``.
+    - Multiple plugins browsing the same service type share a single underlying
+      mDNS browser.
+
+Example:
+    ```python
+    from pulsarity.api.mdns import MdnsServiceEvent, browse_services
+
+
+    async def on_service(event: MdnsServiceEvent) -> None:
+        print(event.kind, event.info.instance_name)
+
+
+    async def watch_timers() -> None:
+        async with await browse_services("_http._tcp.local.", on_service):
+            ...
+    ```
+
+Documentation:
+    Run ``pulsarity docs mdns`` for the full guide.
+"""
 
 from typing import TYPE_CHECKING
 

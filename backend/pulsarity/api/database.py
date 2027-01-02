@@ -1,4 +1,50 @@
-"""Public database field & system settings registration and typed store API."""
+"""Database entity fields, system settings, and typed async stores.
+
+Extend race entities (such as pilots or heats) with ``@register_entity_fields``
+and persist global plugin settings with ``@register_system_settings``.
+
+Invariants:
+    - Stack ``@register_entity_fields(EntityTarget.<TARGET>, namespace=...)``
+      or ``@register_system_settings(namespace=...)`` (outer) above
+      ``@field_schema`` (inner).
+    - ``namespace`` must be 1-64 characters matching ``[a-z0-9_-]``.
+    - Every field on a persisted schema must define a ``default``.
+    - ``unique=True`` (via ``FieldOptions`` in ``typing.Annotated``) requires
+      ``nullable=True`` and ``default=None``, and is only valid on entity
+      fields (disallowed on system settings).
+    - Read and write asynchronously via ``get_entity_field_store(...)`` and
+      ``get_system_settings_store(...)``.
+
+Example:
+    ```python
+    from pulsarity.api.database import (
+        SystemSettingsSchema,
+        get_system_settings_store,
+        register_system_settings,
+    )
+    from pulsarity.api.fields import bool_field, field_schema
+    from pulsarity.api.localization import LocalizationNamespace
+
+    l10n = LocalizationNamespace("my_plugin")
+
+
+    @register_system_settings(namespace="my_plugin")
+    @field_schema
+    class MySettings(SystemSettingsSchema):
+        enabled: bool = bool_field(
+            default=True,
+            display_name_key=l10n.key("enabled"),
+        )
+
+
+    async def is_enabled() -> bool:
+        store = get_system_settings_store(namespace="my_plugin", schema=MySettings)
+        return (await store.get()).enabled
+    ```
+
+Documentation:
+    Run ``pulsarity docs database`` for the full guide.
+"""
 
 from typing import Protocol, overload
 

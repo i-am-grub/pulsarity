@@ -1,4 +1,44 @@
-"""Custom ruleset building blocks."""
+"""Custom race ruleset building blocks and lap metrics helpers.
+
+Implement ``RaceRuleset`` or ``SoloRuleset`` subclasses decorated with
+``@register_ruleset`` and compute standard statistics using the
+``calculate_*`` helpers.
+
+Lifecycle & Performance Invariants:
+    - Exact lifecycle call order per race: ``__init__(race_format)`` ->
+      ``add_lap_record(...)`` / ``remove_lap_record(...)`` ->
+      ``is_slot_done(...)`` / ``all_slots_finished()`` ->
+      ``get_slot_result(...)`` / ``get_race_results()``.
+    - Ruleset methods run on the main ``asyncio`` event loop during live
+      timing; keep lap evaluation fast and non-blocking.
+    - Attach custom per-race fields via ``RulesetMeta(..., fields=...)`` using
+      a ``@field_schema`` subclass of ``RulesetCustomFields``.
+
+Example:
+    ```python
+    from pulsarity.api.localization import LocalizationNamespace
+    from pulsarity.api.ruleset import (
+        RulesetMeta,
+        SoloRuleset,
+        SoloRulesetFields,
+        register_ruleset,
+    )
+
+    l10n = LocalizationNamespace("my_ruleset")
+
+
+    @register_ruleset
+    class MyRuleset(SoloRuleset[SoloRulesetFields]):
+        meta = RulesetMeta(
+            uid="my_ruleset",
+            display_name_key=l10n.key("ruleset_name"),
+            fields=SoloRulesetFields,
+        )
+    ```
+
+Documentation:
+    Run ``pulsarity docs ruleset`` for the full guide.
+"""
 
 from abc import ABC, abstractmethod
 from collections import ChainMap

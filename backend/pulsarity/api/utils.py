@@ -1,4 +1,40 @@
-"""Public utility helpers for Pulsarity plugins."""
+"""Compute-pool offloading, thread marshaling, and utility collections.
+
+Keep Pulsarity's main ``asyncio`` event loop responsive during live race timing
+while safely bridging synchronous or worker-thread code.
+
+Invariants:
+    - Pulsarity targets free-threaded Python (``3.14t``/``3.15t``): never
+      rely on the GIL to protect shared mutable dicts, lists, or globals.
+    - Use ``await run_in_compute_pool(fn, ...)`` for CPU-bound computations
+      and ``await asyncio.to_thread(fn, ...)`` for blocking I/O.
+    - Use ``run_coroutine_from_thread(coro)`` from worker threads to schedule
+      work on the main event loop; never call ``.result()`` on the returned
+      ``Future`` from the event-loop thread itself.
+
+Example:
+    ```python
+    from pulsarity.api.utils import (
+        run_coroutine_from_thread,
+        run_in_compute_pool,
+    )
+
+
+    def heavy_score(laps: list[int]) -> int:
+        return sum(laps)
+
+
+    async def compute_on_loop(laps: list[int]) -> int:
+        return await run_in_compute_pool(heavy_score, laps)
+
+
+    def from_driver_thread(coro) -> None:
+        run_coroutine_from_thread(coro)
+    ```
+
+Documentation:
+    Run ``pulsarity docs utils`` for the full guide.
+"""
 
 from typing import TYPE_CHECKING
 

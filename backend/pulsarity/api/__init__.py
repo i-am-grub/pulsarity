@@ -16,10 +16,28 @@ Submodules:
     ``pulsarity.api.ui``: Pages, sections, controls, and ``SettingsBinding``.
     ``pulsarity.api.utils``: Compute-pool offloading and thread marshaling.
 
+Plugin Registration & Lifecycle:
+    External plugin discovery and entry-point loading are still under active
+    development. Currently, register plugin components at module import or
+    initialization time via ``pulsarity.api.*`` decorators and registration
+    functions (``@register_ruleset``, ``@register_timer``,
+    ``@register_entity_fields``, ``@register_system_settings``,
+    ``@register_as_callback``, ``register_localizations``,
+    ``register_permission``).
+
+Concurrency & Threading:
+    Pulsarity targets Python 3.14-3.15, including free-threaded builds
+    (``3.14t``/``3.15t``), and runs live race timing on a single ``asyncio``
+    event loop. Never assume the GIL protects shared mutable state, and never
+    block the event loop: offload CPU-bound work with
+    ``pulsarity.api.utils.run_in_compute_pool`` and blocking I/O with
+    ``asyncio.to_thread``.
+
 Offline Agent & Developer Documentation:
-    Run ``pulsarity docs`` to list bundled Markdown plugin guides,
-    ``pulsarity docs <topic>`` to read a guide, or ``pulsarity docs --all``
-    to print every guide. Run ``pulsarity skill show`` / ``pulsarity skill
-    path`` / ``pulsarity skill install`` / ``pulsarity skill check`` for the
-    version-matched Agent Skill.
+    Inspect modules interactively with ``help(pulsarity.api.<module>)`` or
+    ``pydoc pulsarity.api.<module>``. Run ``pulsarity docs`` to list bundled
+    Markdown plugin guides, ``pulsarity docs <topic>`` to read a guide, or
+    ``pulsarity docs --all`` to print every guide. Run ``pulsarity skill show``
+    / ``pulsarity skill path`` / ``pulsarity skill install`` /
+    ``pulsarity skill check`` for the version-matched Agent Skill.
 """

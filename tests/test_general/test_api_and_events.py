@@ -1,10 +1,16 @@
 """Tests for public plugin API wrappers and client/server event models."""
 
+import ast
+import importlib
+import inspect
 import math
+import pkgutil
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
+from pulsarity import api
 from pulsarity._core import ctx
 from pulsarity._core import fields as core_fields
 from pulsarity._core._protobuf.websocket_pb2 import (
@@ -534,3 +540,49 @@ def test_server_heartbeat_and_race_stage_protobuf_roundtrip() -> None:
     assert stage_decoded.race_stage.target_start_ms == 8500.0
     assert stage_decoded.race_stage.stage_time_sec == 3
     assert stage_decoded.race_stage.random_stage_delay_ms == 500
+
+
+def test_api_modules_are_self_describing_without_runtime_doc_patching() -> None:
+    """Every pulsarity.api module is self-describing and free of __doc__ patching."""
+    api_doc = inspect.getdoc(api)
+    assert api_doc is not None
+    assert "pulsarity docs" in api_doc
+    assert "pulsarity skill" in api_doc
+    assert "register" in api_doc.lower()
+
+    api_dir = Path(api.__file__).parent
+    submodules = list(pkgutil.iter_modules(api.__path__, f"{api.__name__}."))
+    assert submodules
+
+    for modinfo in submodules:
+        topic = modinfo.name.rsplit(".", maxsplit=1)[-1]
+        assert modinfo.name in api_doc, (
+            f"{modinfo.name} missing from pulsarity.api.__doc__"
+        )
+
+        mod = importlib.import_module(modinfo.name)
+        mod_doc = inspect.getdoc(mod)
+        assert mod_doc is not None
+        assert len(mod_doc.splitlines()) >= 5, (
+            f"{modinfo.name} module docstring must be multi-line and self-describing"
+        )
+        assert f"pulsarity docs {topic}" in mod_doc, (
+            f"{modinfo.name} docstring must reference 'pulsarity docs {topic}'"
+        )
+
+        for export_name in getattr(mod, "__all__", ()):
+            obj = getattr(mod, export_name)
+            obj_doc = inspect.getdoc(obj)
+            assert obj_doc is not None, f"{modinfo.name}.{export_name} has no docstring"
+            assert obj_doc != "", f"{modinfo.name}.{export_name} has an empty docstring"
+            assert "pulsarity._core" not in obj_doc
+            assert "_core." not in obj_doc
+
+    for py_file in sorted(api_dir.glob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    assert not (
+                        isinstance(target, ast.Attribute) and target.attr == "__doc__"
+                    ), f"Runtime __doc__ patching found in {py_file}"
