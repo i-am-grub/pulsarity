@@ -48,8 +48,6 @@ if TYPE_CHECKING:
 
 _SESSION_SERIALIZER = JsonSerializer()
 
-pytest_plugins = ("pulsarity.api.testing",)
-
 
 @functools.lru_cache(maxsize=4)
 def _cached_argon2_hash(password: str) -> str:
