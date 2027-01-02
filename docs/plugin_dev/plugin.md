@@ -57,17 +57,41 @@ display_name = "My Plugin"
     `pip install git+https://github.com/<org>/<repo>.git` without needing a PyPI
     account.
 
-## `PulsarityPlugin`, `PluginMeta`, and `PluginContext`
+## `PulsarityPlugin`, `PluginRegistry`, and `PluginContext`
 
-Implement {py:class}`~pulsarity.api.plugin.PulsarityPlugin` with a
-{py:class}`~pulsarity.api.plugin.PluginMeta` class attribute and async
-`setup()` / `teardown()` hooks:
+Declare plugin components on a namespace-scoped
+{py:class}`~pulsarity.api.plugin.PluginRegistry` at module level (with zero
+import-time side effects), then call `registry.apply()` explicitly inside
+`setup()` and `registry.unapply()` inside `teardown()`:
 
 ```python
 from pathlib import Path
 
-from pulsarity.api.localization import register_localization_dir
-from pulsarity.api.plugin import PluginContext, PluginMeta, PulsarityPlugin
+from pulsarity.api.database import SystemSettingsSchema
+from pulsarity.api.events import EventID
+from pulsarity.api.fields import bool_field
+from pulsarity.api.plugin import (
+    PluginContext,
+    PluginMeta,
+    PluginRegistry,
+    PulsarityPlugin,
+)
+
+registry = PluginRegistry("my_plugin")
+registry.localization_dir(Path(__file__).parent / "locales")
+
+
+@registry.system_settings
+class MySettings(SystemSettingsSchema):
+    enabled: bool = bool_field(
+        default=True,
+        display_name_key=registry.l10n.key("enabled"),
+    )
+
+
+@registry.on_event(EventID.EVENT_RACE_START)
+async def on_race_start(data: dict[str, object]) -> None:
+    _ = data
 
 
 class MyPlugin(PulsarityPlugin):
@@ -79,14 +103,18 @@ class MyPlugin(PulsarityPlugin):
     )
 
     async def setup(self, ctx: PluginContext) -> None:
-        register_localization_dir(ctx.namespace, Path(__file__).parent / "locales")
+        registry.apply()
         (ctx.data_dir / "state.json").write_text("{}", encoding="utf-8")
         ctx.logger.info("Loaded %s v%s", ctx.namespace, ctx.version)
 
     async def teardown(self, ctx: PluginContext) -> None:
+        registry.unapply()
         ctx.logger.info("Unloaded %s", ctx.namespace)
 ```
 
+-   **`@registry.system_settings` / `@registry.entity_fields(target)`:**
+    Automatically wrap `@field_schema` so you do not need to stack both
+    decorators.
 -   **`ctx.data_dir`:** Isolated per-plugin directory under
     `plugins_data/<namespace>/` (configurable via `plugins.data_dir` in
     `config.json`). Created lazily on first access and preserved across plugin
@@ -120,9 +148,10 @@ class MyPlugin(PulsarityPlugin):
 
 -   `pulsarity plugin list`: List discovered entry points and compatibility.
 -   `pulsarity plugin check [target] [--json]`: Boot an isolated test context,
-    check for forbidden `pulsarity._core` / `pulsarity._native` imports, run
-    `setup()` / `teardown()`, and validate all registered schemas, rulesets,
-    timers, permissions, and `en-us` localization keys.
+    check for forbidden `pulsarity._core` / `pulsarity._native` imports and
+    import-time global registry side effects, run `setup()` / `teardown()`, and
+    validate all registered schemas, rulesets, timers, permissions, and `en-us`
+    localization keys.
 -   `pulsarity plugin inspect [--format json|text]`: Print live server version,
     `EventID`s, `EntityTarget`s, default UI page names, and built-in
     permissions.

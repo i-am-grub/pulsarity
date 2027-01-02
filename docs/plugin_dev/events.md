@@ -7,8 +7,8 @@
 ## Registering Async Callbacks
 
 Event callbacks registered with
-{py:func}`~pulsarity.api.events.register_event_callback` or
-{py:func}`~pulsarity.api.events.register_as_callback` must be `async def`
+{py:meth}`~pulsarity.api.plugin.PluginRegistry.on_event` or
+{py:func}`~pulsarity.api.events.register_event_callback` must be `async def`
 coroutine functions (or `functools.partial` wrapping one). Registering a
 synchronous function raises `TypeError`, and registering the same callback twice
 for the same `EventID` raises `ValueError`.
@@ -36,10 +36,13 @@ latency-sensitive local hardware actions from heavier secondary listeners:
     callbacks have finished or timed out, deferred to the event loop.
 
 ```python
-from pulsarity.api.events import CallbackPriority, EventID, register_as_callback
+from pulsarity.api.events import CallbackPriority, EventID
+from pulsarity.api.plugin import PluginRegistry
+
+registry = PluginRegistry("my_plugin")
 
 
-@register_as_callback(
+@registry.on_event(
     EventID.EVENT_RACE_START,
     priority=CallbackPriority.CRITICAL,
 )
@@ -83,8 +86,8 @@ state.
 
 `pulsarity.api.events.EventID` is a Protocol Buffer enum (defined in
 `protobuf/websocket.proto`) used when registering callbacks with
-{py:func}`~pulsarity.api.events.register_event_callback` or
-{py:func}`~pulsarity.api.events.register_as_callback`:
+{py:meth}`~pulsarity.api.plugin.PluginRegistry.on_event` or
+{py:func}`~pulsarity.api.events.register_event_callback`:
 
 -   **System events:** `EVENT_HEARTBEAT`, `EVENT_PERMISSIONS_UPDATE`,
     `EVENT_STARTUP`, `EVENT_SHUTDOWN`, `EVENT_RESTART`,

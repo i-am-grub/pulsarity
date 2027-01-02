@@ -95,17 +95,17 @@ Use `pulsarity_context.events` (or
 in the isolated context:
 
 ```python
-from pulsarity.api.events import EventID, register_as_callback
+from pulsarity.api.events import EventID, register_event_callback
 from pulsarity.api.testing import PluginTestContext
 
 
 async def test_event_callback(pulsarity_context: PluginTestContext) -> None:
     seen: list[int] = []
 
-    @register_as_callback(EventID.EVENT_PILOT_ADD)
     async def on_pilot_add(data: dict[str, object]) -> None:
         seen.append(int(data["pilot_id"]))  # type: ignore[arg-type]
 
+    register_event_callback(on_pilot_add, EventID.EVENT_PILOT_ADD)
     await pulsarity_context.events.dispatch(EventID.EVENT_PILOT_ADD, pilot_id=7)
     assert seen == [7]
 ```
