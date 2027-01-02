@@ -15,20 +15,30 @@ Invariants:
 
 Example:
     ```python
-    from pulsarity.api.plugin import PluginContext, PluginMeta, PulsarityPlugin
+    from pulsarity.api.plugin import (
+        PluginContext,
+        PluginMeta,
+        PluginRegistry,
+        PulsarityPlugin,
+    )
+
+    PLUGIN_META = PluginMeta(
+        namespace="my_plugin",
+        display_name="My Plugin",
+        description="Example Pulsarity plugin.",
+    )
+    registry = PluginRegistry(PLUGIN_META)
 
 
     class MyPlugin(PulsarityPlugin):
-        meta = PluginMeta(
-            namespace="my_plugin",
-            display_name="My Plugin",
-            description="Example Pulsarity plugin.",
-        )
+        __meta__ = PLUGIN_META
 
         async def setup(self, ctx: PluginContext) -> None:
+            registry.apply()
             ctx.logger.info("Initialized %s v%s", ctx.namespace, ctx.version)
 
         async def teardown(self, ctx: PluginContext) -> None:
+            registry.unapply()
             ctx.logger.info("Shutting down %s", ctx.namespace)
     ```
 

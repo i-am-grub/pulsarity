@@ -66,7 +66,8 @@ from pulsarity.api.plugin import (
     PulsarityPlugin,
 )
 
-registry = PluginRegistry("bad_plugin")
+PLUGIN_META = PluginMeta(namespace="bad_plugin", display_name="Bad Plugin")
+registry = PluginRegistry(PLUGIN_META)
 
 
 @registry.system_settings
@@ -75,7 +76,7 @@ class BadSettings(SystemSettingsSchema):
 
 
 class BadPlugin(PulsarityPlugin):
-    meta = PluginMeta(namespace="bad_plugin", display_name="Bad Plugin")
+    __meta__ = PLUGIN_META
 
     @override
     async def setup(self, ctx: PluginContext) -> None:
@@ -114,7 +115,7 @@ register_localizations("leaky_plugin", en_us=LocalizationPack(messages={"a": "A"
 
 
 class LeakyPlugin(PulsarityPlugin):
-    meta = PluginMeta(namespace="leaky_plugin", display_name="Leaky Plugin")
+    __meta__ = PluginMeta(namespace="leaky_plugin", display_name="Leaky Plugin")
 
     @override
     async def setup(self, ctx: PluginContext) -> None:

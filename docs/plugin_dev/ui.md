@@ -78,7 +78,7 @@ from pulsarity.api.database import (
 from pulsarity.api.fields import TextFormat, int_field, str_field
 from pulsarity.api.localization import LocalizationPack
 from pulsarity.api.permissions import SystemPerms
-from pulsarity.api.plugin import PluginRegistry
+from pulsarity.api.plugin import PluginMeta, PluginRegistry
 from pulsarity.api.ui import (
     AdminPage,
     Button,
@@ -89,7 +89,11 @@ from pulsarity.api.ui import (
     SettingsBinding,
 )
 
-registry = PluginRegistry("external_sync")
+PLUGIN_META = PluginMeta(
+    namespace="external_sync",
+    display_name="External Sync",
+)
+registry = PluginRegistry(PLUGIN_META)
 l10n = registry.localizations(
     en_us=LocalizationPack(
         messages={

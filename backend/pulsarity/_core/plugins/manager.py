@@ -53,14 +53,14 @@ def _load_and_validate_class(
             "Entry point must reference a concrete PulsarityPlugin subclass",
         )
 
-    meta = getattr(loaded, "meta", None)
+    meta = getattr(loaded, "__meta__", None)
 
     if not isinstance(meta, PluginMeta):
         return (
             None,
             None,
             PluginStatus.FAILED,
-            "Plugin class must define a PluginMeta 'meta' attribute",
+            "Plugin class must define a PluginMeta '__meta__' attribute",
         )
 
     if meta.namespace != ep.namespace:

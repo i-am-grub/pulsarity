@@ -467,7 +467,7 @@ def _check_loaded_plugin(
         ):  # pragma: no cover - already enforced by assert_valid_plugin
             return
 
-        meta: PluginMeta = plugin_cls.meta
+        meta: PluginMeta = plugin_cls.__meta__
 
         if meta.namespace != expected_namespace:
             report.findings.append(

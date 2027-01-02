@@ -16,7 +16,7 @@ from pulsarity._core.events.broker import CallbackPriority, validate_event_callb
 from pulsarity._core.fields.schema import apply_field_schema, is_field_schema
 from pulsarity._core.localization import LocalizationNamespace
 from pulsarity._core.permission import PermissionSpec, build_permission_spec
-from pulsarity._core.plugins.contract import validate_plugin_namespace
+from pulsarity._core.plugins.contract import PluginMeta
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -56,6 +56,7 @@ class PluginRegistry:
         "_l10n",
         "_localization_dirs",
         "_localization_packs",
+        "_meta",
         "_namespace",
         "_permissions",
         "_rulesets",
@@ -63,16 +64,27 @@ class PluginRegistry:
         "_timers",
     )
 
-    def __init__(self, namespace: str) -> None:
-        """Initialize a deferred registry bound to ``namespace``.
+    def __init__(self, meta: PluginMeta) -> None:
+        """Initialize a deferred registry bound to ``meta``.
 
         Args:
-            namespace: Validated external plugin namespace.
+            meta: Validated ``PluginMeta`` descriptor for this plugin.
+
+        Raises:
+            TypeError: If ``meta`` is not a ``PluginMeta`` instance.
         """
-        validate_plugin_namespace(namespace)
-        self._namespace = namespace
+        if not isinstance(meta, PluginMeta):
+            msg = (
+                f"PluginRegistry requires a PluginMeta instance, "
+                f"got {type(meta).__name__}"
+            )
+            raise TypeError(msg)
+
+        self._meta = meta
+        """Validated plugin metadata descriptor."""
+        self._namespace = meta.namespace
         """Validated external plugin namespace."""
-        self._l10n = LocalizationNamespace(namespace)
+        self._l10n = LocalizationNamespace(meta.namespace)
         """Pre-bound localization key factory for this namespace."""
         self._localization_dirs: list[Path] = []
         """Deferred localization directory paths."""
@@ -94,6 +106,11 @@ class PluginRegistry:
             tuple[EventCallback, EventID, dict[str, Any] | None, CallbackPriority]
         ] = []
         """Deferred event broker callback registrations."""
+
+    @property
+    def meta(self) -> PluginMeta:
+        """Return the ``PluginMeta`` bound to this registry."""
+        return self._meta
 
     @property
     def namespace(self) -> str:

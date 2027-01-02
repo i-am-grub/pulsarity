@@ -699,7 +699,7 @@ def _handle_plugin_list() -> int:
 
         try:
             target = ep.loader()
-            meta = getattr(target, "meta", None)
+            meta = getattr(target, "__meta__", None)
 
             if isinstance(meta, PluginMeta):
                 ok, reason = check_pulsarity_compatibility(

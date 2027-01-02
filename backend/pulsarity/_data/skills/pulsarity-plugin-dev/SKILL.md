@@ -40,12 +40,12 @@ reflect the exact signatures for the installed version.
 -   **Import only from `pulsarity.api.*`.** Never import `pulsarity._core.*` or
     `pulsarity._native.*`; internal modules have no stability guarantee.
 -   **Entry-point plugin contract (`pulsarity.api.plugin`):** External plugins
-    are standard Python packages exposing a `PulsarityPlugin` subclass under
-    `[project.entry-points."pulsarity.plugins"]` whose entry-point name matches
-    `PluginMeta.namespace`. Declare components on a `PluginRegistry` (zero
-    import-time side effects), then call `registry.apply()` inside
-    `async def setup(self, ctx)` and `registry.unapply()` inside
-    `async def teardown(self, ctx)`.
+    are standard Python packages exposing a `PulsarityPlugin` subclass (with
+    `__meta__ = PLUGIN_META`) under `[project.entry-points."pulsarity.plugins"]`
+    whose entry-point name matches `PluginMeta.namespace`. Declare components
+    on `PluginRegistry(PLUGIN_META)` (zero import-time side effects), then call
+    `registry.apply()` inside `async def setup(self, ctx)` and
+    `registry.unapply()` inside `async def teardown(self, ctx)`.
 -   **Scaffolding & diagnostics CLI:**
     -   `pulsarity plugin new <namespace>` scaffolds a `pip`/`uv`-ready package
         with `pyproject.toml`, `py.typed`, `locales/en-us.json`, and tests.

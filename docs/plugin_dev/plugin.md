@@ -77,7 +77,14 @@ from pulsarity.api.plugin import (
     PulsarityPlugin,
 )
 
-registry = PluginRegistry("my_plugin")
+PLUGIN_META = PluginMeta(
+    namespace="my_plugin",
+    display_name="My Plugin",
+    description="Adds custom race features.",
+    pulsarity_version=">=0.1.0,<1.0.0",
+)
+
+registry = PluginRegistry(PLUGIN_META)
 registry.localization_dir(Path(__file__).parent / "locales")
 
 
@@ -95,12 +102,7 @@ async def on_race_start(data: dict[str, object]) -> None:
 
 
 class MyPlugin(PulsarityPlugin):
-    meta = PluginMeta(
-        namespace="my_plugin",
-        display_name="My Plugin",
-        description="Adds custom race features.",
-        pulsarity_version=">=0.1.0,<1.0.0",
-    )
+    __meta__ = PLUGIN_META
 
     async def setup(self, ctx: PluginContext) -> None:
         registry.apply()

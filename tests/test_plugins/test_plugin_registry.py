@@ -63,7 +63,9 @@ async def test_plugin_registry_defers_until_apply_and_replays_cleanly(
         encoding="utf-8",
     )
 
-    registry = PluginRegistry("deferred_demo")
+    plugin_meta = PluginMeta(namespace="deferred_demo", display_name="Deferred Demo")
+    registry = PluginRegistry(plugin_meta)
+    assert registry.meta is plugin_meta
     assert registry.namespace == "deferred_demo"
     registry.localization_dir(locale_dir)
     registry.localizations(
@@ -90,7 +92,9 @@ async def test_plugin_registry_defers_until_apply_and_replays_cleanly(
         )
 
     # Also verify explicit @field_schema stacked underneath is accepted
-    extra_reg = PluginRegistry("extra_demo")
+    extra_reg = PluginRegistry(
+        PluginMeta(namespace="extra_demo", display_name="Extra Demo")
+    )
 
     @extra_reg.system_settings
     @field_schema
@@ -145,7 +149,7 @@ async def test_plugin_registry_defers_until_apply_and_replays_cleanly(
     assert ctx.timer_registry.list_registered() == ()
 
     class DemoPlugin(PulsarityPlugin):
-        meta = PluginMeta(namespace="deferred_demo", display_name="Deferred Demo")
+        __meta__ = plugin_meta
 
         @override
         async def setup(self, ctx: PluginContext) -> None:
@@ -185,13 +189,17 @@ async def test_plugin_registry_defers_until_apply_and_replays_cleanly(
 
 def test_plugin_registry_empty_apply_without_auth_cache() -> None:
     """Empty PluginRegistry.apply() and permission apply without auth_cache succeed."""
-    empty_reg = PluginRegistry("empty_demo")
+    empty_reg = PluginRegistry(
+        PluginMeta(namespace="empty_demo", display_name="Empty Demo")
+    )
 
     with plugin_test_context():
         empty_reg.apply()
         empty_reg.unapply()
 
-    perm_reg = PluginRegistry("perm_no_cache")
+    perm_reg = PluginRegistry(
+        PluginMeta(namespace="perm_no_cache", display_name="Perm No Cache")
+    )
     perm_reg.permission("read", label_key=perm_reg.l10n.key("read"))
 
     with plugin_test_context():
@@ -201,8 +209,12 @@ def test_plugin_registry_empty_apply_without_auth_cache() -> None:
 
 
 def test_plugin_registry_validation_errors() -> None:
-    """PluginRegistry validates permissions, entity targets, and callbacks eagerly."""
-    registry = PluginRegistry("err_demo")
+    """PluginRegistry validates meta, permissions, entity targets, and callbacks."""
+    bad_meta: Any = "err_demo"
+    with pytest.raises(TypeError, match="PluginRegistry requires a PluginMeta"):
+        PluginRegistry(bad_meta)
+
+    registry = PluginRegistry(PluginMeta(namespace="err_demo", display_name="Err Demo"))
     registry.permission("view", label_key=registry.l10n.key("view"))
 
     with pytest.raises(ValueError, match="already registered in this PluginRegistry"):

@@ -208,7 +208,7 @@ async def test_pulsarity_plugin_default_teardown_and_public_exports(
     """PulsarityPlugin default teardown is a no-op and public API re-exports match."""
 
     class SamplePlugin(PulsarityPlugin):
-        meta = PluginMeta(namespace="sample_plugin", display_name="Sample Plugin")
+        __meta__ = PluginMeta(namespace="sample_plugin", display_name="Sample Plugin")
 
         @override
         async def setup(self, ctx: PluginContext) -> None:
@@ -216,7 +216,7 @@ async def test_pulsarity_plugin_default_teardown_and_public_exports(
 
     plugin = SamplePlugin()
     plugin_ctx = PluginContext(
-        meta=SamplePlugin.meta,
+        meta=SamplePlugin.__meta__,
         version="0.1.0",
         base_data_dir=tmp_path,
     )

@@ -48,7 +48,7 @@ async def test_plugin_manager_orders_setup_and_reverses_teardown(
     events: list[str] = []
 
     class BasePlugin(PulsarityPlugin):
-        meta = PluginMeta(namespace="base_ext", display_name="Base Ext")
+        __meta__ = PluginMeta(namespace="base_ext", display_name="Base Ext")
 
         @override
         async def setup(self, ctx: PluginContext) -> None:
@@ -60,7 +60,7 @@ async def test_plugin_manager_orders_setup_and_reverses_teardown(
             events.append(f"teardown:{ctx.namespace}")
 
     class ChildPlugin(PulsarityPlugin):
-        meta = PluginMeta(
+        __meta__ = PluginMeta(
             namespace="child_ext",
             display_name="Child Ext",
             requires=("base_ext",),
@@ -125,7 +125,7 @@ async def test_disabled_plugin_is_never_imported_and_persists(
         raise AssertionError(msg)
 
     class DependentPlugin(PulsarityPlugin):
-        meta = PluginMeta(
+        __meta__ = PluginMeta(
             namespace="dependent_ext",
             display_name="Dependent",
             requires=("disabled_ext",),
@@ -215,7 +215,7 @@ def _assert_status(
 
 
 class _AbstractPlugin(PulsarityPlugin):
-    meta = PluginMeta(namespace="abstract_ext", display_name="Abstract")
+    __meta__ = PluginMeta(namespace="abstract_ext", display_name="Abstract")
 
 
 class _MissingMetaPlugin(PulsarityPlugin):
@@ -225,7 +225,7 @@ class _MissingMetaPlugin(PulsarityPlugin):
 
 
 class _MismatchedNamespacePlugin(PulsarityPlugin):
-    meta = PluginMeta(namespace="other_ns", display_name="Mismatch")
+    __meta__ = PluginMeta(namespace="other_ns", display_name="Mismatch")
 
     @override
     async def setup(self, ctx: PluginContext) -> None:
@@ -233,7 +233,7 @@ class _MismatchedNamespacePlugin(PulsarityPlugin):
 
 
 class _IncompatiblePlugin(PulsarityPlugin):
-    meta = PluginMeta(
+    __meta__ = PluginMeta(
         namespace="incompat_ext",
         display_name="Incompatible",
         pulsarity_version=">=99.0.0",
@@ -245,7 +245,7 @@ class _IncompatiblePlugin(PulsarityPlugin):
 
 
 class _BrokenSetupPlugin(PulsarityPlugin):
-    meta = PluginMeta(namespace="broken_setup", display_name="Broken Setup")
+    __meta__ = PluginMeta(namespace="broken_setup", display_name="Broken Setup")
 
     @override
     async def setup(self, ctx: PluginContext) -> None:
@@ -255,7 +255,7 @@ class _BrokenSetupPlugin(PulsarityPlugin):
 
 
 class _BlockedBySetupPlugin(PulsarityPlugin):
-    meta = PluginMeta(
+    __meta__ = PluginMeta(
         namespace="blocked_by_setup",
         display_name="Blocked",
         requires=("broken_setup",),
@@ -274,7 +274,9 @@ async def test_plugin_manager_isolates_validation_compat_and_lifecycle_errors(
     teardown_calls: list[str] = []
 
     class BrokenTeardownPlugin(PulsarityPlugin):
-        meta = PluginMeta(namespace="broken_teardown", display_name="Broken Teardown")
+        __meta__ = PluginMeta(
+            namespace="broken_teardown", display_name="Broken Teardown"
+        )
 
         @override
         async def setup(self, ctx: PluginContext) -> None:
@@ -288,7 +290,7 @@ async def test_plugin_manager_isolates_validation_compat_and_lifecycle_errors(
             raise RuntimeError(msg)
 
     class HealthyPlugin(PulsarityPlugin):
-        meta = PluginMeta(namespace="healthy_ext", display_name="Healthy")
+        __meta__ = PluginMeta(namespace="healthy_ext", display_name="Healthy")
 
         @override
         async def setup(self, ctx: PluginContext) -> None:
@@ -360,7 +362,7 @@ async def test_server_startup_syncs_plugin_permissions(
     torn_down = False
 
     class PermPlugin(PulsarityPlugin):
-        meta = PluginMeta(namespace="perm_ext", display_name="Perm Ext")
+        __meta__ = PluginMeta(namespace="perm_ext", display_name="Perm Ext")
 
         @override
         async def setup(self, ctx: PluginContext) -> None:

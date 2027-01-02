@@ -37,9 +37,10 @@ latency-sensitive local hardware actions from heavier secondary listeners:
 
 ```python
 from pulsarity.api.events import CallbackPriority, EventID
-from pulsarity.api.plugin import PluginRegistry
+from pulsarity.api.plugin import PluginMeta, PluginRegistry
 
-registry = PluginRegistry("my_plugin")
+PLUGIN_META = PluginMeta(namespace="my_plugin", display_name="My Plugin")
+registry = PluginRegistry(PLUGIN_META)
 
 
 @registry.on_event(

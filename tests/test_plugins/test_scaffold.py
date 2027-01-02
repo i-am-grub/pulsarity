@@ -68,7 +68,8 @@ def test_create_plugin_scaffold_respects_force_and_passes_check(
     report = run_plugin_check(target)
     assert report.passed is True, report.findings
     assert report.namespace == "my_ext"
-    assert "PluginRegistry" in (target / "src" / "my_ext" / "plugin.py").read_text(
-        encoding="utf-8"
-    )
+    plugin_text = (target / "src" / "my_ext" / "plugin.py").read_text(encoding="utf-8")
+    assert "PLUGIN_META = PluginMeta(" in plugin_text
+    assert "registry = PluginRegistry(PLUGIN_META)" in plugin_text
+    assert "__meta__ = PLUGIN_META" in plugin_text
     assert any(f.check == "import-side-effects" and f.passed for f in report.findings)

@@ -234,7 +234,7 @@ class PluginContext:
 class PulsarityPlugin(ABC):
     """Base class for external Pulsarity plugins loaded via entry points."""
 
-    meta: ClassVar[PluginMeta]
+    __meta__: ClassVar[PluginMeta]
     """Static metadata descriptor for this plugin."""
 
     @abstractmethod

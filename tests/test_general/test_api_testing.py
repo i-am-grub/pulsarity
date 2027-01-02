@@ -788,7 +788,7 @@ async def test_assert_valid_plugin_and_load_plugin(
     lifecycle: list[str] = []
 
     class _ValidPlugin(PulsarityPlugin):
-        meta = PluginMeta(namespace="valid_test_plugin", display_name="Valid Test")
+        __meta__ = PluginMeta(namespace="valid_test_plugin", display_name="Valid Test")
 
         @override
         async def setup(self, ctx: PluginContext) -> None:
@@ -842,7 +842,7 @@ def test_assert_valid_plugin_rejects_invalid_classes() -> None:
         assert_valid_plugin(_MissingMetaPlugin)
 
     class _BadInitPlugin(PulsarityPlugin):
-        meta = PluginMeta(namespace="bad_init_plugin", display_name="Bad Init")
+        __meta__ = PluginMeta(namespace="bad_init_plugin", display_name="Bad Init")
 
         def __init__(self, required_arg: int) -> None:
             self._arg = required_arg

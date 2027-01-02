@@ -29,7 +29,7 @@ Example:
 
     @register_ruleset
     class MyRuleset(SoloRuleset[SoloRulesetFields]):
-        meta = RulesetMeta(
+        __meta__ = RulesetMeta(
             uid="my_ruleset",
             display_name_key=l10n.key("ruleset_name"),
             fields=SoloRulesetFields,

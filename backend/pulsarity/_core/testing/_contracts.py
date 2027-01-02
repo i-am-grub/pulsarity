@@ -628,10 +628,13 @@ def assert_valid_plugin(plugin_cls: type[PulsarityPlugin]) -> None:
     ):
         _fail(f"{plugin_cls!r} must be a concrete subclass of PulsarityPlugin")
 
-    meta = getattr(plugin_cls, "meta", None)
+    meta = getattr(plugin_cls, "__meta__", None)
 
     if not isinstance(meta, PluginMeta):
-        _fail(f"{plugin_cls.__name__}.meta must be a PluginMeta instance, got {meta!r}")
+        _fail(
+            f"{plugin_cls.__name__}.__meta__ must be a PluginMeta instance, "
+            f"got {meta!r}"
+        )
 
     dummy_ctx = object()
     _assert_bindable_method(plugin_cls, "setup", (dummy_ctx,), expect_async=True)

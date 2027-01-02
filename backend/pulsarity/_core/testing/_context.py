@@ -262,7 +262,7 @@ class PluginTestContext:
                 else Path(stack.enter_context(tempfile.TemporaryDirectory()))
             )
             plugin_ctx = PluginContext(
-                meta=plugin_cls.meta,
+                meta=plugin_cls.__meta__,
                 version=version,
                 base_data_dir=base_dir,
             )

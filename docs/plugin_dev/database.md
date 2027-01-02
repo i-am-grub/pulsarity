@@ -34,9 +34,13 @@ from pulsarity.api.database import (
     get_system_settings_store,
 )
 from pulsarity.api.fields import TextFormat, int_field, str_field
-from pulsarity.api.plugin import PluginRegistry
+from pulsarity.api.plugin import PluginMeta, PluginRegistry
 
-registry = PluginRegistry("external_sync")
+PLUGIN_META = PluginMeta(
+    namespace="external_sync",
+    display_name="External Sync",
+)
+registry = PluginRegistry(PLUGIN_META)
 
 
 @registry.entity_fields(EntityTarget.PILOT)
