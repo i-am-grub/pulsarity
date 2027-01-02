@@ -141,13 +141,13 @@ stateDiagram-v2
 
 ### Wakeup Jitter Benchmark
 
-Use the standalone benchmark harness
-(`backend/pulsarity/scripts/benchmark_race_start_jitter.py`) to measure
+Use the built-in benchmark harness
+(`backend/pulsarity/_scripts/benchmark_race_start_jitter.py`) to measure
 `p50`/`p95`/`p99` race-start wakeup drift under simulated WebSocket and timer
 signal traffic on target hardware:
 
 ```bash
-uv run pulsarity-benchmark-race-start --iterations 25
+uv run pulsarity benchmark race-start-jitter --iterations 25
 ```
 
 ---

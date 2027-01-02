@@ -17,6 +17,10 @@
 
 -   `backend/pulsarity/api/` is the public plugin interface (imported externally
     as `pulsarity.api`). `backend/pulsarity/_core/` is internal.
+-   `backend/pulsarity/_data/` holds static package data bundled in wheels
+    (including the `pulsarity-plugin-dev` Agent Skill), and
+    `backend/pulsarity/_scripts/` holds internal benchmark harnesses exposed via
+    `pulsarity benchmark`.
 -   `backend/pulsarity/_core/_protobuf/` contains generated Python protobuf code
     and `.pyi` stubs.
 -   `frontend/` contains the Vue frontend source and configs (`vite.config.ts`,
@@ -56,8 +60,11 @@
     `if`/`for`/`while`/`try`/`with` blocks).
 -   **Plugin API stability (`backend/pulsarity/api/`):** Do not introduce
     breaking changes to `backend/pulsarity/api/` unless explicitly requested.
-    Any change to this interface requires updating plugin documentation in
-    `docs/plugin_dev/` and tests in `tests/`.
+    Any change to this interface or plugin conventions/loading requires updating
+    plugin documentation in `docs/plugin_dev/`, the bundled Agent Skill at
+    `backend/pulsarity/_data/skills/pulsarity-plugin-dev/SKILL.md`,
+    `[tool.hatch.build.targets.wheel.force-include]` in `pyproject.toml` (when
+    adding or removing a `docs/plugin_dev/*.md` guide), and tests in `tests/`.
 -   **Coupled updates & docs:** Whenever you modify behavior, update the
     corresponding tests in `tests/` (or colocated `*.test.ts`) and
     documentation in `docs/` in the same task, following

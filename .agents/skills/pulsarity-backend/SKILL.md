@@ -100,8 +100,9 @@ on Ubuntu and macOS:
 -   **Sphinx-ready Google docstrings:** `docs/conf.py` uses
     `sphinx.ext.napoleon` with `always_document_param_types = True`. Document
     public classes, functions, parameters, returns, and raised exceptions in
-    Google style, and update `docs/plugin_dev/` and `tests/` alongside any API
-    change.
+    Google style, and update `docs/plugin_dev/`,
+    `backend/pulsarity/_data/skills/pulsarity-plugin-dev/SKILL.md`, and `tests/`
+    alongside any API change.
 
 ### 5. Code Style, Docstrings & Vertical Whitespace
 

@@ -25,3 +25,17 @@ Examples for how to use each of the API submodules can be found here:
 
 *
 ```
+
+## Offline CLI Docs & Agent Skill
+
+Clean Markdown versions of these plugin guides and a version-matched Agent
+Skill (`pulsarity-plugin-dev`) ship inside the `pulsarity` package:
+
+```bash
+pulsarity docs
+pulsarity docs <topic>
+pulsarity docs --all
+pulsarity skill show
+pulsarity skill install
+pulsarity skill check
+```

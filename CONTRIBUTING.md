@@ -16,7 +16,9 @@ workflow.
 │       ├── api/             # Public submodule interface for external plugins
 │       ├── _core/           # Internal backend implementation (not for external plugins)
 │       │   └── _protobuf/   # Generated protobuf modules and .pyi stubs (only edit for import-path fixes)
-│       └── _native/         # Built-in plugin-style implementations auto-imported at startup
+│       ├── _data/           # Static package data bundled in wheels (e.g. plugin-dev Agent Skill)
+│       ├── _native/         # Built-in plugin-style implementations auto-imported at startup
+│       └── _scripts/        # Internal benchmark harnesses exposed via `pulsarity benchmark`
 ├── frontend/                # Vue frontend source (Vue, Vite, Bun)
 ├── protobuf/                # Protocol Buffer definitions (.proto) and regeneration guide
 ├── tests/                   # Backend pytest suite
@@ -224,8 +226,10 @@ contract between the frontend and backend.
     C-extension compatibility in mind.
 -   **Plugin boundaries:** `backend/pulsarity/api/` is the restricted public
     interface exposed to external plugins; `backend/pulsarity/_core/` is
-    internal. Changes to `backend/pulsarity/api/` affect community
-    plugins—document them in `docs/` and expect careful review.
+    internal. Changes to `backend/pulsarity/api/` affect community plugins—keep
+    `docs/plugin_dev/`, `backend/pulsarity/_data/skills/pulsarity-plugin-dev/SKILL.md`,
+    and `pyproject.toml` wheel `force-include` entries in sync, and expect
+    careful review.
 -   **Dependency pinning & versioning:**
     -   All direct and transitive runtime dependencies in the root
         `pyproject.toml` must be pinned to a single exact version (`==`).

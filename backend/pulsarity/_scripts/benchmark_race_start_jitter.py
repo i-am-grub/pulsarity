@@ -265,10 +265,11 @@ async def run_benchmark(config: BenchmarkConfig) -> DriftSummary:
     return summarize_drifts(samples_ms, config.warn_threshold_ms)
 
 
-def _build_parser() -> argparse.ArgumentParser:
+def _build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     """Create the CLI argument parser for the jitter benchmark."""
     parser = argparse.ArgumentParser(
-        description="Measure race-start asyncio wakeup jitter under simulated load."
+        prog=prog,
+        description="Measure race-start asyncio wakeup jitter under simulated load.",
     )
     parser.add_argument(
         "-n",
@@ -343,9 +344,13 @@ def _format_report(summary: DriftSummary, warn_threshold_ms: float) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    prog: str | None = None,
+) -> int:
     """Run the race-start jitter benchmark CLI."""
-    args = _build_parser().parse_args(argv)
+    args = _build_parser(prog=prog).parse_args(argv)
     config = BenchmarkConfig(
         iterations=args.iterations,
         stage_time_sec=args.stage_time_sec,

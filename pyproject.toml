@@ -62,7 +62,6 @@ repository = "https://github.com/i-am-grub/pulsarity"
 
 [project.scripts]
 pulsarity = "pulsarity.__main__:main"
-pulsarity-benchmark-race-start = "pulsarity.scripts.benchmark_race_start_jitter:main"
 
 [build-system]
 requires = ["hatchling==1.33.0", "versioningit==3.3.0"]
@@ -72,6 +71,18 @@ build-backend = "hatchling.build"
 packages = ["backend/pulsarity"]
 exclude = [".gitignore"]
 artifacts = ["backend/pulsarity/frontend/**", "backend/pulsarity/docs/**"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"docs/plugin_dev/database.md" = "pulsarity/_data/docs/plugin_dev/database.md"
+"docs/plugin_dev/events.md" = "pulsarity/_data/docs/plugin_dev/events.md"
+"docs/plugin_dev/fields.md" = "pulsarity/_data/docs/plugin_dev/fields.md"
+"docs/plugin_dev/localization.md" = "pulsarity/_data/docs/plugin_dev/localization.md"
+"docs/plugin_dev/mdns.md" = "pulsarity/_data/docs/plugin_dev/mdns.md"
+"docs/plugin_dev/permissions.md" = "pulsarity/_data/docs/plugin_dev/permissions.md"
+"docs/plugin_dev/ruleset.md" = "pulsarity/_data/docs/plugin_dev/ruleset.md"
+"docs/plugin_dev/timing.md" = "pulsarity/_data/docs/plugin_dev/timing.md"
+"docs/plugin_dev/ui.md" = "pulsarity/_data/docs/plugin_dev/ui.md"
+"docs/plugin_dev/utils.md" = "pulsarity/_data/docs/plugin_dev/utils.md"
 
 [tool.hatch.version]
 source = "versioningit"
