@@ -1,9 +1,10 @@
 """Race management."""
 
 import logging
+import math
 import secrets
 from enum import Enum, auto, unique
-from typing import TYPE_CHECKING, NamedTuple, final
+from typing import TYPE_CHECKING, Final, NamedTuple, final
 
 import pulsarity._core.events.server as server_evts
 from pulsarity._core import ctx
@@ -15,6 +16,46 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 rng = secrets.SystemRandom()
+
+DEFAULT_START_WAKEUP_DRIFT_WARN_MS: Final[float] = 10.0
+
+
+def calculate_wakeup_drift_ms(scheduled_start: float, actual_start: float) -> float:
+    """Calculate race-start wakeup drift in milliseconds.
+
+    Args:
+        scheduled_start: Target monotonic loop timestamp passed to `call_at`.
+        actual_start: Actual monotonic loop timestamp observed when `_start` ran.
+
+    Returns:
+        Signed wakeup drift in milliseconds
+        (`(actual_start - scheduled_start) * 1000.0`).
+    """
+    return (actual_start - scheduled_start) * 1000.0
+
+
+def _validate_wakeup_drift_warn_ms(threshold_ms: float) -> float:
+    """Validate and normalize the race-start wakeup drift warning threshold.
+
+    Args:
+        threshold_ms: Threshold in milliseconds above which a warning is logged.
+
+    Returns:
+        Validated threshold as a non-negative finite `float`.
+
+    Raises:
+        TypeError: If `threshold_ms` is a `bool` or not an `int` or `float`.
+        ValueError: If `threshold_ms` is negative or non-finite.
+    """
+    if isinstance(threshold_ms, bool) or not isinstance(threshold_ms, int | float):
+        msg = "wakeup_drift_warn_ms must be a number"
+        raise TypeError(msg)
+
+    if not math.isfinite(threshold_ms) or threshold_ms < 0.0:
+        msg = "wakeup_drift_warn_ms must be a finite non-negative number"
+        raise ValueError(msg)
+
+    return float(threshold_ms)
 
 
 @unique
@@ -73,12 +114,18 @@ class RaceStateManager:
     __slots__ = (
         "_duration_cache",
         "_format",
+        "_last_start_wakeup_drift_ms",
         "_program_handle",
         "_race_records",
         "_status",
+        "_wakeup_drift_warn_ms",
     )
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        wakeup_drift_warn_ms: float = DEFAULT_START_WAKEUP_DRIFT_WARN_MS,
+    ) -> None:
         self._duration_cache: float = 0.0
         """Cached race duration based on RaceStatus records"""
         self._race_records: list[_RaceEventRecord] = []
@@ -89,11 +136,27 @@ class RaceStateManager:
         """Internal status of the race"""
         self._format: SafeRaceFormat[RulesetCustomFields] | None = None
         """The current race format"""
+        self._wakeup_drift_warn_ms: float = _validate_wakeup_drift_warn_ms(
+            wakeup_drift_warn_ms
+        )
+        """Warning threshold in milliseconds for race-start wakeup drift"""
+        self._last_start_wakeup_drift_ms: float | None = None
+        """Measured wakeup drift in milliseconds for the current/last race start"""
 
     @property
     def status(self) -> RaceStatus:
         """The current status of the race."""
         return self._status
+
+    @property
+    def wakeup_drift_warn_ms(self) -> float:
+        """Warning threshold in milliseconds for race-start wakeup drift."""
+        return self._wakeup_drift_warn_ms
+
+    @property
+    def last_start_wakeup_drift_ms(self) -> float | None:
+        """Measured wakeup drift in milliseconds for the most recent race start."""
+        return self._last_start_wakeup_drift_ms
 
     def _get_duration_cache(self) -> float:
         """Cache of the calculated race duration based on RaceStatus state changes."""
@@ -347,7 +410,11 @@ class RaceStateManager:
         self._set_status(RaceStatus.STAGING)
         stage_start_ms = self._race_records[-1].timestamp * 1000.0
         target_start_ms = start_time * 1000.0
-        self._program_handle = ctx.evt_loop.call_at(start_time, self._start)
+        self._program_handle = ctx.evt_loop.call_at(
+            start_time,
+            self._start,
+            start_time,
+        )
         logger.info("Race scheduled for %d", start_time)
         ctx.event_broker.trigger_background(
             server_evts.RaceStage(
@@ -358,8 +425,11 @@ class RaceStateManager:
             )
         )
 
-    def _start(self) -> None:
+    def _start(self, scheduled_start_time: float) -> None:
         """Put the system into race mode. Schedules the next state if applicable.
+
+        Args:
+            scheduled_start_time: Target monotonic loop timestamp passed to `call_at`.
 
         Raises:
             RuntimeError: The schedule is unset
@@ -369,6 +439,9 @@ class RaceStateManager:
             raise RuntimeError(msg)
 
         self._set_status(RaceStatus.RACING)
+        actual_start = self._race_records[-1].timestamp
+        wakeup_drift_ms = calculate_wakeup_drift_ms(scheduled_start_time, actual_start)
+        self._last_start_wakeup_drift_ms = wakeup_drift_ms
 
         if not self._format.unlimited_time:
             self._program_handle = ctx.evt_loop.call_later(
@@ -379,7 +452,16 @@ class RaceStateManager:
         else:
             self._program_handle = None
 
-        logger.info("Race started")
+        logger.info("Race started (wakeup drift: %.3f ms)", wakeup_drift_ms)
+
+        if wakeup_drift_ms > self._wakeup_drift_warn_ms:
+            logger.warning(
+                "Race start wakeup drift %.3f ms exceeded threshold %.3f ms; "
+                "event loop may be blocked",
+                wakeup_drift_ms,
+                self._wakeup_drift_warn_ms,
+            )
+
         ctx.event_broker.trigger_background(server_evts.RaceStart())
 
     def _finish(self) -> None:
@@ -428,6 +510,7 @@ class RaceStateManager:
         if self.status is RaceStatus.STOPPED:
             self._format = None
             self._duration_cache = 0.0
+            self._last_start_wakeup_drift_ms = None
             self._race_records.clear()
             self._status = RaceStatus.READY
             logger.info("Race manager reset")

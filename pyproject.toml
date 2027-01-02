@@ -62,6 +62,7 @@ repository = "https://github.com/i-am-grub/pulsarity"
 
 [project.scripts]
 pulsarity = "pulsarity.__main__:main"
+pulsarity-benchmark-race-start = "pulsarity.scripts.benchmark_race_start_jitter:main"
 
 [build-system]
 requires = ["hatchling==1.33.0", "versioningit==3.3.0"]

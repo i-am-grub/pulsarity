@@ -5,6 +5,7 @@ import datetime as dt
 import ipaddress
 import json
 import logging
+import math
 import re
 import secrets
 from dataclasses import asdict, dataclass, field
@@ -228,6 +229,8 @@ class _GeneralConfig:
     server_name: str = "Pulsarity"
     debug: bool = False
     max_compute_workers: int = -1
+    race_start_drift_warn_ms: float = 10.0
+    """Warning threshold in milliseconds for race-start wakeup drift."""
     last_modified_time: dt.datetime = field(default_factory=dt.datetime.now)
 
     def __post_init__(self):
@@ -243,6 +246,21 @@ class _GeneralConfig:
         if self.max_compute_workers == 0 or self.max_compute_workers < -1:
             msg = "max_compute_workers must be -1 (auto) or >= 1"
             raise ValueError(msg)
+
+        if isinstance(self.race_start_drift_warn_ms, bool) or not isinstance(
+            self.race_start_drift_warn_ms, int | float
+        ):
+            msg = "race_start_drift_warn_ms must be a number"
+            raise TypeError(msg)
+
+        if (
+            not math.isfinite(self.race_start_drift_warn_ms)
+            or self.race_start_drift_warn_ms < 0.0
+        ):
+            msg = "race_start_drift_warn_ms must be a finite non-negative number"
+            raise ValueError(msg)
+
+        self.race_start_drift_warn_ms = float(self.race_start_drift_warn_ms)
 
 
 @dataclass

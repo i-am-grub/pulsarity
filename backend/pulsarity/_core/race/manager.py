@@ -22,6 +22,7 @@ from pulsarity._core.timing_interface._overlays import (
     set_pilot_overrides,
     set_slot_overrides,
 )
+from pulsarity._core.utils import config
 
 if TYPE_CHECKING:
     import uuid
@@ -66,7 +67,9 @@ class RaceManager:
     """Links race state/timing and race data."""
 
     def __init__(self) -> None:
-        self._state = RaceStateManager()
+        self._state = RaceStateManager(
+            wakeup_drift_warn_ms=config.config_manager.general.race_start_drift_warn_ms
+        )
         """The underlying race state manager"""
         self._save_lock = asyncio.Lock()
         """Save in progress lock"""

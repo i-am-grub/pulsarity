@@ -324,3 +324,35 @@ def test_auto_queue_listener_dispatches_records_until_stopped() -> None:
     after_stop = logging.LogRecord("test", logging.INFO, "", 0, "ignored", (), None)
     log_queue.put_nowait(after_stop)
     assert received == ["hello"]
+
+
+def test_pulsarity_config_race_start_drift_warn_ms_defaults_and_coercion() -> None:
+    """PulsarityConfig defaults race_start_drift_warn_ms to 10.0 and coerces ints."""
+    default_cfg = PulsarityConfig()
+    assert default_cfg.general.race_start_drift_warn_ms == 10.0
+    assert isinstance(default_cfg.general.race_start_drift_warn_ms, float)
+
+    int_cfg = PulsarityConfig(general={"race_start_drift_warn_ms": 5})  # ty: ignore[invalid-argument-type]
+    assert int_cfg.general.race_start_drift_warn_ms == 5.0
+    assert isinstance(int_cfg.general.race_start_drift_warn_ms, float)
+
+    zero_cfg = PulsarityConfig(general={"race_start_drift_warn_ms": 0.0})  # ty: ignore[invalid-argument-type]
+    assert zero_cfg.general.race_start_drift_warn_ms == 0.0
+
+
+@pytest.mark.parametrize(
+    ("bad_value", "exc_type"),
+    [
+        pytest.param(True, TypeError, id="bool"),
+        pytest.param("10", TypeError, id="string"),
+        pytest.param(-1.0, ValueError, id="negative"),
+        pytest.param(float("nan"), ValueError, id="nan"),
+        pytest.param(float("inf"), ValueError, id="inf"),
+    ],
+)
+def test_pulsarity_config_rejects_invalid_race_start_drift_warn_ms(
+    bad_value: Any, exc_type: type[Exception]
+) -> None:
+    """Invalid race_start_drift_warn_ms config values raise TypeError/ValueError."""
+    with pytest.raises(exc_type):
+        PulsarityConfig(general={"race_start_drift_warn_ms": bad_value})  # ty: ignore[invalid-argument-type]

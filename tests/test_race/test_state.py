@@ -3,6 +3,7 @@
 import asyncio
 import heapq
 import itertools
+import logging
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -11,7 +12,12 @@ import pytest_asyncio
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
 from pulsarity._core.events import CallbackPriority
-from pulsarity._core.race._state import RaceStateManager, RaceStatus
+from pulsarity._core.race._state import (
+    DEFAULT_START_WAKEUP_DRIFT_WARN_MS,
+    RaceStateManager,
+    RaceStatus,
+    calculate_wakeup_drift_ms,
+)
 from pulsarity._core.race.ruleset import RulesetCustomFields, SafeRaceFormat
 
 if TYPE_CHECKING:
@@ -86,16 +92,16 @@ class _FakeEventLoop:
         """Delegate executor calls to the real running event loop."""
         return self._real_loop.run_in_executor(executor, func, *args)
 
-    async def advance_by(self, seconds: float) -> None:
+    async def advance_by(self, seconds: float, *, wakeup_delay: float = 0.0) -> None:
         """Advance virtual time by ``seconds`` and fire all due timers in order."""
         target = self._now + seconds
         while self._timers and self._timers[0][0] <= target:
             when, _, handle = heapq.heappop(self._timers)
             if handle.cancelled():
                 continue
-            self._now = max(self._now, when)
+            self._now = max(self._now, when + wakeup_delay)
             handle._callback(*handle._args)
-        self._now = target
+        self._now = max(self._now, target)
         await asyncio.sleep(0)
 
 
@@ -840,3 +846,116 @@ async def test_stage_emits_timing_payload_and_stop_during_preparation_emits_race
     await asyncio.wait_for(stop_done.wait(), timeout=1.0)
     assert state_manager.status is RaceStatus.READY
     assert stop_count == 2
+
+
+@pytest.mark.parametrize(
+    ("scheduled", "actual", "expected_ms"),
+    [
+        pytest.param(100.0, 100.0, 0.0, id="zero-drift"),
+        pytest.param(100.0, 100.0045, 4.5, id="positive-drift"),
+        pytest.param(100.0, 99.999, -1.0, id="negative-drift"),
+        pytest.param(100.0, 100.00025, 0.25, id="sub-millisecond"),
+    ],
+)
+def test_calculate_wakeup_drift_ms(
+    scheduled: float, actual: float, expected_ms: float
+) -> None:
+    """calculate_wakeup_drift_ms returns signed drift in milliseconds."""
+    assert calculate_wakeup_drift_ms(scheduled, actual) == pytest.approx(expected_ms)
+
+
+@pytest.mark.parametrize(
+    ("threshold", "expected"),
+    [
+        pytest.param(0, 0.0, id="zero-int"),
+        pytest.param(0.0, 0.0, id="zero-float"),
+        pytest.param(5, 5.0, id="int-coerced"),
+        pytest.param(12.5, 12.5, id="positive-float"),
+    ],
+)
+def test_state_manager_accepts_valid_wakeup_drift_threshold(
+    threshold: float, expected: float
+) -> None:
+    """RaceStateManager normalizes valid drift warning thresholds to float."""
+    manager = RaceStateManager(wakeup_drift_warn_ms=threshold)
+    assert manager.wakeup_drift_warn_ms == expected
+    assert isinstance(manager.wakeup_drift_warn_ms, float)
+    assert manager.last_start_wakeup_drift_ms is None
+
+
+@pytest.mark.parametrize(
+    ("bad_threshold", "exc_type"),
+    [
+        pytest.param(True, TypeError, id="bool"),
+        pytest.param("10", TypeError, id="string"),
+        pytest.param(-0.1, ValueError, id="negative"),
+        pytest.param(float("nan"), ValueError, id="nan"),
+        pytest.param(float("inf"), ValueError, id="inf"),
+    ],
+)
+def test_state_manager_rejects_invalid_wakeup_drift_threshold(
+    bad_threshold: Any, exc_type: type[Exception]
+) -> None:
+    """RaceStateManager rejects invalid drift warning thresholds."""
+    with pytest.raises(exc_type):
+        RaceStateManager(wakeup_drift_warn_ms=bad_threshold)
+
+
+@pytest.mark.parametrize(
+    ("wakeup_delay_sec", "threshold_ms", "expect_warning"),
+    [
+        pytest.param(0.0, DEFAULT_START_WAKEUP_DRIFT_WARN_MS, False, id="zero-drift"),
+        pytest.param(0.0045, DEFAULT_START_WAKEUP_DRIFT_WARN_MS, False, id="below"),
+        pytest.param(0.0078125, 7.8125, False, id="exact"),
+        pytest.param(0.01525, DEFAULT_START_WAKEUP_DRIFT_WARN_MS, True, id="above"),
+        pytest.param(0.0025, 2.0, True, id="custom-threshold-exceeded"),
+    ],
+)
+async def test_start_wakeup_drift_telemetry_and_warning_threshold(
+    fake_loop: _FakeEventLoop,
+    caplog: pytest.LogCaptureFixture,
+    wakeup_delay_sec: float,
+    threshold_ms: float,
+    expect_warning: bool,
+) -> None:
+    """Log wakeup drift at INFO and warn only when threshold is exceeded."""
+    manager = RaceStateManager(wakeup_drift_warn_ms=threshold_ms)
+    started = _event_waiter(EventID.EVENT_RACE_START)
+
+    manager.schedule_race(
+        _make_format(stage_time_sec=1, unlimited_time=True),
+        assigned_start=fake_loop.time() + 0.05,
+    )
+    await fake_loop.advance_by(0.05)
+
+    with caplog.at_level(logging.INFO, logger="pulsarity._core.race._state"):
+        await fake_loop.advance_by(
+            1.0 + wakeup_delay_sec, wakeup_delay=wakeup_delay_sec
+        )
+        await asyncio.wait_for(started.wait(), timeout=1.0)
+
+    expected_drift_ms = wakeup_delay_sec * 1000.0
+    assert manager.status is RaceStatus.RACING
+    assert manager.last_start_wakeup_drift_ms == pytest.approx(expected_drift_ms)
+
+    info_messages = [
+        r.getMessage() for r in caplog.records if r.levelno == logging.INFO
+    ]
+    warn_messages = [
+        r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+    ]
+
+    assert any(
+        f"wakeup drift: {expected_drift_ms:.3f} ms" in msg for msg in info_messages
+    )
+
+    if expect_warning:
+        assert len(warn_messages) == 1
+        assert f"{expected_drift_ms:.3f} ms" in warn_messages[0]
+        assert f"{threshold_ms:.3f} ms" in warn_messages[0]
+    else:
+        assert warn_messages == []
+
+    manager.stop_race()
+    manager.reset()
+    assert manager.last_start_wakeup_drift_ms is None

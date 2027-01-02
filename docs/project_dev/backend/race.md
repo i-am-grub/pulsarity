@@ -104,11 +104,14 @@ stateDiagram-v2
     `ctx.evt_loop.call_at(assigned_start, self._stage, start_time)` and sets
     status to `SCHEDULED`.
 2.  **`_stage(start_time)`:** Sets `STAGING`, schedules
-    `ctx.evt_loop.call_at(start_time, self._start)`, and emits `RaceStage`
-    with `stage_start_ms`, `target_start_ms`, `stage_time_sec`, and
+    `ctx.evt_loop.call_at(start_time, self._start, start_time)`, and emits
+    `RaceStage` with `stage_start_ms`, `target_start_ms`, `stage_time_sec`, and
     `random_stage_delay_ms` (in server monotonic milliseconds).
-3.  **`_start()`:** Emits `RaceStart` and sets `RACING`. If
-    `not self._format.unlimited_time`, schedules
+3.  **`_start(scheduled_start_time)`:** Sets `RACING`, records
+    `last_start_wakeup_drift_ms` as `(actual_start - scheduled_start_time) *
+    1000.0`, logs the drift at `INFO`, and emits a `WARNING` if drift exceeds
+    `general.race_start_drift_warn_ms` (default `10.0` ms). Emits `RaceStart`
+    and, if `not self._format.unlimited_time`, schedules
     `ctx.evt_loop.call_later(self._format.race_time_sec, self._finish)`. When
     `unlimited_time` is `True`, `_program_handle` is `None` until `pause_race()`
     or `stop_race()` is called.
@@ -135,6 +138,17 @@ stateDiagram-v2
 > **Note:** Every `_set_status()` call appends `_RaceEventRecord(status,
 > ctx.evt_loop.time())` and invalidates `_duration_cache`. `get_race_time()`
 > sums active `RACING`/`OVERTIME` intervals while excluding `PAUSED` time.
+
+### Wakeup Jitter Benchmark
+
+Use the standalone benchmark harness
+(`backend/pulsarity/scripts/benchmark_race_start_jitter.py`) to measure
+`p50`/`p95`/`p99` race-start wakeup drift under simulated WebSocket and timer
+signal traffic on target hardware:
+
+```bash
+uv run pulsarity-benchmark-race-start --iterations 25
+```
 
 ---
 
