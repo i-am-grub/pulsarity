@@ -17,6 +17,7 @@ from pulsarity._core.plugins.discovery import (
     resolve_load_order,
 )
 from pulsarity._core.plugins.manager import PluginManager
+from pulsarity._core.plugins.registry import PluginRegistry
 
 __all__ = (
     "PLUGIN_ENTRY_POINT_GROUP",
@@ -26,6 +27,7 @@ __all__ = (
     "PluginManager",
     "PluginMeta",
     "PluginRecord",
+    "PluginRegistry",
     "PluginStatus",
     "PulsarityPlugin",
     "check_pulsarity_compatibility",

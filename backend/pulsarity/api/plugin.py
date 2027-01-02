@@ -42,10 +42,12 @@ from pulsarity._core.plugins.contract import (
     PluginMeta,
     PulsarityPlugin,
 )
+from pulsarity._core.plugins.registry import PluginRegistry
 
 __all__ = (
     "PLUGIN_ENTRY_POINT_GROUP",
     "PluginContext",
     "PluginMeta",
+    "PluginRegistry",
     "PulsarityPlugin",
 )
