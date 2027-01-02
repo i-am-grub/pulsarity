@@ -22,24 +22,28 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
-from pulsarity._core._protobuf import ui_pb2 as ui__pb2
+import pulsarity._core._protobuf.ui_pb2 as ui__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0fwebsocket.proto\x12\x0cpulsarity.ws\x1a\x08ui.proto\" \n\x0cPilotAddData\x12\x10\n\x08pilot_id\x18\x01 \x01(\r\"\"\n\x0ePilotAlterData\x12\x10\n\x08pilot_id\x18\x01 \x01(\r\"#\n\x0fPilotDeleteData\x12\x10\n\x08pilot_id\x18\x01 \x01(\r\"\xef\x02\n\x0eWebsocketEvent\x12\x0c\n\x04uuid\x18\x01 \x01(\x0c\x12\'\n\x08\x65vent_id\x18\x02 \x01(\x0e\x32\x15.pulsarity.ws.EventID\x12:\n\x11ui_element_update\x18\x04 \x01(\x0b\x32\x1d.pulsarity.ui.UIElementUpdateH\x00\x12?\n\x11ui_mapping_update\x18\x05 \x01(\x0b\x32\".pulsarity.ui.UIETreeMappingUpdateH\x00\x12/\n\tpilot_add\x18\x10 \x01(\x0b\x32\x1a.pulsarity.ws.PilotAddDataH\x00\x12\x33\n\x0bpilot_alter\x18\x11 \x01(\x0b\x32\x1c.pulsarity.ws.PilotAlterDataH\x00\x12\x35\n\x0cpilot_delete\x18\x12 \x01(\x0b\x32\x1d.pulsarity.ws.PilotDeleteDataH\x00\x42\x0c\n\nevent_data*\xa9\x03\n\x07\x45ventID\x12\x15\n\x11\x45VENT_UNSPECIFIED\x10\x00\x12\x13\n\x0f\x45VENT_HEARTBEAT\x10\x01\x12\x1c\n\x18\x45VENT_PERMISSIONS_UPDATE\x10\x02\x12\x11\n\rEVENT_STARTUP\x10\x03\x12\x12\n\x0e\x45VENT_SHUTDOWN\x10\x04\x12\x11\n\rEVENT_RESTART\x10\x05\x12\x1b\n\x17\x45VENT_UI_ELEMENT_UPDATE\x10\x06\x12\x1b\n\x17\x45VENT_UI_MAPPING_UPDATE\x10\x07\x12\x17\n\x13\x45VENT_RACE_SCHEDULE\x10 \x12\x14\n\x10\x45VENT_RACE_STAGE\x10!\x12\x14\n\x10\x45VENT_RACE_START\x10\"\x12\x15\n\x11\x45VENT_RACE_FINISH\x10#\x12\x13\n\x0f\x45VENT_RACE_STOP\x10$\x12\x14\n\x10\x45VENT_RACE_PAUSE\x10%\x12\x15\n\x11\x45VENT_RACE_RESUME\x10&\x12\x13\n\x0f\x45VENT_PILOT_ADD\x10@\x12\x15\n\x11\x45VENT_PILOT_ALTER\x10\x41\x12\x16\n\x12\x45VENT_PILOT_DELETE\x10\x42\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0fwebsocket.proto\x12\x0cpulsarity.ws\x1a\x08ui.proto\"W\n\rHeartbeatData\x12\x16\n\x0e\x63lient_send_ms\x18\x01 \x01(\x01\x12\x16\n\x0eserver_recv_ms\x18\x02 \x01(\x01\x12\x16\n\x0eserver_send_ms\x18\x03 \x01(\x01\"w\n\rRaceStageData\x12\x16\n\x0estage_start_ms\x18\x01 \x01(\x01\x12\x17\n\x0ftarget_start_ms\x18\x02 \x01(\x01\x12\x16\n\x0estage_time_sec\x18\x03 \x01(\r\x12\x1d\n\x15random_stage_delay_ms\x18\x04 \x01(\r\" \n\x0cPilotAddData\x12\x10\n\x08pilot_id\x18\x01 \x01(\r\"\"\n\x0ePilotAlterData\x12\x10\n\x08pilot_id\x18\x01 \x01(\r\"#\n\x0fPilotDeleteData\x12\x10\n\x08pilot_id\x18\x01 \x01(\r\"\xd4\x03\n\x0eWebsocketEvent\x12\x0c\n\x04uuid\x18\x01 \x01(\x0c\x12\'\n\x08\x65vent_id\x18\x02 \x01(\x0e\x32\x15.pulsarity.ws.EventID\x12:\n\x11ui_element_update\x18\x04 \x01(\x0b\x32\x1d.pulsarity.ui.UIElementUpdateH\x00\x12?\n\x11ui_mapping_update\x18\x05 \x01(\x0b\x32\".pulsarity.ui.UIETreeMappingUpdateH\x00\x12\x30\n\theartbeat\x18\x06 \x01(\x0b\x32\x1b.pulsarity.ws.HeartbeatDataH\x00\x12\x31\n\nrace_stage\x18\x07 \x01(\x0b\x32\x1b.pulsarity.ws.RaceStageDataH\x00\x12/\n\tpilot_add\x18\x10 \x01(\x0b\x32\x1a.pulsarity.ws.PilotAddDataH\x00\x12\x33\n\x0bpilot_alter\x18\x11 \x01(\x0b\x32\x1c.pulsarity.ws.PilotAlterDataH\x00\x12\x35\n\x0cpilot_delete\x18\x12 \x01(\x0b\x32\x1d.pulsarity.ws.PilotDeleteDataH\x00\x42\x0c\n\nevent_data*\xa9\x03\n\x07\x45ventID\x12\x15\n\x11\x45VENT_UNSPECIFIED\x10\x00\x12\x13\n\x0f\x45VENT_HEARTBEAT\x10\x01\x12\x1c\n\x18\x45VENT_PERMISSIONS_UPDATE\x10\x02\x12\x11\n\rEVENT_STARTUP\x10\x03\x12\x12\n\x0e\x45VENT_SHUTDOWN\x10\x04\x12\x11\n\rEVENT_RESTART\x10\x05\x12\x1b\n\x17\x45VENT_UI_ELEMENT_UPDATE\x10\x06\x12\x1b\n\x17\x45VENT_UI_MAPPING_UPDATE\x10\x07\x12\x17\n\x13\x45VENT_RACE_SCHEDULE\x10 \x12\x14\n\x10\x45VENT_RACE_STAGE\x10!\x12\x14\n\x10\x45VENT_RACE_START\x10\"\x12\x15\n\x11\x45VENT_RACE_FINISH\x10#\x12\x13\n\x0f\x45VENT_RACE_STOP\x10$\x12\x14\n\x10\x45VENT_RACE_PAUSE\x10%\x12\x15\n\x11\x45VENT_RACE_RESUME\x10&\x12\x13\n\x0f\x45VENT_PILOT_ADD\x10@\x12\x15\n\x11\x45VENT_PILOT_ALTER\x10\x41\x12\x16\n\x12\x45VENT_PILOT_DELETE\x10\x42\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'websocket_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_EVENTID']._serialized_start=521
-  _globals['_EVENTID']._serialized_end=946
-  _globals['_PILOTADDDATA']._serialized_start=43
-  _globals['_PILOTADDDATA']._serialized_end=75
-  _globals['_PILOTALTERDATA']._serialized_start=77
-  _globals['_PILOTALTERDATA']._serialized_end=111
-  _globals['_PILOTDELETEDATA']._serialized_start=113
-  _globals['_PILOTDELETEDATA']._serialized_end=148
-  _globals['_WEBSOCKETEVENT']._serialized_start=151
-  _globals['_WEBSOCKETEVENT']._serialized_end=518
+  _globals['_EVENTID']._serialized_start=832
+  _globals['_EVENTID']._serialized_end=1257
+  _globals['_HEARTBEATDATA']._serialized_start=43
+  _globals['_HEARTBEATDATA']._serialized_end=130
+  _globals['_RACESTAGEDATA']._serialized_start=132
+  _globals['_RACESTAGEDATA']._serialized_end=251
+  _globals['_PILOTADDDATA']._serialized_start=253
+  _globals['_PILOTADDDATA']._serialized_end=285
+  _globals['_PILOTALTERDATA']._serialized_start=287
+  _globals['_PILOTALTERDATA']._serialized_end=321
+  _globals['_PILOTDELETEDATA']._serialized_start=323
+  _globals['_PILOTDELETEDATA']._serialized_end=358
+  _globals['_WEBSOCKETEVENT']._serialized_start=361
+  _globals['_WEBSOCKETEVENT']._serialized_end=829
 # @@protoc_insertion_point(module_scope)

@@ -779,3 +779,64 @@ async def test_reentrant_critical_callback_can_stop_from_stage_and_start(
     finished = False
     await fake_loop.advance_by(2.0)
     assert finished is False
+
+
+async def test_stage_emits_timing_payload_and_stop_during_preparation_emits_race_stop(
+    state_manager: RaceStateManager,
+    fake_loop: _FakeEventLoop,
+) -> None:
+    """_stage emits RaceStageData timing and stop_race emits RaceStop in preparation."""
+    stage_payloads: list[dict[str, Any]] = []
+    stage_done = asyncio.Event()
+    stop_count = 0
+    stop_done = asyncio.Event()
+
+    async def on_stage(data: dict[str, Any]) -> None:
+        stage_payloads.append(data)
+        stage_done.set()
+
+    async def on_stop(_data: object) -> None:
+        nonlocal stop_count
+        stop_count += 1
+        stop_done.set()
+
+    ctx.event_broker.register_event_callback(on_stage, EventID.EVENT_RACE_STAGE)
+    ctx.event_broker.register_event_callback(on_stop, EventID.EVENT_RACE_STOP)
+
+    # Stop from SCHEDULED emits RaceStop and returns to READY
+    assigned = fake_loop.time() + 1.0
+    state_manager.schedule_race(
+        _make_format(stage_time_sec=3, random_stage_delay=0),
+        assigned_start=assigned,
+    )
+    state_manager.stop_race()
+    await asyncio.wait_for(stop_done.wait(), timeout=1.0)
+    assert state_manager.status is RaceStatus.READY
+    assert stop_count == 1
+
+    # Stage with random delay emits exact RaceStage timing fields
+    stop_done.clear()
+    assigned_stage = fake_loop.time() + 0.5
+    state_manager.schedule_race(
+        _make_format(stage_time_sec=4, random_stage_delay=500),
+        assigned_start=assigned_stage,
+    )
+    await fake_loop.advance_by(0.5)
+    await asyncio.wait_for(stage_done.wait(), timeout=1.0)
+
+    assert len(stage_payloads) == 1
+    payload = stage_payloads[0]
+    assert payload["stage_start_ms"] == pytest.approx(assigned_stage * 1000.0)
+    assert payload["stage_time_sec"] == 4
+    assert payload["random_stage_delay_ms"] == 500
+    assert (
+        assigned_stage * 1000.0 + 4000.0
+        <= payload["target_start_ms"]
+        <= assigned_stage * 1000.0 + 4500.0
+    )
+
+    # Stop from STAGING emits RaceStop and returns to READY
+    state_manager.stop_race()
+    await asyncio.wait_for(stop_done.wait(), timeout=1.0)
+    assert state_manager.status is RaceStatus.READY
+    assert stop_count == 2

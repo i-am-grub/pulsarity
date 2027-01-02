@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UIElementType } from "@/protobuf/ui_pb";
 import { EventID, WebsocketEventSchema } from "@/protobuf/websocket_pb";
 import { useAuthenticationStore } from "@/stores/auth";
+import { RacePhase, useRaceStore } from "@/stores/race";
 import { useUIElementStore } from "@/stores/ui_elements";
 import * as wsClient from "./client";
 import { initWebsocketRouter, routeWebsocketEvent } from "./router";
@@ -12,6 +13,13 @@ const customHandledEventIds = new Set<number>([
 	EventID.EVENT_PERMISSIONS_UPDATE,
 	EventID.EVENT_UI_ELEMENT_UPDATE,
 	EventID.EVENT_UI_MAPPING_UPDATE,
+	EventID.EVENT_RACE_SCHEDULE,
+	EventID.EVENT_RACE_STAGE,
+	EventID.EVENT_RACE_START,
+	EventID.EVENT_RACE_FINISH,
+	EventID.EVENT_RACE_STOP,
+	EventID.EVENT_RACE_PAUSE,
+	EventID.EVENT_RACE_RESUME,
 ]);
 const placeholderEventIds = Object.values(EventID).filter(
 	(id) => !customHandledEventIds.has(id),
@@ -96,6 +104,56 @@ describe("routeWebsocketEvent", () => {
 		expect(checkSpy).toHaveBeenCalledTimes(1);
 	});
 
+	it("routes race lifecycle events into useRaceStore", () => {
+		const raceStore = useRaceStore();
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_SCHEDULE }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.SCHEDULED);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, {
+				eventId: EventID.EVENT_RACE_STAGE,
+				eventData: {
+					case: "raceStage",
+					value: {
+						stageStartMs: 1_000,
+						targetStartMs: 4_000,
+						stageTimeSec: 3,
+						randomStageDelayMs: 0,
+					},
+				},
+			}),
+		);
+		expect(raceStore.phase).toBe(RacePhase.STAGING);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_START }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.RACING);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_PAUSE }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.PAUSED);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_RESUME }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.RACING);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_FINISH }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.OVERTIME);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_STOP }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.STOPPED);
+	});
+
 	it.each([
 		{ label: "out-of-range positive ID", eventId: 9999 },
 		{ label: "negative ID", eventId: -1 },
@@ -174,5 +232,55 @@ describe("initWebsocketRouter", () => {
 		expect(handler).toBeTypeOf("function");
 		handler?.();
 		expect(checkSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it("routes race lifecycle events into useRaceStore", () => {
+		const raceStore = useRaceStore();
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_SCHEDULE }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.SCHEDULED);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, {
+				eventId: EventID.EVENT_RACE_STAGE,
+				eventData: {
+					case: "raceStage",
+					value: {
+						stageStartMs: 1_000,
+						targetStartMs: 4_000,
+						stageTimeSec: 3,
+						randomStageDelayMs: 0,
+					},
+				},
+			}),
+		);
+		expect(raceStore.phase).toBe(RacePhase.STAGING);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_START }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.RACING);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_PAUSE }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.PAUSED);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_RESUME }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.RACING);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_FINISH }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.OVERTIME);
+
+		routeWebsocketEvent(
+			create(WebsocketEventSchema, { eventId: EventID.EVENT_RACE_STOP }),
+		);
+		expect(raceStore.phase).toBe(RacePhase.STOPPED);
 	});
 });

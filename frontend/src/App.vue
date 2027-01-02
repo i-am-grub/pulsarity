@@ -6,10 +6,12 @@
 	import { closeWebsocketConnection } from "@/api/ws/client";
 	import { loadLocalizationPack } from "@/i18n";
 	import { useUIElementStore } from "@/stores/ui_elements";
+	import { useRaceStore } from "@/stores/race";
 	import { initializeRouter } from "@/router";
 
 	const serverStore = useServerStore();
 	const uiStore = useUIElementStore();
+	const raceStore = useRaceStore();
 	useScrollRestoration();
 
 	const isLoading = ref(true);
@@ -40,8 +42,14 @@
 	 * Load all general data from the server
 	 * when the application is mounted
 	 */
-	onMounted(mountedData);
-	onUnmounted(closeWebsocketConnection);
+	onMounted(() => {
+		raceStore.initAudioUnlock();
+		void mountedData();
+	});
+	onUnmounted(() => {
+		raceStore.disposeAudioUnlock();
+		closeWebsocketConnection();
+	});
 </script>
 
 <template>

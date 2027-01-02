@@ -246,6 +246,7 @@ class RaceStateManager:
             self._status = RaceStatus.READY
             self._race_records.clear()
             logger.info("Stopped race before start. Race manager reset")
+            ctx.event_broker.trigger_background(server_evts.RaceStop())
 
         elif self.status is RaceStatus.RACING:
             self._set_status(RaceStatus.STOPPED)
@@ -335,11 +336,27 @@ class RaceStateManager:
 
         Args:
             start_time: The time to start to schedule race start
+
+        Raises:
+            RuntimeError: The schedule is unset
         """
+        if self._format is None:
+            msg = "Can not stage a race with an unset schedule"
+            raise RuntimeError(msg)
+
         self._set_status(RaceStatus.STAGING)
+        stage_start_ms = self._race_records[-1].timestamp * 1000.0
+        target_start_ms = start_time * 1000.0
         self._program_handle = ctx.evt_loop.call_at(start_time, self._start)
         logger.info("Race scheduled for %d", start_time)
-        ctx.event_broker.trigger_background(server_evts.RaceStage())
+        ctx.event_broker.trigger_background(
+            server_evts.RaceStage(
+                stage_start_ms=stage_start_ms,
+                target_start_ms=target_start_ms,
+                stage_time_sec=max(0, self._format.stage_time_sec),
+                random_stage_delay_ms=max(0, self._format.random_stage_delay),
+            )
+        )
 
     def _start(self) -> None:
         """Put the system into race mode. Schedules the next state if applicable.

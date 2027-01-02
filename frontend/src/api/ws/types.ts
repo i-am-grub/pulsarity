@@ -45,6 +45,13 @@ export type ClientToWorkerMessage =
 			readonly action: "pong";
 	  }
 	| {
+			readonly action: "wake";
+	  }
+	| {
+			readonly action: "audio_eligible";
+			readonly eligible: boolean;
+	  }
+	| {
 			readonly action: "disconnect";
 	  };
 
@@ -66,6 +73,19 @@ export type WorkerToClientMessage =
 	  }
 	| {
 			readonly action: "permissions_revoked";
+	  }
+	| {
+			readonly action: "clock_sync";
+			readonly isSynced: boolean;
+			readonly rttMs: number | null;
+			readonly minRttMs: number | null;
+			readonly jitterMs: number | null;
+			readonly sampleCount: number;
+			readonly serverNowMs: number | null;
+	  }
+	| {
+			readonly action: "audio_leader";
+			readonly isLeader: boolean;
 	  };
 
 /**

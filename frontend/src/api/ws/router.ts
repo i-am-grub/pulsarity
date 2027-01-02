@@ -1,5 +1,6 @@
 import { EventID, type WebsocketEvent } from "@/protobuf/websocket_pb";
 import { useAuthenticationStore } from "@/stores/auth";
+import { useRaceStore } from "@/stores/race";
 import { useUIElementStore } from "@/stores/ui_elements";
 import { setEventDispatcher, setPermissionsRevokedHandler } from "./client";
 
@@ -36,6 +37,36 @@ function handleUIMappingUpdate(message: WebsocketEvent): void {
 	}
 }
 
+function handleRaceSchedule(): void {
+	useRaceStore().applyRaceSchedule();
+}
+
+function handleRaceStage(message: WebsocketEvent): void {
+	useRaceStore().applyRaceStage(
+		message.eventData.case === "raceStage" ? message.eventData.value : null,
+	);
+}
+
+function handleRaceStart(): void {
+	useRaceStore().applyRaceStart();
+}
+
+function handleRaceFinish(): void {
+	useRaceStore().applyRaceFinish();
+}
+
+function handleRaceStop(): void {
+	useRaceStore().applyRaceStop();
+}
+
+function handleRacePause(): void {
+	useRaceStore().applyRacePause();
+}
+
+function handleRaceResume(): void {
+	useRaceStore().applyRaceResume();
+}
+
 /**
  * Map each `EventID` to its single handler function.
  */
@@ -59,13 +90,13 @@ const wsRoutes: Readonly<Record<KnownEventID, WsEventHandler>> = {
 	[EventID.EVENT_PILOT_DELETE]: logWebsocketEvent,
 
 	// Race Sequence
-	[EventID.EVENT_RACE_SCHEDULE]: logWebsocketEvent,
-	[EventID.EVENT_RACE_STAGE]: logWebsocketEvent,
-	[EventID.EVENT_RACE_START]: logWebsocketEvent,
-	[EventID.EVENT_RACE_FINISH]: logWebsocketEvent,
-	[EventID.EVENT_RACE_STOP]: logWebsocketEvent,
-	[EventID.EVENT_RACE_PAUSE]: logWebsocketEvent,
-	[EventID.EVENT_RACE_RESUME]: logWebsocketEvent,
+	[EventID.EVENT_RACE_SCHEDULE]: handleRaceSchedule,
+	[EventID.EVENT_RACE_STAGE]: handleRaceStage,
+	[EventID.EVENT_RACE_START]: handleRaceStart,
+	[EventID.EVENT_RACE_FINISH]: handleRaceFinish,
+	[EventID.EVENT_RACE_STOP]: handleRaceStop,
+	[EventID.EVENT_RACE_PAUSE]: handleRacePause,
+	[EventID.EVENT_RACE_RESUME]: handleRaceResume,
 };
 
 const wsRouteMap: ReadonlyMap<number, WsEventHandler> = new Map(

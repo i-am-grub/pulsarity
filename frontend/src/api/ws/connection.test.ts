@@ -2,6 +2,12 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventID, WebsocketEventSchema } from "@/protobuf/websocket_pb";
 import {
+	CLOCK_SYNC_BURST_COUNT,
+	CLOCK_SYNC_BURST_INTERVAL_MS,
+	CLOCK_SYNC_STEADY_INTERVAL_MS,
+	type ClockSyncSnapshot,
+} from "./clockSync";
+import {
 	computeReconnectDelayMs,
 	createWebSocketConnection,
 	WS_CLOSE_CODE_PERMISSIONS_REVOKED,
@@ -396,7 +402,81 @@ describe("createWebSocketConnection", () => {
 
 		duplexSocket?.emitOpen();
 		expect(conn.send(payload)).toBe(true);
-		expect(duplexSocket?.sentPayloads).toStrictEqual([payload]);
+		expect(duplexSocket?.sentPayloads.at(-1)).toStrictEqual(payload);
+	});
+
+	it("runs heartbeat burst on SIMPLEX and DUPLEX, updates clock sync, and resets on reconnect", async () => {
+		let nowMs = 1_000;
+		const syncSnapshots: ClockSyncSnapshot[] = [];
+		const conn = createWebSocketConnection({
+			onStatusChange: () => undefined,
+			onEventPayload: () => undefined,
+			onClockSyncChange: (snapshot) => syncSnapshots.push(snapshot),
+			nowMs: () => nowMs,
+		});
+
+		conn.setMode(WebSocketMode.SIMPLEX);
+		const ws = FakeWebSocket.instances[0];
+		ws?.emitOpen();
+
+		// First burst ping is sent immediately on open over SIMPLEX
+		expect(ws?.sentPayloads).toHaveLength(1);
+
+		for (let i = 0; i < CLOCK_SYNC_BURST_COUNT - 1; i += 1) {
+			const sent = ws?.sentPayloads[i];
+			expect(sent).toBeDefined();
+			if (sent !== undefined && ws !== undefined) {
+				const ping = fromBinary(WebsocketEventSchema, sent);
+				expect(ping.eventId).toBe(EventID.EVENT_HEARTBEAT);
+				expect(ping.eventData.case).toBe("heartbeat");
+				if (ping.eventData.case === "heartbeat") {
+					nowMs += 10;
+					const echo = toBinary(
+						WebsocketEventSchema,
+						create(WebsocketEventSchema, {
+							uuid: ping.uuid,
+							eventId: EventID.EVENT_HEARTBEAT,
+							eventData: {
+								case: "heartbeat",
+								value: {
+									clientSendMs: ping.eventData.value.clientSendMs,
+									serverRecvMs: ping.eventData.value.clientSendMs + 505,
+									serverSendMs: ping.eventData.value.clientSendMs + 505,
+								},
+							},
+						}),
+					);
+					const buf = new Uint8Array(new ArrayBuffer(echo.byteLength));
+					buf.set(echo);
+					ws.emitMessage(buf.buffer);
+				}
+			}
+
+			nowMs += CLOCK_SYNC_BURST_INTERVAL_MS;
+			await vi.advanceTimersByTimeAsync(CLOCK_SYNC_BURST_INTERVAL_MS);
+		}
+
+		expect(ws?.sentPayloads).toHaveLength(CLOCK_SYNC_BURST_COUNT);
+		const latest = syncSnapshots.at(-1);
+		expect(latest?.isSynced).toBe(true);
+		expect(latest?.offsetMs).toBe(500);
+		expect(latest?.rttMs).toBe(10);
+
+		// Steady-state ping fires after CLOCK_SYNC_STEADY_INTERVAL_MS
+		nowMs += CLOCK_SYNC_STEADY_INTERVAL_MS;
+		await vi.advanceTimersByTimeAsync(CLOCK_SYNC_STEADY_INTERVAL_MS);
+		expect(ws?.sentPayloads).toHaveLength(CLOCK_SYNC_BURST_COUNT + 1);
+
+		// Debounced triggerClockResync starts another burst only after cooldown
+		conn.triggerClockResync();
+		expect(ws?.sentPayloads).toHaveLength(CLOCK_SYNC_BURST_COUNT + 2);
+		conn.triggerClockResync();
+		expect(ws?.sentPayloads).toHaveLength(CLOCK_SYNC_BURST_COUNT + 2);
+
+		// Closing resets clock sync state
+		ws?.emitClose(1006, "dropped");
+		expect(syncSnapshots.at(-1)?.isSynced).toBe(false);
+		expect(conn.getClockSyncSnapshot().isSynced).toBe(false);
 	});
 
 	it("cleans up on dispose() and ignores all subsequent operations", () => {

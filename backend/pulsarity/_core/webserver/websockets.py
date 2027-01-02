@@ -14,6 +14,7 @@ from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from pulsarity._core import ctx, events
 from pulsarity._core._protobuf import websocket_pb2
+from pulsarity._core.events.client import ClientHeartbeat
 from pulsarity._core.events.server import SystemPermissionUpdate
 from pulsarity._core.webserver._auth import (
     PulsarityWebsocket,
@@ -155,14 +156,42 @@ async def send_event_data() -> None:
 
 
 async def simplex_recieve_event_data() -> None:
-    """Monitor received data for an incoming client disconnect message."""
+    """Handle inbound frames on simplex WebSockets (heartbeat pings only).
+
+    Text frames, malformed payloads, and any non-heartbeat ``EventID`` are
+    discarded without invoking command handlers.
+    """
     websocket = ctx.websocket_ctx.get()
+    user = websocket.user
 
     while True:
-        message = await websocket.receive()
+        try:
+            data = await websocket.receive_bytes()
+        except KeyError:
+            logger.debug("Client sent a text frame instead of bytes.")
+            continue
 
-        if message["type"] == "websocket.disconnect":
-            raise WebSocketDisconnect(message["code"], message.get("reason"))
+        try:
+            event = websocket_pb2.WebsocketEvent.FromString(data)
+        except DecodeError:
+            logger.debug("Error parsing websocket data: %s", data)
+            continue
+
+        if event.event_id != websocket_pb2.EVENT_HEARTBEAT:
+            logger.warning(
+                "%s attempted to send non-heartbeat event on simplex websocket: %s",
+                user.identity,
+                event.event_id,
+            )
+            continue
+
+        try:
+            validated_evt = ClientHeartbeat.from_ws_event(event)
+        except TypeError, ValueError:
+            logger.debug("Error validating simplex heartbeat data: %s", event)
+            continue
+
+        ctx.background_tasks.add_background_task(validated_evt.execute)
 
 
 async def duplex_recieve_event_data() -> None:

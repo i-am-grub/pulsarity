@@ -12,7 +12,7 @@ WebSocket routes are defined in
 
 | Endpoint | Handler | Access Gate (`_auth.py`) | Direction | Receive Loop |
 | :--- | :--- | :--- | :--- | :--- |
-| `/api/ws/simplex` | `simplex_ws` | `can_read_websocket(scopes)` (any non-empty scope set) | Server → Client | `simplex_recieve_event_data()` (monitors for `websocket.disconnect` only) |
+| `/api/ws/simplex` | `simplex_ws` | `can_read_websocket(scopes)` (any non-empty scope set) | Server → Client (+ `EVENT_HEARTBEAT` echo) | `simplex_recieve_event_data()` (accepts `EVENT_HEARTBEAT` pings only; ignores all other frames) |
 | `/api/ws/duplex` | `duplex_ws` | `can_read_websocket(scopes)` and `can_write_websocket(scopes)` (any `client_evt_registry` permission) | Bidirectional | `duplex_recieve_event_data()` (parses incoming `WebsocketEvent` frames) |
 
 Both endpoints share the same connection lifecycle via `ws_connection()`:
@@ -128,6 +128,8 @@ message WebsocketEvent {
     oneof event_data {
         pulsarity.ui.UIElementUpdate ui_element_update = 4;
         pulsarity.ui.UIETreeMappingUpdate ui_mapping_update = 5;
+        HeartbeatData heartbeat = 6;
+        RaceStageData race_stage = 7;
         PilotAddData pilot_add = 16;
         PilotAlterData pilot_alter = 17;
         PilotDeleteData pilot_delete = 18;
@@ -167,7 +169,7 @@ Registered handlers in `backend/pulsarity/_core/events/client.py`:
 
 | Class | `EventID` | Required Permission | `oneof` Payload | `execute()` Behavior |
 | :--- | :--- | :--- | :--- | :--- |
-| `ClientHeartbeat` | `EVENT_HEARTBEAT` | `None` | — | Echoes `SystemHeartBeat(uuid=self.uuid)` on `ctx.websocket_ctx` |
+| `ClientHeartbeat` | `EVENT_HEARTBEAT` | `None` | Optional `heartbeat.client_send_ms` | Echoes `SystemHeartBeat` (with `server_recv_ms`/`server_send_ms` in server monotonic ms when `heartbeat` is present) on `ctx.websocket_ctx` |
 | `ClientServerShutdown` | `EVENT_SHUTDOWN` | `SYSTEM_CONTROL` | — | Sets `ctx.shutdown_app` |
 | `ClientServerRestart` | `EVENT_RESTART` | `SYSTEM_CONTROL` | — | Sets `ctx.restart_app = True` and `ctx.shutdown_app` |
 | `ClientScheduleRace` | `EVENT_RACE_SCHEDULE` | `RACE_CONTROL` | — | Raises `NotImplementedError` |
@@ -212,7 +214,7 @@ Server event classes in `backend/pulsarity/_core/events/server.py`:
 
 | Class | `EventID` | `EvtPriority` | Required Permission | Payload / Serialization |
 | :--- | :--- | :--- | :--- | :--- |
-| `SystemHeartBeat` | `EVENT_HEARTBEAT` | `LOW` | `None` | `uuid` + `event_id` |
+| `SystemHeartBeat` | `EVENT_HEARTBEAT` | `LOW` | `None` | `uuid` + `event_id` (+ optional `heartbeat`) |
 | `SystemPermissionUpdate` | `EVENT_PERMISSIONS_UPDATE` | `HIGH` | `None` | `uuid` + `event_id` |
 | `ServerStartup` | `EVENT_STARTUP` | `HIGHEST` | `None` | `uuid` + `event_id` |
 | `ServerShutdown` | `EVENT_SHUTDOWN` | `HIGHEST` | `None` | `uuid` + `event_id` |
@@ -220,7 +222,7 @@ Server event classes in `backend/pulsarity/_core/events/server.py`:
 | `UIElementUpdate` | `EVENT_UI_ELEMENT_UPDATE` | `LOW` | `None` (element-scoped) | `uuid` + `ui_element_update` |
 | `UIETreeMappingUpdate` | `EVENT_UI_MAPPING_UPDATE` | `LOW` | `None` | `uuid` + `ui_mapping_update` |
 | `RaceSchedule` | `EVENT_RACE_SCHEDULE` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
-| `RaceStage` | `EVENT_RACE_STAGE` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
+| `RaceStage` | `EVENT_RACE_STAGE` | `HIGHEST` | `EVENTS_READ` | `race_stage` (`stage_start_ms`, `target_start_ms`, `stage_time_sec`, `random_stage_delay_ms`) |
 | `RaceStart` | `EVENT_RACE_START` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
 | `RaceFinish` | `EVENT_RACE_FINISH` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |
 | `RaceStop` | `EVENT_RACE_STOP` | `HIGHEST` | `EVENTS_READ` | `uuid` + `event_id` |

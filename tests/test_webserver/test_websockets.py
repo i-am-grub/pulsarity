@@ -189,6 +189,63 @@ async def test_websocket_duplex_echoes_heartbeat(
     assert received.uuid == evt.uuid
 
 
+async def test_websocket_simplex_echoes_heartbeat_and_ignores_commands() -> None:
+    """Simplex WebSocket echoes timestamped heartbeats and ignores other events."""
+    hb_evt = websocket_pb2.WebsocketEvent(
+        uuid=uuid.uuid4().bytes,
+        event_id=websocket_pb2.EVENT_HEARTBEAT,
+        heartbeat=websocket_pb2.HeartbeatData(client_send_ms=42.5),
+    )
+    stop_evt = websocket_pb2.WebsocketEvent(
+        uuid=uuid.uuid4().bytes,
+        event_id=websocket_pb2.EVENT_RACE_STOP,
+    )
+
+    async with (
+        _ws_client() as client,
+        client.websocket("https://localhost/ws/simplex") as ws,
+    ):
+        await ws.send_bytes(stop_evt.SerializeToString())
+        await ws.send_bytes(hb_evt.SerializeToString())
+
+        async with asyncio.timeout(5.0):
+            received = websocket_pb2.WebsocketEvent.FromString(await ws.receive_bytes())
+
+    assert received.event_id == websocket_pb2.EVENT_HEARTBEAT
+    assert received.uuid == hb_evt.uuid
+    assert received.WhichOneof("event_data") == "heartbeat"
+    assert received.heartbeat.client_send_ms == 42.5
+    assert received.heartbeat.server_recv_ms > 0.0
+    assert received.heartbeat.server_send_ms >= received.heartbeat.server_recv_ms
+
+
+async def test_websocket_duplex_echoes_timestamped_heartbeat(
+    user_creds: tuple[str, str],
+) -> None:
+    """Duplex WebSocket echoes timestamped heartbeat with server timestamps."""
+    evt = websocket_pb2.WebsocketEvent(
+        uuid=uuid.uuid4().bytes,
+        event_id=websocket_pb2.EVENT_HEARTBEAT,
+        heartbeat=websocket_pb2.HeartbeatData(client_send_ms=100.25),
+    )
+
+    async with (
+        _ws_client(user_creds) as client,
+        client.websocket("https://localhost/ws/duplex") as ws,
+    ):
+        await ws.send_bytes(evt.SerializeToString())
+
+        async with asyncio.timeout(5.0):
+            received = websocket_pb2.WebsocketEvent.FromString(await ws.receive_bytes())
+
+    assert received.event_id == websocket_pb2.EVENT_HEARTBEAT
+    assert received.uuid == evt.uuid
+    assert received.WhichOneof("event_data") == "heartbeat"
+    assert received.heartbeat.client_send_ms == 100.25
+    assert received.heartbeat.server_recv_ms > 0.0
+    assert received.heartbeat.server_send_ms >= received.heartbeat.server_recv_ms
+
+
 async def test_websocket_simplex_streams_published_server_events(
     user_creds: tuple[str, str],
 ) -> None:

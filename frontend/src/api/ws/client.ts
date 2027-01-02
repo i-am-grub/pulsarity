@@ -4,6 +4,10 @@ import {
 	type WebsocketEvent,
 	WebsocketEventSchema,
 } from "@/protobuf/websocket_pb";
+import {
+	type ClockSyncSnapshot,
+	serverTimeToLocalMs as translateServerTimeToLocalMs,
+} from "./clockSync";
 import { createWebSocketConnection } from "./connection";
 import {
 	assertNever,
@@ -19,10 +23,30 @@ import {
 export type WsEventDispatcher = (message: WebsocketEvent) => void;
 export type WsPermissionsRevokedHandler = () => void;
 
+export interface ClockSyncClientState {
+	readonly isSynced: boolean;
+	readonly offsetMs: number | null;
+	readonly rttMs: number | null;
+	readonly minRttMs: number | null;
+	readonly jitterMs: number | null;
+	readonly sampleCount: number;
+}
+
+const UNSYNCED_CLIENT_STATE: ClockSyncClientState = {
+	isSynced: false,
+	offsetMs: null,
+	rttMs: null,
+	minRttMs: null,
+	jitterMs: null,
+	sampleCount: 0,
+};
+
 const wsModeState = shallowRef<WebSocketModeType>(WebSocketMode.OFF);
 const wsConnectionStateRef = shallowRef<WebSocketConnectionStateType>(
 	WebSocketConnectionState.DISCONNECTED,
 );
+const clockSyncRef = shallowRef<ClockSyncClientState>(UNSYNCED_CLIENT_STATE);
+const isAudioLeaderRef = shallowRef<boolean>(false);
 
 let eventDispatcher: WsEventDispatcher | null = null;
 let permissionsRevokedHandler: WsPermissionsRevokedHandler | null = null;
@@ -36,6 +60,18 @@ export const wsMode = readonly(wsModeState);
  * Active WebSocket transport lifecycle state.
  */
 export const wsConnectionState = readonly(wsConnectionStateRef);
+
+/**
+ * Smoothed client-server clock synchronization state anchored to this tab's
+ * `performance.now()` clock.
+ */
+export const clockSyncState = readonly(clockSyncRef);
+
+/**
+ * Whether this tab is currently elected as the single audio-leader tab across
+ * the SharedWorker.
+ */
+export const isAudioLeader = readonly(isAudioLeaderRef);
 
 /**
  * Whether the client currently has an open duplex connection capable of sending
@@ -72,6 +108,32 @@ function applyStatus(
 	wsConnectionStateRef.value = connectionState;
 }
 
+function applyClockSyncFromSnapshot(snapshot: ClockSyncSnapshot): void {
+	clockSyncRef.value = {
+		isSynced: snapshot.isSynced,
+		offsetMs: snapshot.offsetMs,
+		rttMs: snapshot.rttMs,
+		minRttMs: snapshot.minRttMs,
+		jitterMs: snapshot.jitterMs,
+		sampleCount: snapshot.sampleCount,
+	};
+}
+
+function applyClockSyncFromWorker(
+	message: Extract<WorkerToClientMessage, { readonly action: "clock_sync" }>,
+): void {
+	const tabNowMs = performance.now();
+	clockSyncRef.value = {
+		isSynced: message.isSynced,
+		offsetMs:
+			message.serverNowMs !== null ? message.serverNowMs - tabNowMs : null,
+		rttMs: message.rttMs,
+		minRttMs: message.minRttMs,
+		jitterMs: message.jitterMs,
+		sampleCount: message.sampleCount,
+	};
+}
+
 function dispatchEventPayload(payload: Uint8Array): void {
 	let message: WebsocketEvent;
 	try {
@@ -95,6 +157,7 @@ function dispatchEventPayload(payload: Uint8Array): void {
 interface WsTransport {
 	setMode(mode: WebSocketModeType): void;
 	send(payload: Uint8Array<ArrayBuffer>): boolean;
+	setAudioEligible(eligible: boolean): void;
 	close(): void;
 }
 
@@ -145,6 +208,12 @@ function createSharedWorkerTransport(): WsTransport {
 			case "permissions_revoked":
 				permissionsRevokedHandler?.();
 				break;
+			case "clock_sync":
+				applyClockSyncFromWorker(message);
+				break;
+			case "audio_leader":
+				isAudioLeaderRef.value = message.isLeader;
+				break;
 			default:
 				assertNever(message);
 		}
@@ -169,11 +238,18 @@ function createSharedWorkerTransport(): WsTransport {
 			.catch(() => undefined);
 	}
 
+	function handleVisibilityChange(): void {
+		if (document.visibilityState === "visible") {
+			postToWorker({ action: "wake" });
+		}
+	}
+
 	function close(): void {
 		if (closed) {
 			return;
 		}
 		window.removeEventListener("pagehide", close);
+		document.removeEventListener("visibilitychange", handleVisibilityChange);
 		postToWorker({ action: "disconnect" });
 		closed = true;
 		releaseTabLock?.();
@@ -185,9 +261,12 @@ function createSharedWorkerTransport(): WsTransport {
 			worker.port.close();
 		}, 0);
 		applyStatus(WebSocketMode.OFF, WebSocketConnectionState.DISCONNECTED);
+		clockSyncRef.value = UNSYNCED_CLIENT_STATE;
+		isAudioLeaderRef.value = false;
 	}
 
 	window.addEventListener("pagehide", close);
+	document.addEventListener("visibilitychange", handleVisibilityChange);
 
 	return {
 		setMode(mode: WebSocketModeType): void {
@@ -199,6 +278,9 @@ function createSharedWorkerTransport(): WsTransport {
 			}
 			postToWorker({ action: "send", payload }, [payload.buffer]);
 			return true;
+		},
+		setAudioEligible(eligible: boolean): void {
+			postToWorker({ action: "audio_eligible", eligible });
 		},
 		close,
 	};
@@ -215,14 +297,27 @@ function createDirectTransport(): WsTransport {
 		onPermissionsRevoked() {
 			permissionsRevokedHandler?.();
 		},
+		onClockSyncChange(snapshot) {
+			applyClockSyncFromSnapshot(snapshot);
+		},
 	});
+
+	function handleVisibilityChange(): void {
+		if (document.visibilityState === "visible") {
+			connection.triggerClockResync();
+		}
+	}
 
 	function close(): void {
 		window.removeEventListener("pagehide", close);
+		document.removeEventListener("visibilitychange", handleVisibilityChange);
 		connection.dispose();
+		clockSyncRef.value = UNSYNCED_CLIENT_STATE;
+		isAudioLeaderRef.value = false;
 	}
 
 	window.addEventListener("pagehide", close);
+	document.addEventListener("visibilitychange", handleVisibilityChange);
 
 	return {
 		setMode(mode: WebSocketModeType): void {
@@ -230,6 +325,9 @@ function createDirectTransport(): WsTransport {
 		},
 		send(payload: Uint8Array<ArrayBuffer>): boolean {
 			return connection.send(payload);
+		},
+		setAudioEligible(eligible: boolean): void {
+			isAudioLeaderRef.value = eligible;
 		},
 		close,
 	};
@@ -252,6 +350,40 @@ export function closeWebsocketConnection(): void {
  */
 export function setWebsocketMode(mode: WebSocketModeType): void {
 	transport.setMode(mode);
+}
+
+/**
+ * Notify the WebSocket transport whether this tab is eligible to play race
+ * audio cues (unlocked and unmuted).
+ */
+export function setAudioEligible(eligible: boolean): void {
+	transport.setAudioEligible(eligible);
+}
+
+/**
+ * Estimate current server monotonic time in milliseconds, or `null` when
+ * clock synchronization has not converged.
+ */
+export function getEstimatedServerNowMs(
+	localNowMs = performance.now(),
+): number | null {
+	const sync = clockSyncRef.value;
+	if (!sync.isSynced || sync.offsetMs === null) {
+		return null;
+	}
+	return localNowMs + sync.offsetMs;
+}
+
+/**
+ * Translate a server monotonic timestamp (ms) into local `performance.now()` ms,
+ * or `null` when clock synchronization has not converged.
+ */
+export function serverTimeToLocalMs(serverMs: number): number | null {
+	const sync = clockSyncRef.value;
+	if (!sync.isSynced || sync.offsetMs === null) {
+		return null;
+	}
+	return translateServerTimeToLocalMs(serverMs, sync.offsetMs);
 }
 
 /**
