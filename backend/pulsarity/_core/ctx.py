@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from pulsarity._core.localization import LocalizationRegistry
     from pulsarity._core.mdns import MdnsManager
     from pulsarity._core.permission import PermissionRegistry
+    from pulsarity._core.plugins.manager import PluginManager
     from pulsarity._core.race.manager import RaceManager
     from pulsarity._core.race.ruleset import RulesetRegistry
     from pulsarity._core.timing_interface.registry import TimerRegistry
@@ -39,6 +40,7 @@ compute_executor: ThreadPoolExecutor
 evt_loop: AbstractEventLoop
 event_broker: EventBroker
 mdns_manager: MdnsManager
+plugin_manager: PluginManager
 race_manager: RaceManager
 timer_manager: TimerInterfaceManager
 

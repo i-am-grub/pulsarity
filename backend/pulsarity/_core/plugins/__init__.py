@@ -16,12 +16,14 @@ from pulsarity._core.plugins.discovery import (
     discover_entry_points,
     resolve_load_order,
 )
+from pulsarity._core.plugins.manager import PluginManager
 
 __all__ = (
     "PLUGIN_ENTRY_POINT_GROUP",
     "RESERVED_PLUGIN_NAMESPACES",
     "DiscoveredEntryPoint",
     "PluginContext",
+    "PluginManager",
     "PluginMeta",
     "PluginRecord",
     "PluginStatus",
