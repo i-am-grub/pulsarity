@@ -1,5 +1,14 @@
-import { fromBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { EventID, WebsocketEventSchema } from "@/protobuf/websocket_pb";
+import {
+	CLOCK_SYNC_BURST_COUNT,
+	CLOCK_SYNC_BURST_INTERVAL_MS,
+	CLOCK_SYNC_MAX_SAMPLE_RTT_MS,
+	CLOCK_SYNC_STALE_MS,
+	CLOCK_SYNC_STEADY_INTERVAL_MS,
+	type ClockSyncSnapshot,
+	createClockSyncEstimator,
+} from "./clockSync";
 import {
 	WebSocketConnectionState,
 	type WebSocketConnectionStateType,
@@ -11,6 +20,8 @@ import {
 const INITIAL_RECONNECT_DELAY_MS = 1_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 const RECONNECT_JITTER_RATIO = 0.25;
+const RESYNC_DEBOUNCE_MS = 2_000;
+const PENDING_PING_TTL_MS = CLOCK_SYNC_MAX_SAMPLE_RTT_MS * 2;
 
 /**
  * Application-defined WebSocket close code sent when permissions are revoked
@@ -41,16 +52,43 @@ export function computeReconnectDelayMs(
 	return Math.max(0, Math.round(baseDelay + jitterOffset));
 }
 
+function createRandomUuidBytes(): Uint8Array<ArrayBuffer> {
+	const bytes = new Uint8Array(new ArrayBuffer(16));
+	if (
+		typeof crypto !== "undefined" &&
+		typeof crypto.getRandomValues === "function"
+	) {
+		crypto.getRandomValues(bytes);
+	} else {
+		for (let i = 0; i < bytes.length; i += 1) {
+			bytes[i] = Math.floor(Math.random() * 256);
+		}
+	}
+	return bytes;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+	let out = "";
+	for (const byte of bytes) {
+		out += byte.toString(16).padStart(2, "0");
+	}
+	return out;
+}
+
 export interface WebSocketConnectionCallbacks {
 	readonly onStatusChange: (status: WebSocketStatus) => void;
 	readonly onEventPayload: (payload: Uint8Array<ArrayBuffer>) => void;
 	readonly onPermissionsRevoked?: () => void;
+	readonly onClockSyncChange?: (snapshot: ClockSyncSnapshot) => void;
+	readonly nowMs?: () => number;
 }
 
 export interface WebSocketConnection {
 	setMode(nextMode: WebSocketModeType): void;
 	send(payload: Uint8Array<ArrayBuffer>): boolean;
 	getStatus(): WebSocketStatus;
+	getClockSyncSnapshot(): ClockSyncSnapshot;
+	triggerClockResync(): void;
 	dispose(): void;
 }
 
@@ -66,11 +104,101 @@ export function createWebSocketConnection(
 	let connectionState: WebSocketConnectionStateType =
 		WebSocketConnectionState.DISCONNECTED;
 	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+	let heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
+	let burstRemaining = 0;
+	let lastResyncAtMs = -Infinity;
 	let reconnectAttempt = 0;
 	let disposed = false;
 
+	const getNowMs = callbacks.nowMs ?? (() => performance.now());
+	const clockEstimator = createClockSyncEstimator();
+	const pendingPings = new Map<string, number>();
+
 	let lastEmittedMode: WebSocketModeType = targetMode;
 	let lastEmittedState: WebSocketConnectionStateType = connectionState;
+
+	function emitClockSync(snapshot: ClockSyncSnapshot): void {
+		callbacks.onClockSyncChange?.(snapshot);
+	}
+
+	function clearHeartbeatTimer(): void {
+		if (heartbeatTimer !== null) {
+			clearTimeout(heartbeatTimer);
+			heartbeatTimer = null;
+		}
+	}
+
+	function resetClockSync(): void {
+		clearHeartbeatTimer();
+		burstRemaining = 0;
+		pendingPings.clear();
+		emitClockSync(clockEstimator.reset());
+	}
+
+	function prunePendingPings(nowMs: number): void {
+		for (const [id, sentAtMs] of pendingPings.entries()) {
+			if (nowMs - sentAtMs > PENDING_PING_TTL_MS) {
+				pendingPings.delete(id);
+			}
+		}
+	}
+
+	function sendHeartbeatPing(): void {
+		if (disposed || socket?.readyState !== WebSocket.OPEN) {
+			return;
+		}
+
+		const nowMs = getNowMs();
+		prunePendingPings(nowMs);
+
+		const uuid = createRandomUuidBytes();
+		pendingPings.set(bytesToHex(uuid), nowMs);
+
+		const pingEvent = create(WebsocketEventSchema, {
+			uuid,
+			eventId: EventID.EVENT_HEARTBEAT,
+			eventData: {
+				case: "heartbeat",
+				value: {
+					clientSendMs: nowMs,
+				},
+			},
+		});
+		socket.send(toBinary(WebsocketEventSchema, pingEvent));
+	}
+
+	function scheduleNextHeartbeat(): void {
+		clearHeartbeatTimer();
+		if (disposed || socket?.readyState !== WebSocket.OPEN) {
+			return;
+		}
+
+		const delayMs =
+			burstRemaining > 0
+				? CLOCK_SYNC_BURST_INTERVAL_MS
+				: CLOCK_SYNC_STEADY_INTERVAL_MS;
+
+		heartbeatTimer = setTimeout(() => {
+			heartbeatTimer = null;
+			if (disposed || socket?.readyState !== WebSocket.OPEN) {
+				return;
+			}
+			if (burstRemaining > 0) {
+				burstRemaining -= 1;
+			}
+			sendHeartbeatPing();
+			scheduleNextHeartbeat();
+		}, delayMs);
+	}
+
+	function startHeartbeatBurst(): void {
+		if (disposed || socket?.readyState !== WebSocket.OPEN) {
+			return;
+		}
+		burstRemaining = Math.max(0, CLOCK_SYNC_BURST_COUNT - 1);
+		sendHeartbeatPing();
+		scheduleNextHeartbeat();
+	}
 
 	function emitStatusIfChanged(): void {
 		if (
@@ -148,10 +276,25 @@ export function createWebSocketConnection(
 			return;
 		}
 
+		const recvMs = getNowMs();
 		const payload = new Uint8Array(evt.data);
 		try {
 			const decoded = fromBinary(WebsocketEventSchema, payload);
 			if (decoded.eventId === EventID.EVENT_HEARTBEAT) {
+				if (decoded.eventData.case === "heartbeat") {
+					const pingId = bytesToHex(decoded.uuid);
+					const clientSendMs = pendingPings.get(pingId);
+					if (clientSendMs !== undefined) {
+						pendingPings.delete(pingId);
+						const snapshot = clockEstimator.addSample({
+							clientSendMs,
+							serverRecvMs: decoded.eventData.value.serverRecvMs,
+							serverSendMs: decoded.eventData.value.serverSendMs,
+							clientRecvMs: recvMs,
+						});
+						emitClockSync(snapshot);
+					}
+				}
 				return;
 			}
 		} catch (error) {
@@ -181,6 +324,8 @@ export function createWebSocketConnection(
 			reconnectAttempt = 0;
 			connectionState = WebSocketConnectionState.CONNECTED;
 			emitStatusIfChanged();
+			resetClockSync();
+			startHeartbeatBurst();
 		};
 
 		ws.onmessage = (evt: MessageEvent<unknown>) => {
@@ -196,6 +341,7 @@ export function createWebSocketConnection(
 			}
 			detachSocket(ws);
 			socket = null;
+			resetClockSync();
 
 			if (targetMode === WebSocketMode.OFF) {
 				connectionState = WebSocketConnectionState.DISCONNECTED;
@@ -238,6 +384,7 @@ export function createWebSocketConnection(
 
 		targetMode = nextMode;
 		clearReconnectTimer();
+		resetClockSync();
 		reconnectAttempt = 0;
 		closeCurrentSocket("Closing client websocket");
 
@@ -269,6 +416,32 @@ export function createWebSocketConnection(
 		};
 	}
 
+	function getClockSyncSnapshot(): ClockSyncSnapshot {
+		return clockEstimator.getSnapshot(getNowMs());
+	}
+
+	function triggerClockResync(): void {
+		if (disposed || socket?.readyState !== WebSocket.OPEN) {
+			return;
+		}
+
+		const nowMs = getNowMs();
+		if (nowMs - lastResyncAtMs < RESYNC_DEBOUNCE_MS) {
+			return;
+		}
+		lastResyncAtMs = nowMs;
+
+		const current = clockEstimator.getSnapshot(nowMs);
+		if (
+			current.lastSampleAtMs !== null &&
+			nowMs - current.lastSampleAtMs > CLOCK_SYNC_STALE_MS
+		) {
+			emitClockSync(clockEstimator.reset());
+		}
+
+		startHeartbeatBurst();
+	}
+
 	function dispose(): void {
 		if (disposed) {
 			return;
@@ -276,6 +449,7 @@ export function createWebSocketConnection(
 		disposed = true;
 		targetMode = WebSocketMode.OFF;
 		clearReconnectTimer();
+		resetClockSync();
 		closeCurrentSocket("Disposing client websocket");
 		connectionState = WebSocketConnectionState.DISCONNECTED;
 		emitStatusIfChanged();
@@ -285,6 +459,8 @@ export function createWebSocketConnection(
 		setMode,
 		send,
 		getStatus,
+		getClockSyncSnapshot,
+		triggerClockResync,
 		dispose,
 	};
 }

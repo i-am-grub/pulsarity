@@ -2,6 +2,7 @@
 
 // SharedWorker entry point managing a single WebSocket connection across tabs.
 
+import type { ClockSyncSnapshot } from "./clockSync";
 import { createWebSocketConnection } from "./connection";
 import {
 	assertNever,
@@ -20,11 +21,13 @@ interface PortState {
 	tabId: string | null;
 	lockWatched: boolean;
 	missedPongs: number;
+	audioEligible: boolean;
 }
 
 const ctx = self as unknown as SharedWorkerGlobalScope;
 const ports = new Map<MessagePort, PortState>();
 let pingTimer: ReturnType<typeof setInterval> | null = null;
+let audioLeaderPort: MessagePort | null = null;
 
 function stopPingLoop(): void {
 	if (pingTimer !== null) {
@@ -66,6 +69,40 @@ function broadcast(message: WorkerToClientMessage): void {
 	}
 }
 
+function buildClockSyncMessage(
+	snapshot: ClockSyncSnapshot,
+): WorkerToClientMessage {
+	return {
+		action: "clock_sync",
+		isSynced: snapshot.isSynced,
+		rttMs: snapshot.rttMs,
+		minRttMs: snapshot.minRttMs,
+		jitterMs: snapshot.jitterMs,
+		sampleCount: snapshot.sampleCount,
+		serverNowMs:
+			snapshot.offsetMs !== null ? performance.now() + snapshot.offsetMs : null,
+	};
+}
+
+function electAudioLeader(): void {
+	if (audioLeaderPort !== null) {
+		const leaderState = ports.get(audioLeaderPort);
+		if (leaderState?.audioEligible) {
+			return;
+		}
+		postToPort(audioLeaderPort, { action: "audio_leader", isLeader: false });
+		audioLeaderPort = null;
+	}
+
+	for (const [port, state] of ports.entries()) {
+		if (state.audioEligible) {
+			audioLeaderPort = port;
+			postToPort(port, { action: "audio_leader", isLeader: true });
+			return;
+		}
+	}
+}
+
 const connection = createWebSocketConnection({
 	onStatusChange(status) {
 		broadcast({
@@ -86,6 +123,9 @@ const connection = createWebSocketConnection({
 		}
 		broadcast({ action: "permissions_revoked" });
 	},
+	onClockSyncChange(snapshot) {
+		broadcast(buildClockSyncMessage(snapshot));
+	},
 });
 
 function syncEffectiveMode(): void {
@@ -100,6 +140,10 @@ function removePort(port: MessagePort): void {
 	if (!ports.has(port)) {
 		return;
 	}
+	const wasLeader = port === audioLeaderPort;
+	if (wasLeader) {
+		audioLeaderPort = null;
+	}
 	ports.delete(port);
 	port.onmessage = null;
 	port.close();
@@ -111,6 +155,9 @@ function removePort(port: MessagePort): void {
 		return;
 	}
 
+	if (wasLeader) {
+		electAudioLeader();
+	}
 	syncEffectiveMode();
 }
 
@@ -163,6 +210,13 @@ function handleClientMessage(
 		case "pong":
 			state.missedPongs = 0;
 			break;
+		case "wake":
+			connection.triggerClockResync();
+			break;
+		case "audio_eligible":
+			state.audioEligible = message.eligible;
+			electAudioLeader();
+			break;
 		case "disconnect":
 			removePort(port);
 			break;
@@ -182,6 +236,7 @@ ctx.onconnect = (event: MessageEvent) => {
 		tabId: null,
 		lockWatched: false,
 		missedPongs: 0,
+		audioEligible: false,
 	});
 	ensurePingLoop();
 
@@ -196,4 +251,6 @@ ctx.onconnect = (event: MessageEvent) => {
 		wsMode: status.mode,
 		connectionState: status.connectionState,
 	});
+	postToPort(port, buildClockSyncMessage(connection.getClockSyncSnapshot()));
+	postToPort(port, { action: "audio_leader", isLeader: false });
 };
