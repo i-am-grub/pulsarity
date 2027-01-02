@@ -82,6 +82,37 @@ def test_api_events_rejects_sync_callbacks() -> None:
         api_events.register_as_callback(EventID.EVENT_STARTUP)(sync_cb)  # ty: ignore[invalid-argument-type]
 
 
+async def test_api_events_priority_ordering_and_validation() -> None:
+    """api.events priority runs CRITICAL before NORMAL and rejects invalid tiers."""
+    order: list[str] = []
+
+    @api_events.register_as_callback(
+        EventID.EVENT_STARTUP,
+        priority=api_events.CallbackPriority.NORMAL,
+    )
+    async def normal_cb(_data: dict[str, object]) -> None:
+        order.append("normal")
+
+    async def critical_cb(_data: dict[str, object]) -> None:
+        order.append("critical")
+
+    api_events.register_event_callback(
+        critical_cb,
+        EventID.EVENT_STARTUP,
+        priority=api_events.CallbackPriority.CRITICAL,
+    )
+
+    with pytest.raises(TypeError, match="CallbackPriority"):
+        api_events.register_event_callback(
+            normal_cb,
+            EventID.EVENT_SHUTDOWN,
+            priority="critical",  # ty: ignore[invalid-argument-type]
+        )
+
+    await ctx.event_broker.trigger(server_events.ServerStartup())
+    assert order == ["critical", "normal"]
+
+
 def test_api_fields_reexports_public_contract_without_core_internals() -> None:
     """pulsarity.api.fields exports every symbol in __all__ and hides internals."""
     expected = (
@@ -234,6 +265,7 @@ def test_api_ruleset_reexports_public_contract_without_core_internals() -> None:
 def test_api_events_reexports_public_contract_without_core_internals() -> None:
     """pulsarity.api.events exports every symbol in __all__ and hides internals."""
     expected = (
+        "CallbackPriority",
         "EventID",
         "register_as_callback",
         "register_event_callback",

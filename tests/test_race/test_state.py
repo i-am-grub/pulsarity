@@ -10,6 +10,7 @@ import pytest
 import pytest_asyncio
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
+from pulsarity._core.events import CallbackPriority
 from pulsarity._core.race._state import RaceStateManager, RaceStatus
 from pulsarity._core.race.ruleset import RulesetCustomFields, SafeRaceFormat
 
@@ -499,3 +500,282 @@ async def test_get_race_start_time_raises_before_racing_and_returns_timestamp(
     await asyncio.wait_for(started.wait(), timeout=1.0)
     assert state_manager.get_race_start_time() > 0.0
     assert state_manager.get_race_time() >= 0.0
+
+
+def _register_state_probe(
+    event_id: EventID,
+    priority: CallbackPriority,
+    reader: Callable[[], tuple[RaceStatus, float]],
+    observed: dict[str, tuple[RaceStatus, float]],
+    key: str,
+) -> asyncio.Event:
+    """Register a callback that records ``reader()`` and sets an Event."""
+    done = asyncio.Event()
+
+    async def _probe(_data: object) -> None:
+        observed[key] = reader()
+        done.set()
+
+    ctx.event_broker.register_event_callback(_probe, event_id, priority=priority)
+    return done
+
+
+@pytest.mark.parametrize(
+    "priority",
+    [
+        pytest.param(CallbackPriority.CRITICAL, id="critical"),
+        pytest.param(CallbackPriority.NORMAL, id="normal"),
+    ],
+)
+async def test_lifecycle_callbacks_observe_post_transition_state_and_timestamps(
+    state_manager: RaceStateManager,
+    fake_loop: _FakeEventLoop,
+    priority: CallbackPriority,
+) -> None:
+    """Both CRITICAL and NORMAL callbacks observe committed state and timestamps."""
+    observed: dict[str, tuple[RaceStatus, float]] = {}
+    stage_done = _register_state_probe(
+        EventID.EVENT_RACE_STAGE,
+        priority,
+        lambda: (state_manager.status, state_manager.get_race_time()),
+        observed,
+        "stage",
+    )
+    start_done = _register_state_probe(
+        EventID.EVENT_RACE_START,
+        priority,
+        lambda: (state_manager.status, state_manager.get_race_start_time()),
+        observed,
+        "start",
+    )
+    finish_done = _register_state_probe(
+        EventID.EVENT_RACE_FINISH,
+        priority,
+        lambda: (state_manager.status, state_manager.get_race_finish_time()),
+        observed,
+        "finish",
+    )
+    stop_done = _register_state_probe(
+        EventID.EVENT_RACE_STOP,
+        priority,
+        lambda: (state_manager.status, state_manager.get_race_stop_time()),
+        observed,
+        "stop",
+    )
+    pause_done = _register_state_probe(
+        EventID.EVENT_RACE_PAUSE,
+        priority,
+        lambda: (state_manager.status, state_manager.get_race_time()),
+        observed,
+        "pause",
+    )
+    resume_done = _register_state_probe(
+        EventID.EVENT_RACE_RESUME,
+        priority,
+        lambda: (state_manager.status, state_manager.get_race_time()),
+        observed,
+        "resume",
+    )
+
+    state_manager.schedule_race(
+        _make_format(stage_time_sec=1, race_time_sec=2, overtime_sec=1),
+        assigned_start=fake_loop.time() + 0.05,
+    )
+
+    await fake_loop.advance_by(0.05)
+    await asyncio.wait_for(stage_done.wait(), timeout=1.0)
+    assert observed["stage"] == (RaceStatus.STAGING, 0.0)
+
+    await fake_loop.advance_by(1.0)
+    await asyncio.wait_for(start_done.wait(), timeout=1.0)
+    assert observed["start"][0] is RaceStatus.RACING
+    assert observed["start"][1] > 0.0
+
+    state_manager.pause_race()
+    await asyncio.wait_for(pause_done.wait(), timeout=1.0)
+    assert observed["pause"][0] is RaceStatus.PAUSED
+
+    state_manager.resume_race()
+    await asyncio.wait_for(resume_done.wait(), timeout=1.0)
+    assert observed["resume"][0] is RaceStatus.RACING
+
+    await fake_loop.advance_by(2.0)
+    await asyncio.wait_for(finish_done.wait(), timeout=1.0)
+    assert observed["finish"][0] is RaceStatus.OVERTIME
+    assert observed["finish"][1] >= observed["start"][1]
+
+    await fake_loop.advance_by(1.0)
+    await asyncio.wait_for(stop_done.wait(), timeout=1.0)
+    assert observed["stop"][0] is RaceStatus.STOPPED
+    assert observed["stop"][1] >= observed["finish"][1]
+
+
+@pytest.mark.parametrize(
+    "priority",
+    [
+        pytest.param(CallbackPriority.CRITICAL, id="critical"),
+        pytest.param(CallbackPriority.NORMAL, id="normal"),
+    ],
+)
+async def test_finish_without_overtime_callbacks_observe_stopped_and_finish_time(
+    state_manager: RaceStateManager,
+    fake_loop: _FakeEventLoop,
+    priority: CallbackPriority,
+) -> None:
+    """When overtime_sec=0, EVENT_RACE_FINISH callbacks see STOPPED and finish time."""
+    finish_state: tuple[RaceStatus, float] | None = None
+    stop_state: tuple[RaceStatus, float] | None = None
+    finish_done = asyncio.Event()
+    stop_done = asyncio.Event()
+
+    async def on_finish(_data: object) -> None:
+        nonlocal finish_state
+        finish_state = (state_manager.status, state_manager.get_race_finish_time())
+        finish_done.set()
+
+    async def on_stop(_data: object) -> None:
+        nonlocal stop_state
+        stop_state = (state_manager.status, state_manager.get_race_stop_time())
+        stop_done.set()
+
+    ctx.event_broker.register_event_callback(
+        on_finish, EventID.EVENT_RACE_FINISH, priority=priority
+    )
+    ctx.event_broker.register_event_callback(
+        on_stop, EventID.EVENT_RACE_STOP, priority=priority
+    )
+
+    state_manager.schedule_race(
+        _make_format(stage_time_sec=0, race_time_sec=1, overtime_sec=0),
+        assigned_start=fake_loop.time() + 0.01,
+    )
+
+    await fake_loop.advance_by(1.01)
+    await asyncio.wait_for(finish_done.wait(), timeout=1.0)
+    await asyncio.wait_for(stop_done.wait(), timeout=1.0)
+
+    assert finish_state is not None
+    assert finish_state[0] is RaceStatus.STOPPED
+    assert finish_state[0].is_finished is True
+    assert finish_state[1] >= state_manager.get_race_start_time()
+    assert stop_state is not None
+    assert stop_state[0] is RaceStatus.STOPPED
+
+
+@pytest.mark.parametrize(
+    ("trigger_from", "expected_finish_fired"),
+    [
+        pytest.param("racing", True, id="stop-from-racing"),
+        pytest.param("overtime", False, id="stop-from-overtime"),
+        pytest.param("paused-racing", True, id="stop-from-paused-racing"),
+    ],
+)
+async def test_manual_stop_race_callbacks_observe_stopped_status(
+    state_manager: RaceStateManager,
+    fake_loop: _FakeEventLoop,
+    trigger_from: str,
+    expected_finish_fired: bool,
+) -> None:
+    """Manual stop_race() commits STOPPED before dispatching finish/stop events."""
+    observed: list[tuple[str, RaceStatus]] = []
+    stop_done = asyncio.Event()
+
+    async def on_finish(_data: object) -> None:
+        observed.append(("finish", state_manager.status))
+
+    async def on_stop(_data: object) -> None:
+        observed.append(("stop", state_manager.status))
+        stop_done.set()
+
+    state_manager.schedule_race(
+        _make_format(stage_time_sec=0, race_time_sec=2, overtime_sec=2),
+        assigned_start=fake_loop.time() + 0.01,
+    )
+    await fake_loop.advance_by(0.01)
+
+    if trigger_from == "overtime":
+        await fake_loop.advance_by(2.0)
+    elif trigger_from == "paused-racing":
+        state_manager.pause_race()
+
+    # Register after reaching the target state so earlier transitions do not fire these.
+    ctx.event_broker.register_event_callback(
+        on_finish, EventID.EVENT_RACE_FINISH, priority=CallbackPriority.CRITICAL
+    )
+    ctx.event_broker.register_event_callback(
+        on_stop, EventID.EVENT_RACE_STOP, priority=CallbackPriority.CRITICAL
+    )
+
+    state_manager.stop_race()
+    await asyncio.wait_for(stop_done.wait(), timeout=1.0)
+
+    expected = [("stop", RaceStatus.STOPPED)]
+    if expected_finish_fired:
+        expected.insert(0, ("finish", RaceStatus.STOPPED))
+    assert observed == expected
+
+
+async def test_reentrant_critical_callback_can_stop_from_stage_and_start(
+    state_manager: RaceStateManager,
+    fake_loop: _FakeEventLoop,
+) -> None:
+    """CRITICAL callbacks can call stop_race() re-entrantly and cancel timers."""
+    started = False
+
+    async def stop_on_stage(_data: object) -> None:
+        state_manager.stop_race()
+
+    async def mark_start(_data: object) -> None:
+        nonlocal started
+        started = True
+
+    ctx.event_broker.register_event_callback(
+        stop_on_stage, EventID.EVENT_RACE_STAGE, priority=CallbackPriority.CRITICAL
+    )
+    ctx.event_broker.register_event_callback(
+        mark_start, EventID.EVENT_RACE_START, priority=CallbackPriority.CRITICAL
+    )
+
+    state_manager.schedule_race(
+        _make_format(stage_time_sec=1, race_time_sec=2, overtime_sec=1),
+        assigned_start=fake_loop.time() + 0.05,
+    )
+    await fake_loop.advance_by(0.05)
+    assert state_manager.status is RaceStatus.READY
+
+    # Advancing past stage_time_sec must not fire _start (timer was cancelled).
+    await fake_loop.advance_by(2.0)
+    assert state_manager.status is RaceStatus.READY
+    assert started is False
+
+    # Now test re-entrant stop_race() inside EVENT_RACE_START.
+    ctx.event_broker.unregister_event_callback(stop_on_stage, EventID.EVENT_RACE_STAGE)
+    finished = False
+
+    async def stop_on_start(_data: object) -> None:
+        assert state_manager.status is RaceStatus.RACING
+        state_manager.stop_race()
+
+    async def mark_finish(_data: object) -> None:
+        nonlocal finished
+        finished = True
+
+    ctx.event_broker.register_event_callback(
+        stop_on_start, EventID.EVENT_RACE_START, priority=CallbackPriority.CRITICAL
+    )
+    ctx.event_broker.register_event_callback(
+        mark_finish, EventID.EVENT_RACE_FINISH, priority=CallbackPriority.CRITICAL
+    )
+
+    state_manager.schedule_race(
+        _make_format(stage_time_sec=0, race_time_sec=1, overtime_sec=1),
+        assigned_start=fake_loop.time() + 0.01,
+    )
+    await fake_loop.advance_by(0.01)
+    assert state_manager.status is RaceStatus.STOPPED
+    assert finished is True
+
+    # Advancing past race_time_sec must not fire _finish again.
+    finished = False
+    await fake_loop.advance_by(2.0)
+    assert finished is False

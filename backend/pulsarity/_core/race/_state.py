@@ -248,15 +248,15 @@ class RaceStateManager:
             logger.info("Stopped race before start. Race manager reset")
 
         elif self.status is RaceStatus.RACING:
+            self._set_status(RaceStatus.STOPPED)
+            logger.info("Race stopped")
             ctx.event_broker.trigger_background(server_evts.RaceFinish())
             ctx.event_broker.trigger_background(server_evts.RaceStop())
-            self._set_status(RaceStatus.STOPPED)
-            logger.info("Race stopped")
 
         elif self.status is RaceStatus.OVERTIME:
-            ctx.event_broker.trigger_background(server_evts.RaceStop())
             self._set_status(RaceStatus.STOPPED)
             logger.info("Race stopped")
+            ctx.event_broker.trigger_background(server_evts.RaceStop())
 
         elif self.status is RaceStatus.PAUSED:
             for record in reversed(self._race_records):
@@ -266,25 +266,25 @@ class RaceStateManager:
                 msg = "Underway status not found in paused race records"
                 raise RuntimeError(msg)
 
-            if record.status is RaceStatus.RACING:
-                ctx.event_broker.trigger_background(server_evts.RaceFinish())
-                ctx.event_broker.trigger_background(server_evts.RaceStop())
-            else:
-                ctx.event_broker.trigger_background(server_evts.RaceStop())
-
+            was_racing = record.status is RaceStatus.RACING
             self._set_status(RaceStatus.STOPPED)
             logger.info("Race stopped")
+
+            if was_racing:
+                ctx.event_broker.trigger_background(server_evts.RaceFinish())
+
+            ctx.event_broker.trigger_background(server_evts.RaceStop())
 
     def pause_race(self) -> None:
         """Pause the race."""
         if self.status.is_underway:
-            ctx.event_broker.trigger_background(server_evts.RacePause())
-            self._set_status(RaceStatus.PAUSED)
-            logger.info("Race paused")
-
             if self._program_handle is not None:
                 self._program_handle.cancel()
                 self._program_handle = None
+
+            self._set_status(RaceStatus.PAUSED)
+            logger.info("Race paused")
+            ctx.event_broker.trigger_background(server_evts.RacePause())
 
     def resume_race(self) -> None:
         """Resme the race."""
@@ -336,11 +336,10 @@ class RaceStateManager:
         Args:
             start_time: The time to start to schedule race start
         """
-        ctx.event_broker.trigger_background(server_evts.RaceStage())
         self._set_status(RaceStatus.STAGING)
-        logger.info("Race scheduled for %d", start_time)
-
         self._program_handle = ctx.evt_loop.call_at(start_time, self._start)
+        logger.info("Race scheduled for %d", start_time)
+        ctx.event_broker.trigger_background(server_evts.RaceStage())
 
     def _start(self) -> None:
         """Put the system into race mode. Schedules the next state if applicable.
@@ -352,9 +351,7 @@ class RaceStateManager:
             msg = "Can not start a race with an unset schedule"
             raise RuntimeError(msg)
 
-        ctx.event_broker.trigger_background(server_evts.RaceStart())
         self._set_status(RaceStatus.RACING)
-        logger.info("Race started")
 
         if not self._format.unlimited_time:
             self._program_handle = ctx.evt_loop.call_later(
@@ -364,6 +361,9 @@ class RaceStateManager:
 
         else:
             self._program_handle = None
+
+        logger.info("Race started")
+        ctx.event_broker.trigger_background(server_evts.RaceStart())
 
     def _finish(self) -> None:
         """Put the system into overtime mode.
@@ -377,31 +377,34 @@ class RaceStateManager:
             msg = "Can not finish a race with an unset schedule"
             raise RuntimeError(msg)
 
-        ctx.event_broker.trigger_background(server_evts.RaceFinish())
-
         if self._format.overtime_sec > 0:
             self._program_handle = ctx.evt_loop.call_later(
                 self._format.overtime_sec,
                 self._stop,
             )
-
             self._set_status(RaceStatus.OVERTIME)
             logger.info("Entering race overtime")
+            ctx.event_broker.trigger_background(server_evts.RaceFinish())
 
         elif self._format.overtime_sec == 0:
-            self._stop()
+            self._set_status(RaceStatus.STOPPED)
+            self._program_handle = None
+            logger.info("Race stopped")
+            ctx.event_broker.trigger_background(server_evts.RaceFinish())
+            ctx.event_broker.trigger_background(server_evts.RaceStop())
 
         else:
             self._program_handle = None
             self._set_status(RaceStatus.OVERTIME)
             logger.info("Entering unlimited race overtime")
+            ctx.event_broker.trigger_background(server_evts.RaceFinish())
 
     def _stop(self) -> None:
         """Put the system into race stop mode."""
-        ctx.event_broker.trigger_background(server_evts.RaceStop())
         self._set_status(RaceStatus.STOPPED)
         self._program_handle = None
         logger.info("Race stopped")
+        ctx.event_broker.trigger_background(server_evts.RaceStop())
 
     def reset(self) -> None:
         """Reset the manager for the next race."""

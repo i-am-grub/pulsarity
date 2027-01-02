@@ -7,9 +7,14 @@ from pulsarity._core.events._base import (
     client_evt_registry,
     server_evt_registry,
 )
-from pulsarity._core.events.broker import EventBroker, SlowSubscriberError
+from pulsarity._core.events.broker import (
+    CallbackPriority,
+    EventBroker,
+    SlowSubscriberError,
+)
 
 __all__ = (
+    "CallbackPriority",
     "EventBroker",
     "EvtPriority",
     "SlowSubscriberError",

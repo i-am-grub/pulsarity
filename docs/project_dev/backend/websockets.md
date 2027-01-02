@@ -194,15 +194,19 @@ Registered handlers in `backend/pulsarity/_core/events/client.py`:
         subscribers whose optional `scopes` authorize `data`.
     -   `trigger(data, *, timeout=5.0)` / `trigger_background(data)`: Publishes
         to WebSocket subscribers **and** runs registered `async def` callbacks
-        concurrently inside an `asyncio.TaskGroup`, each receiving an isolated
-        shallow copy of `data.to_callback_data()` merged with `default_kwargs`.
-        `trigger()` enforces a per-callback timeout (defaulting to `5.0`
-        seconds) so a hung callback does not wedge startup, shutdown, or sibling
-        callbacks. Plugins register callbacks via `pulsarity.api.events`
-        (`register_event_callback`, `register_as_callback`,
-        `unregister_event_callback`); synchronous callbacks are rejected with
-        `TypeError`, and duplicate `(callback, event)` registrations raise
-        `ValueError`.
+        in two priority tiers (`CallbackPriority.CRITICAL` concurrently to
+        completion before `CallbackPriority.NORMAL` starts), each receiving an
+        isolated shallow copy of `data.to_callback_data()` merged with
+        `default_kwargs`. In `trigger_background()`, `CRITICAL` callbacks start
+        eagerly (`eager_start=True`) and are bounded by `critical_timeout`
+        (default `1.0` second) so a hung critical callback cannot starve
+        `NORMAL` callbacks. `trigger()` applies its per-callback `timeout`
+        (defaulting to `5.0` seconds) to both tiers. Plugins register callbacks
+        via `pulsarity.api.events` (`CallbackPriority`,
+        `register_event_callback`, `register_as_callback`,
+        `unregister_event_callback`); synchronous callbacks and invalid
+        priorities are rejected with `TypeError`, and duplicate
+        `(callback, event)` registrations raise `ValueError`.
 
 Server event classes in `backend/pulsarity/_core/events/server.py`:
 

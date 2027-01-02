@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING, Any, TypedDict
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID
-from pulsarity._core.events.broker import EventBroker, SlowSubscriberError
+from pulsarity._core.events.broker import (
+    CallbackPriority,
+    EventBroker,
+    SlowSubscriberError,
+)
 from pulsarity._core.events.server import (
     PilotAdd,
     RaceStop,
@@ -547,3 +551,296 @@ async def test_unauthorized_events_do_not_fill_queue_or_disconnect_subscriber(
 
         assert caplog.text == ""
         assert await asyncio.wait_for(anext(stream), timeout=1.0) is allowed_evt
+
+
+async def test_critical_callbacks_complete_before_normal_callbacks_start() -> None:
+    """CRITICAL callbacks finish completely before any NORMAL callback starts."""
+    order: list[str] = []
+    critical_gate = asyncio.Event()
+    normal_done = asyncio.Event()
+
+    async def normal_cb(_data: dict[str, Any]) -> None:
+        order.append("normal")
+        normal_done.set()
+
+    async def critical_cb(_data: dict[str, Any]) -> None:
+        order.append("critical-start")
+        await critical_gate.wait()
+        order.append("critical-end")
+
+    # Register normal first to prove priority overrides registration order.
+    ctx.event_broker.register_event_callback(
+        normal_cb,
+        EventID.EVENT_STARTUP,
+        priority=CallbackPriority.NORMAL,
+    )
+    ctx.event_broker.register_event_callback(
+        critical_cb,
+        EventID.EVENT_STARTUP,
+        priority=CallbackPriority.CRITICAL,
+    )
+
+    trigger_task = asyncio.create_task(ctx.event_broker.trigger(ServerStartup()))
+    await asyncio.sleep(0)
+    assert order == ["critical-start"]
+    assert not normal_done.is_set()
+
+    critical_gate.set()
+    await asyncio.wait_for(trigger_task, timeout=1.0)
+    assert order == ["critical-start", "critical-end", "normal"]
+
+    # Verify the same strict barrier in trigger_background().
+    order.clear()
+    critical_gate.clear()
+    normal_done.clear()
+
+    ctx.event_broker.trigger_background(ServerStartup())
+    assert order == ["critical-start"]
+    await asyncio.sleep(0)
+    assert order == ["critical-start"]
+    assert not normal_done.is_set()
+
+    critical_gate.set()
+    await asyncio.wait_for(normal_done.wait(), timeout=1.0)
+    assert order == ["critical-start", "critical-end", "normal"]
+
+
+async def test_critical_and_normal_tiers_run_concurrently_within_tier() -> None:
+    """Callbacks within the same priority tier execute concurrently."""
+    crit_a = asyncio.Event()
+    crit_b = asyncio.Event()
+    norm_a = asyncio.Event()
+    norm_b = asyncio.Event()
+
+    async def critical_first(_data: dict[str, Any]) -> None:
+        crit_a.set()
+        await crit_b.wait()
+
+    async def critical_second(_data: dict[str, Any]) -> None:
+        crit_b.set()
+        await crit_a.wait()
+
+    async def normal_first(_data: dict[str, Any]) -> None:
+        assert crit_a.is_set()
+        assert crit_b.is_set()
+        norm_a.set()
+        await norm_b.wait()
+
+    async def normal_second(_data: dict[str, Any]) -> None:
+        assert crit_a.is_set()
+        assert crit_b.is_set()
+        norm_b.set()
+        await norm_a.wait()
+
+    ctx.event_broker.register_event_callback(
+        critical_first, EventID.EVENT_STARTUP, priority=CallbackPriority.CRITICAL
+    )
+    ctx.event_broker.register_event_callback(
+        critical_second, EventID.EVENT_STARTUP, priority=CallbackPriority.CRITICAL
+    )
+    ctx.event_broker.register_event_callback(
+        normal_first, EventID.EVENT_STARTUP, priority=CallbackPriority.NORMAL
+    )
+    ctx.event_broker.register_event_callback(
+        normal_second, EventID.EVENT_STARTUP, priority=CallbackPriority.NORMAL
+    )
+
+    await asyncio.wait_for(ctx.event_broker.trigger(ServerStartup()), timeout=1.0)
+
+    assert crit_a.is_set()
+    assert crit_b.is_set()
+    assert norm_a.is_set()
+    assert norm_b.is_set()
+
+
+async def test_trigger_background_runs_critical_eagerly_and_defers_normal() -> None:
+    """Non-suspending CRITICAL callbacks run immediately; NORMAL stays deferred."""
+    ran: list[str] = []
+    normal_done = asyncio.Event()
+
+    async def critical_cb(_data: dict[str, Any]) -> None:
+        ran.append("critical")
+
+    async def normal_cb(_data: dict[str, Any]) -> None:
+        ran.append("normal")
+        normal_done.set()
+
+    ctx.event_broker.register_event_callback(
+        normal_cb, EventID.EVENT_STARTUP, priority=CallbackPriority.NORMAL
+    )
+    ctx.event_broker.register_event_callback(
+        critical_cb, EventID.EVENT_STARTUP, priority=CallbackPriority.CRITICAL
+    )
+
+    ctx.event_broker.trigger_background(ServerStartup())
+
+    # Eager dispatch runs CRITICAL synchronously before trigger_background returns,
+    # while NORMAL remains deferred until the event loop ticks.
+    assert ran == ["critical"]
+    await asyncio.wait_for(normal_done.wait(), timeout=1.0)
+    assert ran == ["critical", "normal"]
+
+
+async def test_critical_callback_errors_do_not_block_siblings_or_normal(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Exceptions and internal TimeoutErrors in CRITICAL do not block NORMAL."""
+    critical_sibling_ran = False
+    normal_done = asyncio.Event()
+
+    async def failing_critical(_data: dict[str, Any]) -> None:
+        msg = "critical boom"
+        raise ValueError(msg)
+
+    async def timeout_critical(_data: dict[str, Any]) -> None:
+        msg = "inner timeout"
+        raise TimeoutError(msg)
+
+    async def healthy_critical(_data: dict[str, Any]) -> None:
+        nonlocal critical_sibling_ran
+        critical_sibling_ran = True
+
+    async def healthy_normal(_data: dict[str, Any]) -> None:
+        normal_done.set()
+
+    ctx.event_broker.register_event_callback(
+        failing_critical, EventID.EVENT_STARTUP, priority=CallbackPriority.CRITICAL
+    )
+    ctx.event_broker.register_event_callback(
+        timeout_critical, EventID.EVENT_STARTUP, priority=CallbackPriority.CRITICAL
+    )
+    ctx.event_broker.register_event_callback(
+        healthy_critical, EventID.EVENT_STARTUP, priority=CallbackPriority.CRITICAL
+    )
+    ctx.event_broker.register_event_callback(
+        healthy_normal, EventID.EVENT_STARTUP, priority=CallbackPriority.NORMAL
+    )
+
+    with caplog.at_level(logging.ERROR):
+        ctx.event_broker.trigger_background(ServerStartup())
+        await asyncio.wait_for(normal_done.wait(), timeout=1.0)
+
+    assert critical_sibling_ran is True
+    assert normal_done.is_set()
+    assert "Encountered error running" in caplog.text
+    assert "Timed out running" not in caplog.text
+
+
+async def test_trigger_background_critical_timeout_unblocks_normal(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hung CRITICAL callback times out in trigger_background and unblocks NORMAL."""
+    broker = EventBroker(critical_timeout=0.05)
+    never = asyncio.Event()
+    critical_cancelled = False
+    normal_done = asyncio.Event()
+
+    async def hung_critical(_data: dict[str, Any]) -> None:
+        nonlocal critical_cancelled
+        try:
+            await never.wait()
+        except asyncio.CancelledError:
+            critical_cancelled = True
+            raise
+
+    async def normal_cb(_data: dict[str, Any]) -> None:
+        normal_done.set()
+
+    broker.register_event_callback(
+        hung_critical, EventID.EVENT_STARTUP, priority=CallbackPriority.CRITICAL
+    )
+    broker.register_event_callback(
+        normal_cb, EventID.EVENT_STARTUP, priority=CallbackPriority.NORMAL
+    )
+
+    with caplog.at_level(logging.WARNING):
+        broker.trigger_background(ServerStartup())
+        await asyncio.wait_for(normal_done.wait(), timeout=1.0)
+
+    assert critical_cancelled is True
+    assert normal_done.is_set()
+    assert "Timed out running" in caplog.text
+
+
+async def test_trigger_respects_explicit_timeout_for_critical_tier() -> None:
+    """trigger() uses its own timeout (including None) for CRITICAL callbacks."""
+    broker = EventBroker(critical_timeout=0.01)
+    release = asyncio.Event()
+    critical_done = False
+
+    async def slow_critical(_data: dict[str, Any]) -> None:
+        nonlocal critical_done
+        await release.wait()
+        critical_done = True
+
+    broker.register_event_callback(
+        slow_critical, EventID.EVENT_STARTUP, priority=CallbackPriority.CRITICAL
+    )
+
+    task = asyncio.create_task(broker.trigger(ServerStartup(), timeout=None))
+    # Yield long enough to exceed broker._critical_timeout (0.01s) without cancelling.
+    await asyncio.sleep(0.03)
+    assert not task.done()
+
+    release.set()
+    await asyncio.wait_for(task, timeout=1.0)
+    assert critical_done is True
+
+
+def test_register_priority_validation_and_duplicate_rejection() -> None:
+    """register_event_callback validates priority and rejects cross-tier dupes."""
+
+    async def cb(_data: dict[str, Any]) -> None:
+        pass
+
+    with pytest.raises(TypeError, match="CallbackPriority"):
+        ctx.event_broker.register_event_callback(
+            cb,
+            EventID.EVENT_STARTUP,
+            priority="critical",  # ty: ignore[invalid-argument-type]
+        )
+
+    ctx.event_broker.register_event_callback(
+        cb, EventID.EVENT_STARTUP, priority=CallbackPriority.CRITICAL
+    )
+
+    with pytest.raises(ValueError, match="already registered"):
+        ctx.event_broker.register_event_callback(
+            cb, EventID.EVENT_STARTUP, priority=CallbackPriority.NORMAL
+        )
+
+
+async def test_unregister_critical_callback() -> None:
+    """unregister_event_callback removes CRITICAL callbacks cleanly."""
+    called = False
+
+    async def critical_cb(_data: dict[str, Any]) -> None:
+        nonlocal called
+        called = True
+
+    ctx.event_broker.register_event_callback(
+        critical_cb, EventID.EVENT_STARTUP, priority=CallbackPriority.CRITICAL
+    )
+    ctx.event_broker.unregister_event_callback(critical_cb, EventID.EVENT_STARTUP)
+
+    await ctx.event_broker.trigger(ServerStartup())
+    assert called is False
+
+
+@pytest.mark.parametrize(
+    ("bad_timeout", "exc_type"),
+    [
+        pytest.param(0, ValueError, id="zero"),
+        pytest.param(-1.0, ValueError, id="negative"),
+        pytest.param(float("nan"), ValueError, id="nan"),
+        pytest.param(float("inf"), ValueError, id="inf"),
+        pytest.param(True, TypeError, id="bool"),
+        pytest.param("1.0", TypeError, id="str"),
+    ],
+)
+def test_event_broker_validates_critical_timeout(
+    bad_timeout: Any, exc_type: type[Exception]
+) -> None:
+    """EventBroker validates critical_timeout as a positive finite number or None."""
+    with pytest.raises(exc_type):
+        EventBroker(critical_timeout=bad_timeout)
