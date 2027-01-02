@@ -70,9 +70,9 @@ stateDiagram-v2
     [*] --> READY
     READY --> SCHEDULED : "schedule_race(format_, assigned_start)"
     SCHEDULED --> STAGING : "_stage() at assigned_start [RaceStage]"
-    SCHEDULED --> READY : "stop_race() (clears records)"
+    SCHEDULED --> READY : "stop_race() (clears records) [RaceStop]"
     STAGING --> RACING : "_start() after stage delay [RaceStart]"
-    STAGING --> READY : "stop_race() (clears records)"
+    STAGING --> READY : "stop_race() (clears records) [RaceStop]"
     RACING --> OVERTIME : "_finish() if overtime_sec != 0 [RaceFinish]"
     RACING --> STOPPED : "_finish() if overtime_sec == 0 [RaceFinish, RaceStop]"
     RACING --> STOPPED : "stop_race() [RaceFinish, RaceStop]"
@@ -103,8 +103,10 @@ stateDiagram-v2
     where `rng` is `secrets.SystemRandom()`. Schedules
     `ctx.evt_loop.call_at(assigned_start, self._stage, start_time)` and sets
     status to `SCHEDULED`.
-2.  **`_stage(start_time)`:** Emits `RaceStage`, sets `STAGING`, and schedules
-    `ctx.evt_loop.call_at(start_time, self._start)`.
+2.  **`_stage(start_time)`:** Sets `STAGING`, schedules
+    `ctx.evt_loop.call_at(start_time, self._start)`, and emits `RaceStage`
+    with `stage_start_ms`, `target_start_ms`, `stage_time_sec`, and
+    `random_stage_delay_ms` (in server monotonic milliseconds).
 3.  **`_start()`:** Emits `RaceStart` and sets `RACING`. If
     `not self._format.unlimited_time`, schedules
     `ctx.evt_loop.call_later(self._format.race_time_sec, self._finish)`. When
@@ -124,7 +126,8 @@ stateDiagram-v2
     from `get_race_time()`, or leaving `_program_handle` unset when
     `unlimited_time` is `True` or `overtime_sec < 0`), and emits `RaceResume`.
 6.  **`stop_race()`:** Cancels `_program_handle`. When `is_preparation`,
-    resets to `READY` and clears `_race_records` without emitting events. In
+    resets to `READY`, clears `_race_records`, and emits `RaceStop` so clients
+    cancel pre-scheduled staging cues. In
     `RACING` (or `PAUSED` from `RACING`), emits `RaceFinish` then `RaceStop`;
     in `OVERTIME` (or `PAUSED` from `OVERTIME`), emits `RaceStop`; transitions
     to `STOPPED`.

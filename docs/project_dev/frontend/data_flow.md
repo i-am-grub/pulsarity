@@ -62,22 +62,29 @@ Real-time server events and client updates flow through `frontend/src/api/ws/`
     `WebSocketConnectionState` (`disconnected`, `connecting`, `connected`,
     `reconnecting`), `ClientToWorkerMessage` / `WorkerToClientMessage`
     discriminated unions, and `resolveEffectiveMode()`.
+-   `clockSync.ts`: Pure NTP-style RTT, jitter (`jitterMs`), and min-RTT median
+    clock-offset estimator (`createClockSyncEstimator`) with staleness expiry and
+    post-sleep step detection.
 -   `connection.ts`: Reusable WebSocket state machine managing `/api/ws/simplex`
     and `/api/ws/duplex`, capped exponential backoff with jitter (1 s to 30 s),
-    clean mode switching, `EVENT_HEARTBEAT` filtering, and handling close code
-    `4403` (`PERMISSIONS_REVOKED`) by resetting to `OFF` and triggering a session
-    re-check instead of reconnecting.
+    clean mode switching, NTP `EVENT_HEARTBEAT` ping bursts (5 pings at 200 ms
+    on connect/reconnect/wake, then 5 s steady-state) and filtering, and handling
+    close code `4403` (`PERMISSIONS_REVOKED`) by resetting to `OFF` and
+    triggering a session re-check instead of reconnecting.
 -   `worker.ts`: `SharedWorker` host that shares a single WebSocket connection
     across browser tabs, resolves the active mode as the highest privilege
-    requested across open tabs (`DUPLEX > SIMPLEX > OFF`), and prunes closed or
-    crashed tabs via explicit `disconnect` messages and the Web Locks API
-    (`navigator.locks`).
+    requested across open tabs (`DUPLEX > SIMPLEX > OFF`), broadcasts anchored
+    `clock_sync` snapshots, elects a single eligible `audio_leader` tab so tones
+    never double-play, and prunes closed or crashed tabs via explicit
+    `disconnect` messages and the Web Locks API (`navigator.locks`).
 -   `client.ts`: Main-thread transport client (imports no Pinia stores). Uses
     `SharedWorker` when available and falls back to an in-tab `connection.ts`
     instance on browsers without `SharedWorker` support. Exposes `readonly`
-    refs (`wsMode`, `wsConnectionState`, `isDuplexConnected`),
-    `setWebsocketMode()`, `sendEventMessage()`, `closeWebsocketConnection()`,
-    and `setEventDispatcher()`.
+    refs (`wsMode`, `wsConnectionState`, `isDuplexConnected`, `clockSyncState`,
+    `isAudioLeader`), `setWebsocketMode()`, `sendEventMessage()`,
+    `setAudioEligible()`, `getEstimatedServerNowMs()`, `serverTimeToLocalMs()`,
+    `closeWebsocketConnection()`, and `setEventDispatcher()`, plus tab-wake
+    resync on `visibilitychange`.
 -   `router.ts`: 1-to-1 `EventID` route table (`wsRoutes`) wired into
     `client.ts` via `initWebsocketRouter()` in `main.ts` after `app.use(pinia)`
     so handlers can safely call Pinia stores without circular imports.
@@ -119,6 +126,12 @@ own **domain state only**:
     changes.
 -   `server_data.ts` (`useServerStore`): Caches `ServerInfo` (`systemName`,
     `systemVersion`, `languagePackVersion`, `languagePackKeys`).
+-   `race.ts` (`useRaceStore`): Tracks `RacePhase`, pre-scheduled `RaceStageTiming`
+    metadata, and audio unlock/mute state; drives `audio/raceAudio.ts`
+    (`createRaceAudioScheduler`) to pre-schedule `OscillatorNode` countdown and
+    start tones on `AudioContext.currentTime` for the elected `audio_leader`
+    tab (canceling cleanly on `EVENT_RACE_STOP` and falling back to immediate
+    playback on `EVENT_RACE_START` if clock sync has not converged).
 -   `ui_elements.ts` (`useUIElementStore`): Holds the five element maps
     (`elementTreeMapping`, `elementTreeValues` as full `UIElementTree` messages,
     `markdownFields`, `buttonFields`, `valueFields`). See
