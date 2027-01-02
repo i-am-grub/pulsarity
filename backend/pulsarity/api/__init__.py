@@ -10,6 +10,8 @@ Submodules:
     ``pulsarity.api.localization``: Translation packs and ``LocalizationKey``s.
     ``pulsarity.api.mdns``: Async mDNS service discovery and advertisement.
     ``pulsarity.api.permissions``: Custom RBAC permissions and ``SystemPerms``.
+    ``pulsarity.api.plugin``: ``PulsarityPlugin``, ``PluginMeta``, and
+        ``PluginContext``.
     ``pulsarity.api.ruleset``: ``RaceRuleset``, ``SoloRuleset``, and metrics.
     ``pulsarity.api.testing``: Isolated test context, fakes, and contracts.
     ``pulsarity.api.timing``: ``TimerInterface``, ``TimerEmitter``, and actions.
@@ -17,13 +19,13 @@ Submodules:
     ``pulsarity.api.utils``: Compute-pool offloading and thread marshaling.
 
 Plugin Registration & Lifecycle:
-    External plugin discovery and entry-point loading are still under active
-    development. Currently, register plugin components at module import or
-    initialization time via ``pulsarity.api.*`` decorators and registration
-    functions (``@register_ruleset``, ``@register_timer``,
-    ``@register_entity_fields``, ``@register_system_settings``,
-    ``@register_as_callback``, ``register_localizations``,
-    ``register_permission``).
+    External plugins package a ``PulsarityPlugin`` subclass exposed via the
+    ``pulsarity.plugins`` entry-point group. Register plugin components inside
+    ``async def setup(self, ctx: PluginContext)`` (or at module import time)
+    using ``pulsarity.api.*`` decorators and registration functions
+    (``@register_ruleset``, ``@register_timer``, ``@register_entity_fields``,
+    ``@register_system_settings``, ``@register_as_callback``,
+    ``register_localizations``, ``register_permission``).
 
 Concurrency & Threading:
     Pulsarity targets Python 3.14-3.15, including free-threaded builds
