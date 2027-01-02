@@ -19,7 +19,7 @@ from pulsarity._native.timers.sinusoidal_timer import SinusoidalMockTimer
 from pulsarity.api.events import (
     CallbackPriority,
     EventID,
-    register_as_callback,
+    register_event_callback,
 )
 from pulsarity.api.fields import (
     FieldChoice,
@@ -225,11 +225,11 @@ async def test_pulsarity_context_fixture_and_async_context() -> None:
 
     async with plugin_test_context() as test_ctx:
 
-        @register_as_callback(EventID.EVENT_RACE_START)
         async def _on_start(data: dict[str, Any]) -> None:
             _ = data
             ran.append("async_ctx")
 
+        register_event_callback(_on_start, EventID.EVENT_RACE_START)
         test_ctx.events.dispatch_background(EventID.EVENT_RACE_START)
 
     assert ran == ["async_ctx"]
@@ -386,13 +386,18 @@ async def test_event_dispatcher_sync_and_background(
     """Dispatch typed events in priority order and drain background callbacks."""
     order: list[str] = []
 
-    @register_as_callback(EventID.EVENT_PILOT_ADD, priority=CallbackPriority.CRITICAL)
     async def _critical_cb(data: dict[str, Any]) -> None:
         order.append(f"critical:{data['pilot_id']}")
 
-    @register_as_callback(EventID.EVENT_PILOT_ADD, priority=CallbackPriority.NORMAL)
     async def _normal_cb(data: dict[str, Any]) -> None:
         order.append(f"normal:{data['pilot_id']}")
+
+    register_event_callback(
+        _critical_cb, EventID.EVENT_PILOT_ADD, priority=CallbackPriority.CRITICAL
+    )
+    register_event_callback(
+        _normal_cb, EventID.EVENT_PILOT_ADD, priority=CallbackPriority.NORMAL
+    )
 
     payload = await pulsarity_context.events.dispatch(
         EventID.EVENT_PILOT_ADD, pilot_id=42

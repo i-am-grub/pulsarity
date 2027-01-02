@@ -1,12 +1,10 @@
 """Database entity fields, system settings, and typed async stores.
 
-Extend race entities (such as pilots or heats) with ``@register_entity_fields``
-and persist global plugin settings with ``@register_system_settings``.
+Extend race entities (such as pilots or heats) with ``register_entity_fields``
+(or ``PluginRegistry.entity_fields``) and persist global plugin settings with
+``register_system_settings`` (or ``PluginRegistry.system_settings``).
 
 Invariants:
-    - Stack ``@register_entity_fields(EntityTarget.<TARGET>, namespace=...)``
-      or ``@register_system_settings(namespace=...)`` (outer) above
-      ``@field_schema`` (inner).
     - ``namespace`` must be 1-64 characters matching ``[a-z0-9_-]``.
     - Every field on a persisted schema must define a ``default``.
     - ``unique=True`` (via ``FieldOptions`` in ``typing.Annotated``) requires
@@ -28,13 +26,15 @@ Example:
     l10n = LocalizationNamespace("my_plugin")
 
 
-    @register_system_settings(namespace="my_plugin")
     @field_schema
     class MySettings(SystemSettingsSchema):
         enabled: bool = bool_field(
             default=True,
             display_name_key=l10n.key("enabled"),
         )
+
+
+    register_system_settings(namespace="my_plugin", schema=MySettings)
 
 
     async def is_enabled() -> bool:
@@ -45,8 +45,6 @@ Example:
 Documentation:
     Run ``pulsarity docs database`` for the full guide.
 """
-
-from typing import Protocol, overload
 
 from pulsarity._core import ctx
 from pulsarity._core.database.field_stores import (
@@ -74,53 +72,23 @@ __all__ = (
 )
 
 
-class _EntitySchemaDecorator(Protocol):
-    """Protocol for `@register_entity_fields(...)` class decorator."""
-
-    def __call__[T: EntityFieldSchema](self, schema: type[T], /) -> type[T]: ...
-
-
-class _SystemSettingsDecorator(Protocol):
-    """Protocol for `@register_system_settings(...)` class decorator."""
-
-    def __call__[T: SystemSettingsSchema](self, schema: type[T], /) -> type[T]: ...
-
-
-@overload
 def register_entity_fields[T: EntityFieldSchema](
     target: EntityTarget,
     *,
     namespace: str,
     schema: type[T],
-) -> type[T]: ...
-@overload
-def register_entity_fields(
-    target: EntityTarget,
-    *,
-    namespace: str,
-    schema: None = None,
-) -> _EntitySchemaDecorator: ...
-def register_entity_fields[T: EntityFieldSchema](
-    target: EntityTarget,
-    *,
-    namespace: str,
-    schema: type[T] | None = None,
-) -> type[T] | _EntitySchemaDecorator:
+) -> type[T]:
     """Register custom typed fields on a race database entity.
 
-    Supports both direct registration (`register_entity_fields(..., schema=MySchema)`)
-    and decorator usage (`@register_entity_fields(...)`). Retrieve the typed
-    store afterwards via `get_entity_field_store()`.
+    Retrieve the typed store afterwards via `get_entity_field_store()`.
 
     Args:
         target: Target database entity (e.g., `EntityTarget.PILOT`).
         namespace: Unique plugin or subsystem namespace (1-64 characters).
-        schema: `@field_schema`-decorated subclass of `EntityFieldSchema`, or
-            `None` when used as a class decorator.
+        schema: `@field_schema`-decorated subclass of `EntityFieldSchema`.
 
     Returns:
-        The registered schema class when `schema` is provided, or a class
-        decorator returning the registered schema class unchanged.
+        The registered schema class.
 
     Raises:
         TypeError: If `target` or `schema` has an invalid type.
@@ -129,17 +97,6 @@ def register_entity_fields[T: EntityFieldSchema](
             field.
         RuntimeError: If `(target, namespace)` is already registered.
     """
-    if schema is None:
-
-        def _decorator[S: EntityFieldSchema](cls: type[S]) -> type[S]:
-            return ctx.field_registry.register_entity_fields(
-                target,
-                namespace=namespace,
-                schema=cls,
-            )
-
-        return _decorator
-
     return ctx.field_registry.register_entity_fields(
         target,
         namespace=namespace,
@@ -147,38 +104,21 @@ def register_entity_fields[T: EntityFieldSchema](
     )
 
 
-@overload
 def register_system_settings[T: SystemSettingsSchema](
     *,
     namespace: str,
     schema: type[T],
-) -> type[T]: ...
-@overload
-def register_system_settings(
-    *,
-    namespace: str,
-    schema: None = None,
-) -> _SystemSettingsDecorator: ...
-def register_system_settings[T: SystemSettingsSchema](
-    *,
-    namespace: str,
-    schema: type[T] | None = None,
-) -> type[T] | _SystemSettingsDecorator:
+) -> type[T]:
     """Register persistent global settings stored in the system database.
 
-    Supports both direct registration
-    (`register_system_settings(..., schema=MySchema)`) and decorator usage
-    (`@register_system_settings(...)`). Retrieve the typed store afterwards via
-    `get_system_settings_store()`.
+    Retrieve the typed store afterwards via `get_system_settings_store()`.
 
     Args:
         namespace: Unique plugin or subsystem namespace (1-64 characters).
-        schema: `@field_schema`-decorated subclass of `SystemSettingsSchema`, or
-            `None` when used as a class decorator.
+        schema: `@field_schema`-decorated subclass of `SystemSettingsSchema`.
 
     Returns:
-        The registered schema class when `schema` is provided, or a class
-        decorator returning the registered schema class unchanged.
+        The registered schema class.
 
     Raises:
         TypeError: If `schema` is not a `@field_schema` subclass of
@@ -187,16 +127,6 @@ def register_system_settings[T: SystemSettingsSchema](
             `unique=True` is configured on a system setting.
         RuntimeError: If `namespace` is already registered.
     """
-    if schema is None:
-
-        def _decorator[S: SystemSettingsSchema](cls: type[S]) -> type[S]:
-            return ctx.field_registry.register_system_settings(
-                namespace=namespace,
-                schema=cls,
-            )
-
-        return _decorator
-
     return ctx.field_registry.register_system_settings(
         namespace=namespace,
         schema=schema,

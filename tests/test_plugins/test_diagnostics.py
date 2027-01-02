@@ -57,18 +57,21 @@ def test_run_plugin_check_reports_missing_en_us_and_invalid_schema(
         """from typing import override
 
 from pulsarity._core import ctx as _forbidden  # noqa: F401
-from pulsarity.api.database import SystemSettingsSchema, register_system_settings
-from pulsarity.api.fields import field_schema, int_field
-from pulsarity.api.localization import LocalizationNamespace
-from pulsarity.api.plugin import PluginContext, PluginMeta, PulsarityPlugin
+from pulsarity.api.database import SystemSettingsSchema
+from pulsarity.api.fields import int_field
+from pulsarity.api.plugin import (
+    PluginContext,
+    PluginMeta,
+    PluginRegistry,
+    PulsarityPlugin,
+)
 
-l10n = LocalizationNamespace("bad_plugin")
+registry = PluginRegistry("bad_plugin")
 
 
-@register_system_settings(namespace="bad_plugin")
-@field_schema
+@registry.system_settings
 class BadSettings(SystemSettingsSchema):
-    count: int = int_field(default=1, display_name_key=l10n.key("missing_key"))
+    count: int = int_field(default=1, display_name_key=registry.l10n.key("missing_key"))
 
 
 class BadPlugin(PulsarityPlugin):
@@ -77,6 +80,7 @@ class BadPlugin(PulsarityPlugin):
     @override
     async def setup(self, ctx: PluginContext) -> None:
         _ = ctx
+        registry.apply()
 """,
         encoding="utf-8",
     )
@@ -89,6 +93,40 @@ class BadPlugin(PulsarityPlugin):
     failed_checks = {f.check for f in report.findings if not f.passed}
     assert "forbidden-import" in failed_checks
     assert "field-schema" in failed_checks
+
+
+def test_run_plugin_check_fails_on_import_side_effects(tmp_path: Path) -> None:
+    """run_plugin_check fails if importing plugin.py mutates global ctx."""
+    project_dir = tmp_path / "leaky_plugin"
+    write_plugin_scaffold(
+        project_dir,
+        render_plugin_scaffold(namespace="leaky_plugin"),
+    )
+
+    plugin_file = project_dir / "src" / "leaky_plugin" / "plugin.py"
+    plugin_file.write_text(
+        """from typing import override
+
+from pulsarity.api.localization import LocalizationPack, register_localizations
+from pulsarity.api.plugin import PluginContext, PluginMeta, PulsarityPlugin
+
+register_localizations("leaky_plugin", en_us=LocalizationPack(messages={"a": "A"}))
+
+
+class LeakyPlugin(PulsarityPlugin):
+    meta = PluginMeta(namespace="leaky_plugin", display_name="Leaky Plugin")
+
+    @override
+    async def setup(self, ctx: PluginContext) -> None:
+        _ = ctx
+""",
+        encoding="utf-8",
+    )
+
+    report = run_plugin_check(project_dir)
+    assert report.passed is False
+    failed_checks = {f.check for f in report.findings if not f.passed}
+    assert failed_checks == {"import-side-effects"}
 
 
 def test_run_plugin_check_handles_missing_pyproject_and_unknown_namespace(

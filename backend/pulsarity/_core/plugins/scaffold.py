@@ -112,10 +112,15 @@ def render_plugin_scaffold(
         f'"""Entry-point plugin implementation for {resolved_display_name}."""\n\n'
         "from pathlib import Path\n"
         "from typing import override\n\n"
-        "from pulsarity.api.localization import register_localization_dir\n"
-        "from pulsarity.api.plugin import PluginContext, PluginMeta, PulsarityPlugin\n"
-        "\n"
-        "\n"
+        "from pulsarity.api.plugin import (\n"
+        "    PluginContext,\n"
+        "    PluginMeta,\n"
+        "    PluginRegistry,\n"
+        "    PulsarityPlugin,\n"
+        ")\n\n"
+        f"registry = PluginRegistry({json.dumps(namespace)})\n"
+        'registry.localization_dir(Path(__file__).parent / "locales")\n'
+        "\n\n"
         f"class {class_name}(PulsarityPlugin):\n"
         f'    """{resolved_display_name} external plugin."""\n\n'
         "    meta = PluginMeta(\n"
@@ -127,14 +132,12 @@ def render_plugin_scaffold(
         "    @override\n"
         "    async def setup(self, ctx: PluginContext) -> None:\n"
         '        """Register plugin localizations and components on startup."""\n'
-        "        register_localization_dir(\n"
-        "            ctx.namespace,\n"
-        '            Path(__file__).parent / "locales",\n'
-        "        )\n"
+        "        registry.apply()\n"
         '        ctx.logger.info("Initialized %s v%s", ctx.namespace, ctx.version)\n\n'
         "    @override\n"
         "    async def teardown(self, ctx: PluginContext) -> None:\n"
         '        """Clean up plugin resources on shutdown."""\n'
+        "        registry.unapply()\n"
         '        ctx.logger.info("Shutting down %s", ctx.namespace)\n'
     )
 

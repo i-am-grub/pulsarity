@@ -340,6 +340,69 @@ def _check_schema_contract(
         )
 
 
+def _detect_import_side_effects() -> list[str]:
+    """Return names of any global ``ctx`` registries mutated at import time."""
+    mutated: list[str] = []
+
+    if ctx.ruleset_registry.list_registered():
+        mutated.append("ruleset_registry")
+
+    if ctx.timer_registry.list_registered():
+        mutated.append("timer_registry")
+
+    if ctx.field_registry.list_system_schemas() or any(
+        ctx.field_registry.list_entity_schemas(target) for target in EntityTarget
+    ):
+        mutated.append("field_registry")
+
+    if any(not spec.builtin for spec in ctx.permission_registry.specs.values()):
+        mutated.append("permission_registry")
+
+    if ctx.localization_registry.has_plugin_registrations():
+        mutated.append("localization_registry")
+
+    if ctx.ui_registry.pages or ctx.ui_registry.trees:
+        mutated.append("ui_registry")
+
+    if ctx.event_broker.has_registered_callbacks():
+        mutated.append("event_broker")
+
+    return mutated
+
+
+def _exercise_plugin_lifecycle(
+    report: PluginCheckReport,
+    test_ctx: Any,
+    plugin_cls: type[PulsarityPlugin],
+    version: str,
+) -> None:
+    """Run ``setup()``, component contract checks, and ``teardown()``."""
+
+    async def _exercise() -> None:
+        async with test_ctx.load_plugin(plugin_cls, version=version):
+            await _validate_registered_components(report)
+
+    try:
+        asyncio.run(_exercise())
+    except Exception as exc:  # noqa: BLE001
+        report.findings.append(
+            CheckFinding(
+                check="lifecycle",
+                passed=False,
+                message=f"Plugin setup/teardown failed: {exc}",
+            )
+        )
+        return
+
+    report.findings.append(
+        CheckFinding(
+            check="lifecycle",
+            passed=True,
+            message="Plugin setup() and teardown() completed cleanly",
+        )
+    )
+
+
 def _check_loaded_plugin(
     report: PluginCheckReport,
     *,
@@ -361,6 +424,31 @@ def _check_loaded_plugin(
                 )
             )
             return
+
+        mutated = _detect_import_side_effects()
+
+        if mutated:
+            report.findings.append(
+                CheckFinding(
+                    check="import-side-effects",
+                    passed=False,
+                    message=(
+                        "Plugin mutated global registries on import "
+                        f"({', '.join(mutated)}); register via PluginRegistry and "
+                        "apply() inside setup() instead"
+                    ),
+                    location=expected_namespace,
+                )
+            )
+            return
+
+        report.findings.append(
+            CheckFinding(
+                check="import-side-effects",
+                passed=True,
+                message="No import-time registry side effects detected",
+            )
+        )
 
         try:
             assert_valid_plugin(plugin_cls)
@@ -416,30 +504,7 @@ def _check_loaded_plugin(
                 message=f"Plugin {meta.namespace!r} satisfies PulsarityPlugin contract",
             )
         )
-
-        async def _exercise() -> None:
-            async with test_ctx.load_plugin(plugin_cls, version=version):
-                await _validate_registered_components(report)
-
-        try:
-            asyncio.run(_exercise())
-        except Exception as exc:  # noqa: BLE001
-            report.findings.append(
-                CheckFinding(
-                    check="lifecycle",
-                    passed=False,
-                    message=f"Plugin setup/teardown failed: {exc}",
-                )
-            )
-            return
-
-        report.findings.append(
-            CheckFinding(
-                check="lifecycle",
-                passed=True,
-                message="Plugin setup() and teardown() completed cleanly",
-            )
-        )
+        _exercise_plugin_lifecycle(report, test_ctx, plugin_cls, version)
 
 
 def _check_local_project(project_dir: Path, report: PluginCheckReport) -> None:

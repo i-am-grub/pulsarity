@@ -474,6 +474,10 @@ class EventBroker:
         msg = "Callback not registered in the system"
         raise RuntimeError(msg)
 
+    def has_registered_callbacks(self) -> bool:
+        """Return whether any event callbacks are currently registered."""
+        return any(self._callbacks.values())
+
     @asynccontextmanager
     async def subscribe(
         self,
