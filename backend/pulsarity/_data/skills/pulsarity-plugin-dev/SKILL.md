@@ -46,6 +46,10 @@ reflect the exact signatures for the installed version.
     on `PluginRegistry(PLUGIN_META)` (zero import-time side effects), then call
     `registry.apply()` inside `async def setup(self, ctx)` and
     `registry.unapply()` inside `async def teardown(self, ctx)`.
+    Set `free_threaded=True` on `PluginMeta` (opt-in; default `False`) only
+    when the plugin and all its dependencies are safe under GIL-disabled Python
+    (`3.14t`/`3.15t`), and optionally declare `platforms` (`PluginPlatform`) and
+    `gpus` (`GpuType`).
 -   **Scaffolding & diagnostics CLI:**
     -   `pulsarity plugin new <namespace>` scaffolds a `pip`/`uv`-ready package
         with `pyproject.toml`, `py.typed`, `locales/en-us.json`, and tests.

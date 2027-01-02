@@ -13,8 +13,10 @@ from typing import TYPE_CHECKING
 import pulsarity
 from pulsarity._core.plugins import (
     PluginMeta,
-    check_pulsarity_compatibility,
+    check_runtime_compatibility,
     discover_entry_points,
+    is_gil_enabled,
+    normalize_platform,
 )
 from pulsarity._core.plugins.diagnostics import (
     build_plugin_inspect_payload,
@@ -702,9 +704,11 @@ def _handle_plugin_list() -> int:
             meta = getattr(target, "__meta__", None)
 
             if isinstance(meta, PluginMeta):
-                ok, reason = check_pulsarity_compatibility(
-                    meta.pulsarity_version,
-                    pulsarity.__version__,
+                ok, reason = check_runtime_compatibility(
+                    meta,
+                    pulsarity_version=pulsarity.__version__,
+                    gil_enabled=is_gil_enabled(),
+                    current_platform=normalize_platform(sys.platform),
                 )
 
                 if not ok:

@@ -97,6 +97,7 @@ def render_plugin_scaffold(
         "[tool.pulsarity]\n"
         f"namespace = {json.dumps(namespace)}\n"
         f"display_name = {json.dumps(resolved_display_name)}\n"
+        "free-threaded = false\n"
         "\n"
         "[tool.pytest.ini_options]\n"
         'asyncio_mode = "auto"\n'
@@ -123,6 +124,7 @@ def render_plugin_scaffold(
         f"    display_name={json.dumps(resolved_display_name)},\n"
         f"    description={json.dumps(resolved_description)},\n"
         f"    author={json.dumps(resolved_author)},\n"
+        "    free_threaded=False,\n"
         ")\n\n"
         "registry = PluginRegistry(PLUGIN_META)\n"
         'registry.localization_dir(Path(__file__).parent / "locales")\n'

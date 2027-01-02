@@ -82,6 +82,7 @@ async def test_plugin_manager_orders_setup_and_reverses_teardown(
             _make_ep("base_ext", BasePlugin, dist_version="1.0.0"),
         ),
         pulsarity_version="0.5.0",
+        gil_enabled=True,
     )
 
     assert events == ["setup:base_ext:1.0.0", "setup:child_ext:2.1.0"]
@@ -150,6 +151,7 @@ async def test_disabled_plugin_is_never_imported_and_persists(
             _make_ep("dependent_ext", DependentPlugin),
         ),
         pulsarity_version="0.5.0",
+        gil_enabled=True,
     )
 
     assert not imported
@@ -329,6 +331,7 @@ async def test_plugin_manager_isolates_validation_compat_and_lifecycle_errors(
             _make_ep("healthy_ext", HealthyPlugin),
         ),
         pulsarity_version="0.5.0",
+        gil_enabled=True,
     )
 
     expected_statuses = {
@@ -384,6 +387,7 @@ async def test_server_startup_syncs_plugin_permissions(
         "pulsarity._core.plugins.manager.discover_entry_points",
         lambda: (_make_ep("perm_ext", PermPlugin),),
     )
+    monkeypatch.setattr("pulsarity._core.plugins.manager.is_gil_enabled", lambda: True)
 
     await server.server_startup_workflow()
 

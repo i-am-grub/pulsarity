@@ -6,6 +6,7 @@ import ast
 import asyncio
 import contextlib
 import importlib
+import platform
 import sys
 import tomllib
 from dataclasses import dataclass, field
@@ -20,13 +21,17 @@ from pulsarity._core.permission import SystemPerms
 from pulsarity._core.plugins.contract import (
     PLUGIN_ENTRY_POINT_GROUP,
     RESERVED_PLUGIN_NAMESPACES,
+    GpuType,
     PluginMeta,
+    PluginPlatform,
     PulsarityPlugin,
     validate_plugin_namespace,
 )
 from pulsarity._core.plugins.discovery import (
-    check_pulsarity_compatibility,
+    check_runtime_compatibility,
     discover_entry_points,
+    is_gil_enabled,
+    normalize_platform,
 )
 from pulsarity._core.testing import (
     assert_valid_field_schema,
@@ -482,17 +487,19 @@ def _check_loaded_plugin(
             )
             return
 
-        compatible, compat_reason = check_pulsarity_compatibility(
-            meta.pulsarity_version,
-            pulsarity.__version__,
+        compatible, compat_reason = check_runtime_compatibility(
+            meta,
+            pulsarity_version=pulsarity.__version__,
+            gil_enabled=is_gil_enabled(),
+            current_platform=normalize_platform(sys.platform),
         )
 
         if not compatible:
             report.findings.append(
                 CheckFinding(
-                    check="version-compatibility",
+                    check="runtime-compatibility",
                     passed=False,
-                    message=compat_reason or "Incompatible Pulsarity version",
+                    message=compat_reason or "Incompatible Pulsarity runtime",
                 )
             )
             return
@@ -569,6 +576,9 @@ def _check_local_project(project_dir: Path, report: PluginCheckReport) -> None:
             )
         )
 
+    tool_pulsarity = data.get("tool", {}).get("pulsarity", {})
+    _validate_tool_pulsarity_table(tool_pulsarity, report)
+
     version = str(project_table.get("version", "0.0.0"))
 
     with _temporary_sys_path(src_root):
@@ -593,6 +603,71 @@ def _check_local_project(project_dir: Path, report: PluginCheckReport) -> None:
                 expected_namespace=ep_name,
                 plugin_loader=lambda spec=target_str: _load_target_attr(spec),
                 version=version,
+            )
+
+
+def _validate_tool_pulsarity_table(
+    tool_table: object,
+    report: PluginCheckReport,
+) -> None:
+    """Validate optional ``[tool.pulsarity]`` compatibility flags in pyproject.toml."""
+    if not tool_table:
+        return
+
+    if not isinstance(tool_table, dict):
+        report.findings.append(
+            CheckFinding(
+                check="tool-metadata",
+                passed=False,
+                message="[tool.pulsarity] must be a TOML table",
+            )
+        )
+        return
+
+    free_threaded = tool_table.get("free-threaded")
+
+    if free_threaded is not None and not isinstance(free_threaded, bool):
+        report.findings.append(
+            CheckFinding(
+                check="tool-metadata",
+                passed=False,
+                message="[tool.pulsarity].free-threaded must be a boolean",
+            )
+        )
+
+    for key, enum_cls in (
+        ("platforms", PluginPlatform),
+        ("gpus", GpuType),
+    ):
+        raw_list = tool_table.get(key)
+
+        if raw_list is None:
+            continue
+
+        if not isinstance(raw_list, list) or not all(
+            isinstance(item, str) for item in raw_list
+        ):
+            report.findings.append(
+                CheckFinding(
+                    check="tool-metadata",
+                    passed=False,
+                    message=f"[tool.pulsarity].{key} must be a list of strings",
+                )
+            )
+            continue
+
+        allowed = {member.value for member in enum_cls}
+        invalid = [item for item in raw_list if item not in allowed]
+
+        if invalid:
+            report.findings.append(
+                CheckFinding(
+                    check="tool-metadata",
+                    passed=False,
+                    message=(
+                        f"Invalid [tool.pulsarity].{key} values: {', '.join(invalid)}"
+                    ),
+                )
             )
 
 
@@ -642,10 +717,20 @@ def run_plugin_check(target: str | Path | None = None) -> PluginCheckReport:
 
 def build_plugin_inspect_payload() -> dict[str, Any]:
     """Return machine-readable metadata about the installed Pulsarity runtime."""
+    current_platform = normalize_platform(sys.platform)
     return {
         "pulsarity_version": pulsarity.__version__,
         "entry_point_group": PLUGIN_ENTRY_POINT_GROUP,
         "reserved_namespaces": sorted(RESERVED_PLUGIN_NAMESPACES),
+        "platforms": [p.value for p in PluginPlatform],
+        "gpu_types": [g.value for g in GpuType],
+        "runtime": {
+            "python_version": platform.python_version(),
+            "gil_enabled": is_gil_enabled(),
+            "platform": (
+                current_platform.value if current_platform is not None else "unknown"
+            ),
+        },
         "event_ids": sorted(EventID.keys()),
         "entity_targets": [target.value for target in EntityTarget],
         "default_ui_pages": sorted(_DEFAULT_PAGE_NAMES),

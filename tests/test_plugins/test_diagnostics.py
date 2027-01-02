@@ -156,3 +156,32 @@ def test_build_plugin_inspect_payload_exposes_runtime_contracts() -> None:
     assert "admin" in payload["default_ui_pages"]
     assert "timers" in payload["default_ui_pages"]
     assert "system:control" in payload["system_permissions"]
+    assert payload["platforms"] == ["linux", "macos", "windows"]
+    assert "cuda" in payload["gpu_types"]
+    assert "gil_enabled" in payload["runtime"]
+
+
+def test_run_plugin_check_validates_tool_pulsarity_flags(tmp_path: Path) -> None:
+    """run_plugin_check rejects invalid [tool.pulsarity] platforms and gpus."""
+    project_dir = tmp_path / "bad_tool_meta"
+    write_plugin_scaffold(
+        project_dir,
+        render_plugin_scaffold(namespace="bad_tool_meta"),
+    )
+    toml_path = project_dir / "pyproject.toml"
+    toml_path.write_text(
+        toml_path.read_text(encoding="utf-8").replace(
+            "free-threaded = false\n",
+            'free-threaded = false\nplatforms = ["amiga"]\ngpus = ["voodoo"]\n',
+        ),
+        encoding="utf-8",
+    )
+
+    report = run_plugin_check(project_dir)
+    assert report.passed is False
+    tool_msgs = [
+        f.message
+        for f in report.findings
+        if f.check == "tool-metadata" and not f.passed
+    ]
+    assert len(tool_msgs) == 2

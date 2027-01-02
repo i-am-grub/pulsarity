@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, final
 
@@ -12,6 +13,7 @@ from pulsarity._core.database.system.plugin import PluginState
 from pulsarity._core.plugins.contract import (
     PluginContext,
     PluginMeta,
+    PluginPlatform,
     PulsarityPlugin,
     validate_plugin_namespace,
 )
@@ -19,8 +21,10 @@ from pulsarity._core.plugins.discovery import (
     DiscoveredEntryPoint,
     PluginRecord,
     PluginStatus,
-    check_pulsarity_compatibility,
+    check_runtime_compatibility,
     discover_entry_points,
+    is_gil_enabled,
+    normalize_platform,
     resolve_load_order,
 )
 
@@ -32,7 +36,10 @@ logger = logging.getLogger(__name__)
 
 def _load_and_validate_class(
     ep: DiscoveredEntryPoint,
+    *,
     pulsarity_version: str,
+    gil_enabled: bool,
+    current_platform: PluginPlatform | None,
 ) -> tuple[type[PulsarityPlugin] | None, PluginMeta | None, PluginStatus, str | None]:
     """Import an entry point and validate its ``PulsarityPlugin`` contract."""
     try:
@@ -74,9 +81,11 @@ def _load_and_validate_class(
             ),
         )
 
-    compatible, reason = check_pulsarity_compatibility(
-        meta.pulsarity_version,
-        pulsarity_version,
+    compatible, reason = check_runtime_compatibility(
+        meta,
+        pulsarity_version=pulsarity_version,
+        gil_enabled=gil_enabled,
+        current_platform=current_platform,
     )
 
     if not compatible:
@@ -157,12 +166,16 @@ class PluginManager:
         *,
         entry_points: Sequence[DiscoveredEntryPoint] | None = None,
         pulsarity_version: str | None = None,
+        gil_enabled: bool | None = None,
+        current_platform: PluginPlatform | None = None,
     ) -> None:
         """Discover, validate, and initialize enabled external plugins.
 
         Args:
             entry_points: Optional pre-discovered entry points (for testing).
             pulsarity_version: Optional version override (for testing).
+            gil_enabled: Optional GIL state override (for testing).
+            current_platform: Optional OS platform override (for testing).
         """
         self._records.clear()
         self._loaded.clear()
@@ -175,13 +188,25 @@ class PluginManager:
             tuple(entry_points) if entry_points is not None else discover_entry_points()
         )
         version = pulsarity_version or pulsarity.__version__
+        resolved_gil = is_gil_enabled() if gil_enabled is None else gil_enabled
+        resolved_platform = (
+            normalize_platform(sys.platform)
+            if current_platform is None
+            else current_platform
+        )
         valid_eps = self._collect_unique_entry_points(discovered)
 
         if not valid_eps:
             return
 
         enabled_map = await self._sync_db_states(valid_eps)
-        candidates = self._prepare_candidates(valid_eps, enabled_map, version)
+        candidates = self._prepare_candidates(
+            valid_eps,
+            enabled_map,
+            pulsarity_version=version,
+            gil_enabled=resolved_gil,
+            current_platform=resolved_platform,
+        )
 
         if not candidates:
             return
@@ -258,9 +283,12 @@ class PluginManager:
         self,
         valid_eps: dict[str, DiscoveredEntryPoint],
         enabled_map: dict[str, bool],
+        *,
         pulsarity_version: str,
+        gil_enabled: bool,
+        current_platform: PluginPlatform | None,
     ) -> dict[str, tuple[DiscoveredEntryPoint, type[PulsarityPlugin], PluginMeta]]:
-        """Import enabled plugins and validate metadata and version bounds."""
+        """Import enabled plugins and validate metadata and runtime compatibility."""
         candidates: dict[
             str, tuple[DiscoveredEntryPoint, type[PulsarityPlugin], PluginMeta]
         ] = {}
@@ -275,7 +303,9 @@ class PluginManager:
 
             plugin_cls, meta, status, error = _load_and_validate_class(
                 ep,
-                pulsarity_version,
+                pulsarity_version=pulsarity_version,
+                gil_enabled=gil_enabled,
+                current_platform=current_platform,
             )
             record.meta = meta
 

@@ -8,8 +8,10 @@ import pytest
 from pulsarity._core.plugins.contract import (
     PLUGIN_ENTRY_POINT_GROUP,
     RESERVED_PLUGIN_NAMESPACES,
+    GpuType,
     PluginContext,
     PluginMeta,
+    PluginPlatform,
     PulsarityPlugin,
     validate_plugin_namespace,
 )
@@ -66,6 +68,8 @@ def test_validate_plugin_namespace_rejects_reserved(reserved: str) -> None:
 
 def test_plugin_meta_accepts_valid_fields() -> None:
     """PluginMeta stores validated metadata and optional specifiers."""
+    raw_platforms: Any = ("linux", PluginPlatform.MACOS)
+    raw_gpus: Any = ("cuda", GpuType.VULKAN)
     meta = PluginMeta(
         namespace="lap_stats",
         display_name="Lap Stats",
@@ -74,12 +78,18 @@ def test_plugin_meta_accepts_valid_fields() -> None:
         homepage="https://example.com",
         requires=("base_plugin",),
         pulsarity_version=">=0.1.0,<1.0.0",
+        free_threaded=True,
+        platforms=raw_platforms,
+        gpus=raw_gpus,
     )
 
     assert meta.namespace == "lap_stats"
     assert meta.display_name == "Lap Stats"
     assert meta.requires == ("base_plugin",)
     assert meta.pulsarity_version == ">=0.1.0,<1.0.0"
+    assert meta.free_threaded is True
+    assert meta.platforms == (PluginPlatform.LINUX, PluginPlatform.MACOS)
+    assert meta.gpus == (GpuType.CUDA, GpuType.VULKAN)
 
 
 @pytest.mark.parametrize(
@@ -156,6 +166,46 @@ def test_plugin_meta_accepts_valid_fields() -> None:
             ValueError,
             "not a valid PEP 440 specifier",
             id="invalid-version-spec",
+        ),
+        pytest.param(
+            {"namespace": "demo", "display_name": "Demo", "free_threaded": "yes"},
+            TypeError,
+            "free_threaded must be a bool",
+            id="non-bool-free-threaded",
+        ),
+        pytest.param(
+            {"namespace": "demo", "display_name": "Demo", "platforms": ["linux"]},
+            TypeError,
+            "platforms must be a tuple",
+            id="non-tuple-platforms",
+        ),
+        pytest.param(
+            {"namespace": "demo", "display_name": "Demo", "platforms": (123,)},
+            TypeError,
+            "platforms entries must be PluginPlatform or str",
+            id="non-str-platform-entry",
+        ),
+        pytest.param(
+            {"namespace": "demo", "display_name": "Demo", "platforms": ("bsd",)},
+            ValueError,
+            "Invalid platforms entry 'bsd'",
+            id="invalid-platform-entry",
+        ),
+        pytest.param(
+            {
+                "namespace": "demo",
+                "display_name": "Demo",
+                "platforms": ("linux", "linux"),
+            },
+            ValueError,
+            "Duplicate platforms entry 'linux'",
+            id="duplicate-platform-entry",
+        ),
+        pytest.param(
+            {"namespace": "demo", "display_name": "Demo", "gpus": ("tpu",)},
+            ValueError,
+            "Invalid gpus entry 'tpu'",
+            id="invalid-gpu-entry",
         ),
     ],
 )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import heapq
 import importlib.metadata
+import sys
 from dataclasses import dataclass
 from enum import StrEnum, unique
 from typing import TYPE_CHECKING, Any
@@ -11,7 +12,10 @@ from typing import TYPE_CHECKING, Any
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-from pulsarity._core.plugins.contract import PLUGIN_ENTRY_POINT_GROUP
+from pulsarity._core.plugins.contract import (
+    PLUGIN_ENTRY_POINT_GROUP,
+    PluginPlatform,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -144,6 +148,66 @@ def check_pulsarity_compatibility(
             False,
             f"Requires Pulsarity {specifier}, but running {current_version}",
         )
+
+    return True, None
+
+
+def normalize_platform(sys_platform: str) -> PluginPlatform | None:
+    """Map ``sys.platform`` to a ``PluginPlatform`` member, or ``None`` if unknown."""
+    if sys_platform.startswith("linux"):
+        return PluginPlatform.LINUX
+
+    if sys_platform == "darwin":
+        return PluginPlatform.MACOS
+
+    if sys_platform in {"win32", "cygwin"}:
+        return PluginPlatform.WINDOWS
+
+    return None
+
+
+def is_gil_enabled() -> bool:
+    """Return ``True`` when the running Python interpreter has the GIL enabled."""
+    checker = getattr(sys, "_is_gil_enabled", None)
+    return True if checker is None else bool(checker())
+
+
+def check_runtime_compatibility(
+    meta: PluginMeta,
+    *,
+    pulsarity_version: str,
+    gil_enabled: bool,
+    current_platform: PluginPlatform | None,
+) -> tuple[bool, str | None]:
+    """Check Pulsarity version, free-threading, and OS platform compatibility.
+
+    Args:
+        meta: Plugin metadata descriptor.
+        pulsarity_version: Running Pulsarity version string.
+        gil_enabled: Whether the Python GIL is enabled.
+        current_platform: Normalized current OS platform.
+
+    Returns:
+        ``(True, None)`` if compatible, otherwise ``(False, reason)``.
+    """
+    ver_ok, ver_reason = check_pulsarity_compatibility(
+        meta.pulsarity_version,
+        pulsarity_version,
+    )
+
+    if not ver_ok:
+        return False, ver_reason
+
+    if not gil_enabled and not meta.free_threaded:
+        return (
+            False,
+            "Plugin does not declare free_threaded=True for GIL-disabled Python",
+        )
+
+    if meta.platforms and current_platform not in meta.platforms:
+        allowed = ", ".join(p.value for p in meta.platforms)
+        actual = current_platform.value if current_platform is not None else "unknown"
+        return False, f"Requires platform {allowed}, but running on {actual}"
 
     return True, None
 

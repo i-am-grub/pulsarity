@@ -43,6 +43,9 @@ my_plugin = "my_plugin.plugin:MyPlugin"
 [tool.pulsarity]
 namespace = "my_plugin"
 display_name = "My Plugin"
+free-threaded = true
+platforms = ["linux", "macos"]
+gpus = ["cuda"]
 ```
 
 -   **Entry-point name = `namespace`:** The entry-point key must match
@@ -50,8 +53,11 @@ display_name = "My Plugin"
     use a reserved core namespace (`events`, `pilots`, `timers`, `race`,
     `users`, `system`, `pulsarity`, `core`, `native`, `plugins`).
 -   **Static `[tool.pulsarity]` metadata:** Including `[tool.pulsarity]` lets
-    external tools and future community registries inspect plugin metadata
-    without executing Python code.
+    external tools and future community registries filter compatibility
+    (`free-threaded`, `platforms`, `gpus`, `pulsarity-version`) before
+    installing or executing Python code. `free_threaded` is opt-in (`False` by
+    default), so GIL-disabled (`3.14t`/`3.15t`) servers require
+    `free_threaded=True` to load a plugin.
 -   **Direct GitHub installs:** Because plugins are standard Python packages,
     users can install them directly from PyPI or a GitHub repository via
     `pip install git+https://github.com/<org>/<repo>.git` without needing a PyPI

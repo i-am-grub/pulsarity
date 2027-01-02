@@ -38,6 +38,7 @@ def test_render_plugin_scaffold_normalizes_names_and_pip_defaults() -> None:
     assert parsed["tool"]["pulsarity"] == {
         "namespace": "lap-counter",
         "display_name": "Lap Counter",
+        "free-threaded": False,
     }
     assert Path("src/lap_counter/py.typed") in files
     assert files[Path("src/lap_counter/py.typed")] == ""
@@ -49,6 +50,7 @@ def test_render_plugin_scaffold_normalizes_names_and_pip_defaults() -> None:
 
 
 def test_create_plugin_scaffold_respects_force_and_passes_check(
+    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     """Scaffolded project refuses overwrite without --force and passes plugin check."""
@@ -65,6 +67,10 @@ def test_create_plugin_scaffold_respects_force_and_passes_check(
     overwritten = write_plugin_scaffold(target, files, force=True)
     assert len(overwritten) == 8
 
+    monkeypatch.setattr(
+        "pulsarity._core.plugins.diagnostics.is_gil_enabled",
+        lambda: True,
+    )
     report = run_plugin_check(target)
     assert report.passed is True, report.findings
     assert report.namespace == "my_ext"

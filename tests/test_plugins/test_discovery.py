@@ -7,10 +7,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pytest
-from pulsarity._core.plugins.contract import PluginMeta
+from pulsarity._core.plugins.contract import PluginMeta, PluginPlatform
 from pulsarity._core.plugins.discovery import (
     check_pulsarity_compatibility,
+    check_runtime_compatibility,
     discover_entry_points,
+    is_gil_enabled,
+    normalize_platform,
     resolve_load_order,
 )
 
@@ -221,3 +224,75 @@ def test_resolve_load_order_cycle_detection_with_healthy_plugin() -> None:
         "cycle_a": "Circular plugin dependency detected",
         "cycle_b": "Circular plugin dependency detected",
     }
+
+
+@pytest.mark.parametrize(
+    ("raw_platform", "expected"),
+    [
+        pytest.param("linux", PluginPlatform.LINUX, id="linux"),
+        pytest.param("linux2", PluginPlatform.LINUX, id="linux2"),
+        pytest.param("darwin", PluginPlatform.MACOS, id="darwin"),
+        pytest.param("win32", PluginPlatform.WINDOWS, id="win32"),
+        pytest.param("cygwin", PluginPlatform.WINDOWS, id="cygwin"),
+        pytest.param("freebsd14", None, id="unknown"),
+    ],
+)
+def test_normalize_platform(
+    raw_platform: str,
+    expected: PluginPlatform | None,
+) -> None:
+    """normalize_platform maps sys.platform strings to PluginPlatform."""
+    assert normalize_platform(raw_platform) is expected
+
+
+def test_is_gil_enabled_and_check_runtime_compatibility() -> None:
+    """Runtime compatibility gates free-threading (opt-in) and platforms."""
+    assert isinstance(is_gil_enabled(), bool)
+
+    default_meta = PluginMeta(namespace="default_ext", display_name="Default")
+    ok, reason = check_runtime_compatibility(
+        default_meta,
+        pulsarity_version="0.5.0",
+        gil_enabled=True,
+        current_platform=PluginPlatform.LINUX,
+    )
+    assert ok is True
+    assert reason is None
+
+    # GIL-disabled rejects default opt-in free_threaded=False
+    ok_ft, reason_ft = check_runtime_compatibility(
+        default_meta,
+        pulsarity_version="0.5.0",
+        gil_enabled=False,
+        current_platform=PluginPlatform.LINUX,
+    )
+    assert ok_ft is False
+    assert reason_ft is not None
+    assert "free_threaded=True" in reason_ft
+
+    # Platform mismatch rejected
+    linux_ft_meta = PluginMeta(
+        namespace="linux_ft",
+        display_name="Linux FT",
+        free_threaded=True,
+        platforms=(PluginPlatform.LINUX,),
+    )
+    ok_mac, reason_mac = check_runtime_compatibility(
+        linux_ft_meta,
+        pulsarity_version="0.5.0",
+        gil_enabled=False,
+        current_platform=PluginPlatform.MACOS,
+    )
+    assert ok_mac is False
+    assert reason_mac is not None
+    assert "Requires platform linux, but running on macos" in reason_mac
+
+    # Matching GIL-disabled + platform passes
+    ok_linux, reason_linux = check_runtime_compatibility(
+        linux_ft_meta,
+        pulsarity_version="0.5.0",
+        gil_enabled=False,
+        current_platform=PluginPlatform.LINUX,
+    )
+    assert ok_linux is True
+    assert reason_linux is None

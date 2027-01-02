@@ -48,7 +48,11 @@ def test_cli_plugin_new_check_inspect_and_list(
     err = capsys.readouterr().err
     assert "not empty" in err
 
-    # Check JSON output
+    # Check JSON output (simulate GIL-enabled runtime for default free_threaded=False)
+    monkeypatch.setattr(
+        "pulsarity._core.plugins.diagnostics.is_gil_enabled",
+        lambda: True,
+    )
     assert cli.run_cli(["plugin", "check", str(dest), "--json"]) == 0
     check_payload = json.loads(capsys.readouterr().out)
     assert check_payload["passed"] is True

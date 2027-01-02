@@ -48,16 +48,20 @@ Documentation:
 
 from pulsarity._core.plugins.contract import (
     PLUGIN_ENTRY_POINT_GROUP,
+    GpuType,
     PluginContext,
     PluginMeta,
+    PluginPlatform,
     PulsarityPlugin,
 )
 from pulsarity._core.plugins.registry import PluginRegistry
 
 __all__ = (
     "PLUGIN_ENTRY_POINT_GROUP",
+    "GpuType",
     "PluginContext",
     "PluginMeta",
+    "PluginPlatform",
     "PluginRegistry",
     "PulsarityPlugin",
 )

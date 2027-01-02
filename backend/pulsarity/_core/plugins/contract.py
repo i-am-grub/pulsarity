@@ -6,6 +6,7 @@ import logging
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from enum import StrEnum, unique
 from typing import TYPE_CHECKING, ClassVar, Final, final
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
@@ -24,6 +25,34 @@ RESERVED_PLUGIN_NAMESPACES: Final[frozenset[str]] = CORE_PERMISSION_DOMAINS | fr
 """Namespaces reserved by core Pulsarity subsystems and disallowed for plugins."""
 
 _NAMESPACE_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9_-]{1,64}$")
+
+
+@unique
+class PluginPlatform(StrEnum):
+    """Supported operating system platforms for external plugins."""
+
+    LINUX = "linux"
+    """Linux operating systems."""
+    MACOS = "macos"
+    """macOS (Darwin) operating systems."""
+    WINDOWS = "windows"
+    """Microsoft Windows operating systems."""
+
+
+@unique
+class GpuType(StrEnum):
+    """Hardware GPU or accelerator backends an external plugin may require."""
+
+    CUDA = "cuda"
+    """NVIDIA CUDA GPUs."""
+    ROCM = "rocm"
+    """AMD ROCm GPUs."""
+    MPS = "mps"
+    """Apple Metal Performance Shaders."""
+    VULKAN = "vulkan"
+    """Vulkan compute devices."""
+    OPENCL = "opencl"
+    """OpenCL compute devices."""
 
 
 def validate_plugin_namespace(namespace: str) -> str:
@@ -103,6 +132,44 @@ def _validate_version_specifier(specifier: str) -> None:
             raise ValueError(msg) from exc
 
 
+def _normalize_enum_tuple[T: StrEnum](
+    values: tuple[T | str, ...],
+    enum_cls: type[T],
+    field_name: str,
+) -> tuple[T, ...]:
+    """Validate and deduplicate a tuple of ``StrEnum`` values."""
+    if not isinstance(values, tuple):
+        msg = f"PluginMeta.{field_name} must be a tuple, got {type(values).__name__}"
+        raise TypeError(msg)
+
+    normalized: list[T] = []
+    seen: set[T] = set()
+
+    for raw in values:
+        if not isinstance(raw, str):
+            msg = (
+                f"PluginMeta.{field_name} entries must be {enum_cls.__name__} or "
+                f"str, got {type(raw).__name__}"
+            )
+            raise TypeError(msg)
+
+        try:
+            member = enum_cls(raw)
+        except ValueError as exc:
+            allowed = ", ".join(item.value for item in enum_cls)
+            msg = f"Invalid {field_name} entry {raw!r}; expected one of: {allowed}"
+            raise ValueError(msg) from exc
+
+        if member in seen:
+            msg = f"Duplicate {field_name} entry {member.value!r}"
+            raise ValueError(msg)
+
+        seen.add(member)
+        normalized.append(member)
+
+    return tuple(normalized)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PluginMeta:
     """Validated metadata descriptor declared by an external ``PulsarityPlugin``."""
@@ -121,6 +188,12 @@ class PluginMeta:
     """Optional plugin namespaces that must load before this plugin."""
     pulsarity_version: str = ""
     """Optional PEP 440 version specifier (e.g. ``'>=0.1.0,<1.0.0'``)."""
+    free_threaded: bool = False
+    """Whether this plugin is safe under free-threaded Python (GIL disabled)."""
+    platforms: tuple[PluginPlatform, ...] = ()
+    """Supported OS platforms; empty tuple means platform-independent."""
+    gpus: tuple[GpuType, ...] = ()
+    """Required or supported GPU backends; empty tuple means CPU-only."""
 
     def __post_init__(self) -> None:
         """Validate metadata fields on construction."""
@@ -147,8 +220,25 @@ class PluginMeta:
                 )
                 raise TypeError(msg)
 
+        if not isinstance(self.free_threaded, bool):
+            msg = (
+                "PluginMeta.free_threaded must be a bool, "
+                f"got {type(self.free_threaded).__name__}"
+            )
+            raise TypeError(msg)
+
         _validate_requires(self.namespace, self.requires)
         _validate_version_specifier(self.pulsarity_version)
+        object.__setattr__(
+            self,
+            "platforms",
+            _normalize_enum_tuple(self.platforms, PluginPlatform, "platforms"),
+        )
+        object.__setattr__(
+            self,
+            "gpus",
+            _normalize_enum_tuple(self.gpus, GpuType, "gpus"),
+        )
 
 
 @final
