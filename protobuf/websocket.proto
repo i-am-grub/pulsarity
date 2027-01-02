@@ -31,6 +31,21 @@ enum EventID {
     EVENT_PILOT_DELETE = 0x42;
 }
 
+// Payload for EVENT_HEARTBEAT
+message HeartbeatData {
+    double client_send_ms = 1;
+    double server_recv_ms = 2;
+    double server_send_ms = 3;
+}
+
+// Payload for EVENT_RACE_STAGE
+message RaceStageData {
+    double stage_start_ms = 1;
+    double target_start_ms = 2;
+    uint32 stage_time_sec = 3;
+    uint32 random_stage_delay_ms = 4;
+}
+
 // Payload for EVENT_PILOT_ADD
 message PilotAddData {
     uint32 pilot_id = 1;
@@ -54,6 +69,8 @@ message WebsocketEvent {
         // Reserve 3 for race value updates?
         pulsarity.ui.UIElementUpdate ui_element_update = 4;
         pulsarity.ui.UIETreeMappingUpdate ui_mapping_update = 5;
+        HeartbeatData heartbeat = 6;
+        RaceStageData race_stage = 7;
 
         // Reserve up to 15 for the
         // most common events
