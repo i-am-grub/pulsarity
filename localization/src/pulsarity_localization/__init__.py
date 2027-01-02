@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING, TypedDict, cast
 from venv import logger
 
 import anyio
-import semver
+from packaging import version as _version
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 __version__ = importlib.metadata.version(__name__)
-version = semver.Version.parse(__version__)
+version = _version.parse(__version__)
 
 _LOCALS_PATH = Path(files("pulsarity_localization")) / "locals"  # ty: ignore[invalid-argument-type]
 _LANGUAGES: list[str] = [file.stem for file in _LOCALS_PATH.iterdir()]

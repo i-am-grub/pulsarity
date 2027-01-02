@@ -51,7 +51,6 @@ dependencies = [
     "hyperframe==6.2.0",                          # httpx2
     "wsproto==1.3.2",                             # httpx2
     "pywin32==312; platform_system == 'Windows'", # serialx
-    "semver==3.2.2",                              # pulsarity-localization
 ]
 
 [project.optional-dependencies]
@@ -79,7 +78,7 @@ source = "versioningit"
 [tool.versioningit.vcs]
 method = "git"
 match = ["pulsarity-v*"]
-default-tag = "5.0.0-dev.0"
+default-tag = "0.0.0-dev.0"
 
 [tool.versioningit.next-version]
 method = "minor-release"
