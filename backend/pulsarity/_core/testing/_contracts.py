@@ -20,6 +20,7 @@ from pulsarity._core.fields import (
 )
 from pulsarity._core.fields.specs import is_choice_provider
 from pulsarity._core.localization import LocalizationKey, LocalizationRegistry
+from pulsarity._core.plugins.contract import PluginMeta, PulsarityPlugin
 from pulsarity._core.race.ruleset import (
     RaceRuleset,
     RulesetCustomFields,
@@ -606,3 +607,38 @@ def assert_valid_ruleset[T: RulesetCustomFields, U: Any](
 
     if exercise_lifecycle:
         _exercise_ruleset_lifecycle(ruleset_cls, resolved_fields)
+
+
+def assert_valid_plugin(plugin_cls: type[PulsarityPlugin]) -> None:
+    """Verify a `PulsarityPlugin` class satisfies Pulsarity's plugin contract.
+
+    Checks concrete subclassing, `PluginMeta` attribute presence, async
+    `setup`/`teardown` signatures, and zero-argument instantiation.
+
+    Args:
+        plugin_cls: Concrete `PulsarityPlugin` subclass to validate.
+
+    Raises:
+        AssertionError: If any part of the plugin contract fails.
+    """
+    if (
+        not isinstance(plugin_cls, type)
+        or not issubclass(plugin_cls, PulsarityPlugin)
+        or inspect.isabstract(plugin_cls)
+    ):
+        _fail(f"{plugin_cls!r} must be a concrete subclass of PulsarityPlugin")
+
+    meta = getattr(plugin_cls, "meta", None)
+
+    if not isinstance(meta, PluginMeta):
+        _fail(f"{plugin_cls.__name__}.meta must be a PluginMeta instance, got {meta!r}")
+
+    dummy_ctx = object()
+    _assert_bindable_method(plugin_cls, "setup", (dummy_ctx,), expect_async=True)
+    _assert_bindable_method(plugin_cls, "teardown", (dummy_ctx,), expect_async=True)
+
+    try:
+        plugin_cls()
+    except Exception as exc:
+        msg = f"{plugin_cls.__name__}() must be instantiable with no arguments: {exc}"
+        raise AssertionError(msg) from exc

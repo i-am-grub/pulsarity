@@ -75,6 +75,7 @@ from pulsarity.api.timing import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+    from pathlib import Path
 
 
 class _SampleMode(StrEnum):
@@ -765,3 +766,85 @@ def test_assert_valid_ruleset_failures(
 
     with pytest.raises(AssertionError, match="must raise KeyError"):
         assert_valid_ruleset(_BadRemoveRuleset, check_localizations=False)
+
+
+async def test_assert_valid_plugin_and_load_plugin(
+    pulsarity_context: PluginTestContext,
+    tmp_path: Path,
+) -> None:
+    """Validate PulsarityPlugin contract checks and load_plugin lifecycle."""
+    from pulsarity.api.plugin import (  # noqa: PLC0415
+        PluginContext,
+        PluginMeta,
+        PulsarityPlugin,
+    )
+    from pulsarity.api.testing import assert_valid_plugin  # noqa: PLC0415
+
+    lifecycle: list[str] = []
+
+    class _ValidPlugin(PulsarityPlugin):
+        meta = PluginMeta(namespace="valid_test_plugin", display_name="Valid Test")
+
+        @override
+        async def setup(self, ctx: PluginContext) -> None:
+            lifecycle.append(f"setup:{ctx.namespace}:{ctx.version}")
+            (ctx.data_dir / "state.txt").write_text("ready", encoding="utf-8")
+
+        @override
+        async def teardown(self, ctx: PluginContext) -> None:
+            lifecycle.append(f"teardown:{ctx.namespace}")
+
+    assert_valid_plugin(_ValidPlugin)
+
+    async with pulsarity_context.load_plugin(
+        _ValidPlugin,
+        data_dir=tmp_path,
+        version="1.2.3",
+    ) as (plugin, plugin_ctx):
+        assert isinstance(plugin, _ValidPlugin)
+        assert (plugin_ctx.data_dir / "state.txt").read_text(
+            encoding="utf-8"
+        ) == "ready"
+
+    assert lifecycle == ["setup:valid_test_plugin:1.2.3", "teardown:valid_test_plugin"]
+
+    # Default temporary data_dir is also created and cleaned up
+    async with pulsarity_context.load_plugin(_ValidPlugin) as (_, temp_ctx):
+        temp_dir = temp_ctx.data_dir
+        assert temp_dir.is_dir()
+
+    assert not temp_dir.exists()
+
+
+def test_assert_valid_plugin_rejects_invalid_classes() -> None:
+    """assert_valid_plugin rejects non-subclasses, missing meta, and bad init."""
+    from pulsarity.api.plugin import PluginContext, PluginMeta, PulsarityPlugin  # noqa: PLC0415
+    from pulsarity.api.testing import assert_valid_plugin  # noqa: PLC0415
+
+    class _NotAPlugin:
+        pass
+
+    not_a_plugin: Any = _NotAPlugin
+    with pytest.raises(AssertionError, match="concrete subclass of PulsarityPlugin"):
+        assert_valid_plugin(not_a_plugin)
+
+    class _MissingMetaPlugin(PulsarityPlugin):
+        @override
+        async def setup(self, ctx: PluginContext) -> None:
+            _ = ctx
+
+    with pytest.raises(AssertionError, match="must be a PluginMeta instance"):
+        assert_valid_plugin(_MissingMetaPlugin)
+
+    class _BadInitPlugin(PulsarityPlugin):
+        meta = PluginMeta(namespace="bad_init_plugin", display_name="Bad Init")
+
+        def __init__(self, required_arg: int) -> None:
+            self._arg = required_arg
+
+        @override
+        async def setup(self, ctx: PluginContext) -> None:
+            _ = ctx
+
+    with pytest.raises(AssertionError, match="instantiable with no arguments"):
+        assert_valid_plugin(_BadInitPlugin)
