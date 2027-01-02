@@ -1,7 +1,11 @@
 """Client event handler definitions."""
 
-from typing import override
+import math
+from contextlib import suppress
+from typing import Self, override
 from uuid import UUID
+
+from starlette.websockets import WebSocketDisconnect
 
 from pulsarity._core import ctx
 from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
@@ -17,11 +21,49 @@ class ClientHeartbeat(ClientEventData):
     event_id = EventID.EVENT_HEARTBEAT
     permission = None
 
+    client_send_ms: float | None = None
+    """Client monotonic timestamp (ms) from the inbound heartbeat ping."""
+    server_recv_ms: float | None = None
+    """Server monotonic timestamp (ms) captured upon receiving the ping."""
+
     @override
-    async def execute(self):
+    @classmethod
+    def from_ws_event(cls, msg: WebsocketEvent) -> Self:
+        uuid = UUID(bytes=msg.uuid)
+
+        if msg.WhichOneof("event_data") == "heartbeat":
+            client_send_ms = msg.heartbeat.client_send_ms
+
+            if not math.isfinite(client_send_ms) or client_send_ms < 0.0:
+                msg_err = "Heartbeat client_send_ms must be a finite non-negative float"
+                raise ValueError(msg_err)
+
+            server_recv_ms = ctx.evt_loop.time() * 1000.0
+            return cls(
+                uuid=uuid,
+                client_send_ms=client_send_ms,
+                server_recv_ms=server_recv_ms,
+            )
+
+        return cls(uuid=uuid)
+
+    @override
+    async def execute(self) -> None:
         websocket = ctx.websocket_ctx.get()
-        response = SystemHeartBeat(uuid=self.uuid).message_dump_protobuf()
-        await websocket.send_bytes(response)
+
+        if self.client_send_ms is not None and self.server_recv_ms is not None:
+            server_send_ms = ctx.evt_loop.time() * 1000.0
+            response = SystemHeartBeat(
+                uuid=self.uuid,
+                client_send_ms=self.client_send_ms,
+                server_recv_ms=self.server_recv_ms,
+                server_send_ms=server_send_ms,
+            ).message_dump_protobuf()
+        else:
+            response = SystemHeartBeat(uuid=self.uuid).message_dump_protobuf()
+
+        with suppress(RuntimeError, WebSocketDisconnect):
+            await websocket.send_bytes(response)
 
 
 @client_event

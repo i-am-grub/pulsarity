@@ -1,12 +1,17 @@
 """Tests for public plugin API wrappers and client/server event models."""
 
+import math
 import uuid
 from typing import Any
 
 import pytest
 from pulsarity._core import ctx
 from pulsarity._core import fields as core_fields
-from pulsarity._core._protobuf.websocket_pb2 import EventID, WebsocketEvent
+from pulsarity._core._protobuf.websocket_pb2 import (
+    EventID,
+    HeartbeatData,
+    WebsocketEvent,
+)
 from pulsarity._core.events import client as client_events
 from pulsarity._core.events import server as server_events
 from pulsarity._core.race.ruleset import (
@@ -445,3 +450,87 @@ def test_server_payload_events_serialize_nested_fields() -> None:
         ).pilot_delete.pilot_id
         == 3
     )
+
+
+async def test_client_heartbeat_with_timestamps_echoes_ntp_fields() -> None:
+    """ClientHeartbeat echoes client_send_ms and records server_recv/send_ms."""
+    sent_packets: list[bytes] = []
+
+    class _FakeWebSocket:
+        async def send_bytes(self, data: bytes) -> None:
+            sent_packets.append(data)
+
+    hb_uuid = uuid.uuid4()
+    token = ctx.websocket_ctx.set(_FakeWebSocket())  # ty: ignore[invalid-argument-type]
+    try:
+        hb = client_events.ClientHeartbeat.from_ws_event(
+            WebsocketEvent(
+                uuid=hb_uuid.bytes,
+                event_id=EventID.EVENT_HEARTBEAT,
+                heartbeat=HeartbeatData(client_send_ms=1234.5),
+            )
+        )
+        await hb.execute()
+    finally:
+        ctx.websocket_ctx.reset(token)
+
+    assert len(sent_packets) == 1
+    decoded = WebsocketEvent.FromString(sent_packets[0])
+    assert decoded.event_id == EventID.EVENT_HEARTBEAT
+    assert uuid.UUID(bytes=decoded.uuid) == hb_uuid
+    assert decoded.WhichOneof("event_data") == "heartbeat"
+    assert decoded.heartbeat.client_send_ms == 1234.5
+    assert decoded.heartbeat.server_recv_ms > 0.0
+    assert decoded.heartbeat.server_send_ms >= decoded.heartbeat.server_recv_ms
+
+
+@pytest.mark.parametrize(
+    "invalid_client_send_ms",
+    [
+        pytest.param(math.nan, id="nan"),
+        pytest.param(math.inf, id="pos-inf"),
+        pytest.param(-math.inf, id="neg-inf"),
+        pytest.param(-1.0, id="negative"),
+    ],
+)
+def test_client_heartbeat_rejects_invalid_timestamp(
+    invalid_client_send_ms: float,
+) -> None:
+    """ClientHeartbeat.from_ws_event rejects non-finite or negative timestamps."""
+    msg = WebsocketEvent(
+        uuid=uuid.uuid4().bytes,
+        event_id=EventID.EVENT_HEARTBEAT,
+        heartbeat=HeartbeatData(client_send_ms=invalid_client_send_ms),
+    )
+
+    with pytest.raises(ValueError, match="client_send_ms"):
+        client_events.ClientHeartbeat.from_ws_event(msg)
+
+
+def test_server_heartbeat_and_race_stage_protobuf_roundtrip() -> None:
+    """SystemHeartBeat and RaceStage serialize their optional/timing payloads."""
+    plain_hb = server_events.SystemHeartBeat()
+    plain_decoded = WebsocketEvent.FromString(plain_hb.message_dump_protobuf())
+    assert plain_decoded.WhichOneof("event_data") is None
+
+    sync_hb = server_events.SystemHeartBeat(
+        client_send_ms=10.0, server_recv_ms=20.0, server_send_ms=21.0
+    )
+    sync_decoded = WebsocketEvent.FromString(sync_hb.message_dump_protobuf())
+    assert sync_decoded.WhichOneof("event_data") == "heartbeat"
+    assert sync_decoded.heartbeat.client_send_ms == 10.0
+    assert sync_decoded.heartbeat.server_recv_ms == 20.0
+    assert sync_decoded.heartbeat.server_send_ms == 21.0
+
+    stage_evt = server_events.RaceStage(
+        stage_start_ms=5000.0,
+        target_start_ms=8500.0,
+        stage_time_sec=3,
+        random_stage_delay_ms=500,
+    )
+    stage_decoded = WebsocketEvent.FromString(stage_evt.message_dump_protobuf())
+    assert stage_decoded.WhichOneof("event_data") == "race_stage"
+    assert stage_decoded.race_stage.stage_start_ms == 5000.0
+    assert stage_decoded.race_stage.target_start_ms == 8500.0
+    assert stage_decoded.race_stage.stage_time_sec == 3
+    assert stage_decoded.race_stage.random_stage_delay_ms == 500

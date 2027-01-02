@@ -6,9 +6,11 @@ from pulsarity._core import ctx
 from pulsarity._core._protobuf import ui_pb2
 from pulsarity._core._protobuf.websocket_pb2 import (
     EventID,
+    HeartbeatData,
     PilotAddData,
     PilotAlterData,
     PilotDeleteData,
+    RaceStageData,
     WebsocketEvent,
 )
 from pulsarity._core.events._base import EvtPriority, ServerEventData, server_event
@@ -27,6 +29,33 @@ class SystemHeartBeat(ServerEventData):
     event_id = EventID.EVENT_HEARTBEAT
     priority = EvtPriority.LOW
     permission = None
+
+    client_send_ms: float | None = None
+    """Client monotonic timestamp echoed back for RTT calculation."""
+    server_recv_ms: float | None = None
+    """Server monotonic timestamp when the heartbeat ping was received."""
+    server_send_ms: float | None = None
+    """Server monotonic timestamp when the heartbeat echo was sent."""
+
+    @override
+    def serialize_message(self) -> bytes:
+        if (
+            self.client_send_ms is None
+            and self.server_recv_ms is None
+            and self.server_send_ms is None
+        ):
+            return super().serialize_message()
+
+        heartbeat = HeartbeatData(
+            client_send_ms=self.client_send_ms or 0.0,
+            server_recv_ms=self.server_recv_ms or 0.0,
+            server_send_ms=self.server_send_ms or 0.0,
+        )
+        return WebsocketEvent(
+            uuid=self.uuid.bytes,
+            event_id=self.event_id,
+            heartbeat=heartbeat,
+        ).SerializeToString()
 
 
 @server_event
@@ -152,6 +181,29 @@ class RaceStage(ServerEventData):
     event_id = EventID.EVENT_RACE_STAGE
     priority = EvtPriority.HIGHEST
     permission = SystemPerms.EVENTS_READ
+
+    stage_start_ms: float = 0.0
+    """Server monotonic timestamp (ms) when staging began."""
+    target_start_ms: float = 0.0
+    """Server monotonic timestamp (ms) when the race is scheduled to start."""
+    stage_time_sec: int = 0
+    """Configured deterministic staging duration in seconds."""
+    random_stage_delay_ms: int = 0
+    """Configured maximum random staging delay in milliseconds."""
+
+    @override
+    def serialize_message(self) -> bytes:
+        race_stage = RaceStageData(
+            stage_start_ms=self.stage_start_ms,
+            target_start_ms=self.target_start_ms,
+            stage_time_sec=self.stage_time_sec,
+            random_stage_delay_ms=self.random_stage_delay_ms,
+        )
+        return WebsocketEvent(
+            uuid=self.uuid.bytes,
+            event_id=self.event_id,
+            race_stage=race_stage,
+        ).SerializeToString()
 
 
 @server_event
