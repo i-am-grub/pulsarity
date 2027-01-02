@@ -74,11 +74,11 @@ from pulsarity.api.database import (
     FieldVisibility,
     SystemSettingsSchema,
     get_system_settings_store,
-    register_system_settings,
 )
-from pulsarity.api.fields import TextFormat, field_schema, int_field, str_field
-from pulsarity.api.localization import LocalizationPack, register_localizations
-from pulsarity.api.permissions import PermissionNamespace, SystemPerms
+from pulsarity.api.fields import TextFormat, int_field, str_field
+from pulsarity.api.localization import LocalizationPack
+from pulsarity.api.permissions import SystemPerms
+from pulsarity.api.plugin import PluginMeta, PluginRegistry
 from pulsarity.api.ui import (
     AdminPage,
     Button,
@@ -89,8 +89,12 @@ from pulsarity.api.ui import (
     SettingsBinding,
 )
 
-l10n = register_localizations(
-    "external_sync",
+PLUGIN_META = PluginMeta(
+    namespace="external_sync",
+    display_name="External Sync",
+)
+registry = PluginRegistry(PLUGIN_META)
+l10n = registry.localizations(
     en_us=LocalizationPack(
         messages={
             "perm_view": "View External Sync",
@@ -107,17 +111,15 @@ l10n = register_localizations(
     ),
 )
 
-perms = PermissionNamespace("external_sync")
-PERM_VIEW = perms.register("view", label_key=l10n.key("perm_view"))
-PERM_EDIT = perms.register(
+PERM_VIEW = registry.permission("view", label_key=l10n.key("perm_view"))
+PERM_EDIT = registry.permission(
     "edit",
     label_key=l10n.key("perm_edit"),
     implies=(PERM_VIEW,),
 )
 
 
-@register_system_settings(namespace="external_sync")
-@field_schema
+@registry.system_settings
 class SyncSettings(SystemSettingsSchema):
     api_key: Annotated[
         str | None,

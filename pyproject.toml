@@ -82,6 +82,7 @@ artifacts = ["backend/pulsarity/frontend/**", "backend/pulsarity/docs/**"]
 "docs/plugin_dev/localization.md" = "pulsarity/_data/docs/plugin_dev/localization.md"
 "docs/plugin_dev/mdns.md" = "pulsarity/_data/docs/plugin_dev/mdns.md"
 "docs/plugin_dev/permissions.md" = "pulsarity/_data/docs/plugin_dev/permissions.md"
+"docs/plugin_dev/plugin.md" = "pulsarity/_data/docs/plugin_dev/plugin.md"
 "docs/plugin_dev/ruleset.md" = "pulsarity/_data/docs/plugin_dev/ruleset.md"
 "docs/plugin_dev/testing.md" = "pulsarity/_data/docs/plugin_dev/testing.md"
 "docs/plugin_dev/timing.md" = "pulsarity/_data/docs/plugin_dev/timing.md"

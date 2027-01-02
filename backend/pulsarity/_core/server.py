@@ -30,6 +30,7 @@ from pulsarity._core.fields import get_field_specs
 from pulsarity._core.localization import LocalizationKey, LocalizationRegistry
 from pulsarity._core.mdns import MdnsManager, get_local_ip_strings
 from pulsarity._core.permission import PermissionRegistry
+from pulsarity._core.plugins import PluginManager
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RulesetRegistry
 from pulsarity._core.timing_interface.registry import TimerRegistry
@@ -205,6 +206,7 @@ def _warn_missing_localization_keys() -> None:
 async def server_startup_workflow() -> None:
     """Run server startup initialization across native plugins and managers."""
     _native.import_all_submodules()
+    await ctx.plugin_manager.startup()
     await database.sync_permissions()
     await ctx.ui_registry.hydrate_pending_bindings()
     await ctx.mdns_manager.start()
@@ -215,8 +217,9 @@ async def server_startup_workflow() -> None:
 
 
 async def server_shutdown_workflow() -> None:
-    """Run ordered server shutdown across events, timers, mDNS, and tasks."""
+    """Run ordered server shutdown across events, plugins, timers, mDNS, and tasks."""
     await ctx.event_broker.trigger(ServerShutdown())
+    await ctx.plugin_manager.shutdown()
     await ctx.timer_manager.shutdown()
     await ctx.mdns_manager.shutdown()
     await ctx.background_tasks.shutdown(5)
@@ -337,7 +340,7 @@ async def _server() -> None:
     logger.info("Server shutdown completed")
 
 
-def _init_context() -> None:
+def _init_context(*, no_plugins: bool = False) -> None:
     """Populate application-wide managers and registries on ``ctx``."""
     ctx.field_registry = FieldStoreRegistry()
     ctx.auth_cache = AuthScopeCache()
@@ -347,6 +350,10 @@ def _init_context() -> None:
     ctx.localization_registry = LocalizationRegistry()
     ctx.mdns_manager = MdnsManager()
     ctx.permission_registry = PermissionRegistry()
+    ctx.plugin_manager = PluginManager(
+        data_dir=config.config_manager.plugins.data_dir,
+        enabled=not no_plugins,
+    )
     ctx.race_manager = RaceManager()
     ctx.ruleset_registry = RulesetRegistry()
     ctx.timer_manager = TimerInterfaceManager()
@@ -354,14 +361,17 @@ def _init_context() -> None:
     ctx.ui_registry = UIRegistry()
 
 
-def run_server() -> int:
+def run_server(*, no_plugins: bool = False) -> int:
     """Run the default Pulsarity server.
+
+    Args:
+        no_plugins: Skip external plugin discovery and loading when ``True``.
 
     Returns:
         Exit status code (``0`` on normal shutdown).
     """
     Path("logs").mkdir(exist_ok=True)
-    _init_context()
+    _init_context(no_plugins=no_plugins)
 
     asyncio.run(_server())
 

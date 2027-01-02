@@ -25,6 +25,7 @@ from pulsarity._core.events import EventBroker
 from pulsarity._core.localization import LocalizationRegistry
 from pulsarity._core.mdns import MdnsManager
 from pulsarity._core.permission import PermissionRegistry
+from pulsarity._core.plugins import PluginManager
 from pulsarity._core.race.manager import RaceManager
 from pulsarity._core.race.ruleset import RulesetRegistry
 from pulsarity._core.timing_interface.registry import TimerRegistry
@@ -85,6 +86,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
     ctx.localization_registry = LocalizationRegistry()
     ctx.mdns_manager = MdnsManager()
     ctx.permission_registry = PermissionRegistry()
+    ctx.plugin_manager = PluginManager()
     ctx.race_manager = RaceManager()
     ctx.ruleset_registry = RulesetRegistry()
     ctx.timer_manager = TimerInterfaceManager()
@@ -96,6 +98,7 @@ async def context_and_cleanup() -> AsyncGenerator[None]:
 
     yield
 
+    await ctx.plugin_manager.shutdown()
     await ctx.mdns_manager.shutdown()
     await ctx.background_tasks.shutdown(5)
     ctx.compute_executor.shutdown(wait=True)

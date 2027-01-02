@@ -19,7 +19,7 @@ from pulsarity._native.timers.sinusoidal_timer import SinusoidalMockTimer
 from pulsarity.api.events import (
     CallbackPriority,
     EventID,
-    register_as_callback,
+    register_event_callback,
 )
 from pulsarity.api.fields import (
     FieldChoice,
@@ -75,6 +75,7 @@ from pulsarity.api.timing import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+    from pathlib import Path
 
 
 class _SampleMode(StrEnum):
@@ -224,11 +225,11 @@ async def test_pulsarity_context_fixture_and_async_context() -> None:
 
     async with plugin_test_context() as test_ctx:
 
-        @register_as_callback(EventID.EVENT_RACE_START)
         async def _on_start(data: dict[str, Any]) -> None:
             _ = data
             ran.append("async_ctx")
 
+        register_event_callback(_on_start, EventID.EVENT_RACE_START)
         test_ctx.events.dispatch_background(EventID.EVENT_RACE_START)
 
     assert ran == ["async_ctx"]
@@ -385,13 +386,18 @@ async def test_event_dispatcher_sync_and_background(
     """Dispatch typed events in priority order and drain background callbacks."""
     order: list[str] = []
 
-    @register_as_callback(EventID.EVENT_PILOT_ADD, priority=CallbackPriority.CRITICAL)
     async def _critical_cb(data: dict[str, Any]) -> None:
         order.append(f"critical:{data['pilot_id']}")
 
-    @register_as_callback(EventID.EVENT_PILOT_ADD, priority=CallbackPriority.NORMAL)
     async def _normal_cb(data: dict[str, Any]) -> None:
         order.append(f"normal:{data['pilot_id']}")
+
+    register_event_callback(
+        _critical_cb, EventID.EVENT_PILOT_ADD, priority=CallbackPriority.CRITICAL
+    )
+    register_event_callback(
+        _normal_cb, EventID.EVENT_PILOT_ADD, priority=CallbackPriority.NORMAL
+    )
 
     payload = await pulsarity_context.events.dispatch(
         EventID.EVENT_PILOT_ADD, pilot_id=42
@@ -765,3 +771,85 @@ def test_assert_valid_ruleset_failures(
 
     with pytest.raises(AssertionError, match="must raise KeyError"):
         assert_valid_ruleset(_BadRemoveRuleset, check_localizations=False)
+
+
+async def test_assert_valid_plugin_and_load_plugin(
+    pulsarity_context: PluginTestContext,
+    tmp_path: Path,
+) -> None:
+    """Validate PulsarityPlugin contract checks and load_plugin lifecycle."""
+    from pulsarity.api.plugin import (  # noqa: PLC0415
+        PluginContext,
+        PluginMeta,
+        PulsarityPlugin,
+    )
+    from pulsarity.api.testing import assert_valid_plugin  # noqa: PLC0415
+
+    lifecycle: list[str] = []
+
+    class _ValidPlugin(PulsarityPlugin):
+        __meta__ = PluginMeta(namespace="valid_test_plugin", display_name="Valid Test")
+
+        @override
+        async def setup(self, ctx: PluginContext) -> None:
+            lifecycle.append(f"setup:{ctx.namespace}:{ctx.version}")
+            (ctx.data_dir / "state.txt").write_text("ready", encoding="utf-8")
+
+        @override
+        async def teardown(self, ctx: PluginContext) -> None:
+            lifecycle.append(f"teardown:{ctx.namespace}")
+
+    assert_valid_plugin(_ValidPlugin)
+
+    async with pulsarity_context.load_plugin(
+        _ValidPlugin,
+        data_dir=tmp_path,
+        version="1.2.3",
+    ) as (plugin, plugin_ctx):
+        assert isinstance(plugin, _ValidPlugin)
+        assert (plugin_ctx.data_dir / "state.txt").read_text(
+            encoding="utf-8"
+        ) == "ready"
+
+    assert lifecycle == ["setup:valid_test_plugin:1.2.3", "teardown:valid_test_plugin"]
+
+    # Default temporary data_dir is also created and cleaned up
+    async with pulsarity_context.load_plugin(_ValidPlugin) as (_, temp_ctx):
+        temp_dir = temp_ctx.data_dir
+        assert temp_dir.is_dir()
+
+    assert not temp_dir.exists()
+
+
+def test_assert_valid_plugin_rejects_invalid_classes() -> None:
+    """assert_valid_plugin rejects non-subclasses, missing meta, and bad init."""
+    from pulsarity.api.plugin import PluginContext, PluginMeta, PulsarityPlugin  # noqa: PLC0415
+    from pulsarity.api.testing import assert_valid_plugin  # noqa: PLC0415
+
+    class _NotAPlugin:
+        pass
+
+    not_a_plugin: Any = _NotAPlugin
+    with pytest.raises(AssertionError, match="concrete subclass of PulsarityPlugin"):
+        assert_valid_plugin(not_a_plugin)
+
+    class _MissingMetaPlugin(PulsarityPlugin):
+        @override
+        async def setup(self, ctx: PluginContext) -> None:
+            _ = ctx
+
+    with pytest.raises(AssertionError, match="must be a PluginMeta instance"):
+        assert_valid_plugin(_MissingMetaPlugin)
+
+    class _BadInitPlugin(PulsarityPlugin):
+        __meta__ = PluginMeta(namespace="bad_init_plugin", display_name="Bad Init")
+
+        def __init__(self, required_arg: int) -> None:
+            self._arg = required_arg
+
+        @override
+        async def setup(self, ctx: PluginContext) -> None:
+            _ = ctx
+
+    with pytest.raises(AssertionError, match="instantiable with no arguments"):
+        assert_valid_plugin(_BadInitPlugin)

@@ -32,17 +32,18 @@ from pulsarity.api.database import (
     SystemSettingsSchema,
     get_entity_field_store,
     get_system_settings_store,
-    register_entity_fields,
-    register_system_settings,
 )
-from pulsarity.api.fields import TextFormat, field_schema, int_field, str_field
-from pulsarity.api.localization import LocalizationNamespace
+from pulsarity.api.fields import TextFormat, int_field, str_field
+from pulsarity.api.plugin import PluginMeta, PluginRegistry
 
-l10n = LocalizationNamespace("external_sync")
+PLUGIN_META = PluginMeta(
+    namespace="external_sync",
+    display_name="External Sync",
+)
+registry = PluginRegistry(PLUGIN_META)
 
 
-@register_entity_fields(EntityTarget.PILOT, namespace="external_sync")
-@field_schema
+@registry.entity_fields(EntityTarget.PILOT)
 class ExternalPilotFields(EntityFieldSchema):
     external_id: Annotated[
         int | None,
@@ -53,27 +54,26 @@ class ExternalPilotFields(EntityFieldSchema):
         ),
     ] = int_field(
         default=None,
-        display_name_key=l10n.key("external_id"),
+        display_name_key=registry.l10n.key("external_id"),
         min=1,
         nullable=True,
     )
 
 
-@register_system_settings(namespace="external_sync")
-@field_schema
+@registry.system_settings
 class ExternalSystemSettings(SystemSettingsSchema):
     api_key: Annotated[
         str | None,
         FieldOptions(visibility=FieldVisibility.EDITABLE),
     ] = str_field(
         default=None,
-        display_name_key=l10n.key("api_key"),
+        display_name_key=registry.l10n.key("api_key"),
         text_format=TextFormat.PASSWORD,
         nullable=True,
     )
 
 
-# Retrieve typed stores explicitly via get_entity_field_store() / get_system_settings_store()
+# Call registry.apply() inside your plugin's setup(), then retrieve typed stores:
 pilot_store = get_entity_field_store(
     EntityTarget.PILOT,
     namespace="external_sync",
@@ -84,6 +84,11 @@ system_store = get_system_settings_store(
     schema=ExternalSystemSettings,
 )
 ```
+
+For imperative registration inside `setup()`, use
+{py:func}`~pulsarity.api.database.register_entity_fields` and
+{py:func}`~pulsarity.api.database.register_system_settings` with `@field_schema`
+classes.
 
 ## Reading, Updating, Subscribing, & Querying
 

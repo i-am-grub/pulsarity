@@ -102,9 +102,11 @@ flowchart LR
     (`ctx.mdns_manager`) for `_pulsarity._tcp.local.` / `_http(s)._tcp.local.`
     advertisement, device browsing, and local CA + short-lived TLS cert
     generation.
--   **Plugin Installation Manager (Planned):**
-    [Plugin Installation Manager](plugin_manager.md) design notes for plugin
-    updates, HTTP `Date` clock-sanity checks, and post-sync TLS leaf renewal.
+-   **Plugin Manager (`plugins/`):**
+    [Plugin Manager & Installation](plugin_manager.md) managing
+    `PluginManager` (`ctx.plugin_manager`) for `pulsarity.plugins` entry-point
+    discovery, `PluginState` persistence, topological dependency loading,
+    isolated per-plugin `data_dir`s, and planned online registry updates.
 -   **Plugin API (`pulsarity.api`):** Stable public interface used by built-in
     `_native/` modules and external community plugins (`database`, `events`,
     `fields`, `localization`, `mdns`, `ruleset`, and `timing`).

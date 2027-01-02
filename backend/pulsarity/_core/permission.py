@@ -350,6 +350,39 @@ def _normalize_implies(implies: Iterable[str]) -> tuple[str, ...]:
     return tuple(normalized)
 
 
+def build_permission_spec(  # noqa: PLR0913
+    name: str,
+    *,
+    namespace: str,
+    label_key: LocalizationKey,
+    description_key: LocalizationKey | None = None,
+    implies: Iterable[str] = (),
+    allow_unauthenticated: bool = False,
+) -> PermissionSpec:
+    """Validate arguments and build a plugin ``PermissionSpec``."""
+    _validate_namespace_not_reserved(namespace)
+    _validate_permission_part(name, "Permission name")
+
+    key = f"{namespace}:{name}"
+
+    if len(key) > MAX_PERMISSION_KEY_LENGTH:
+        msg = (
+            f"Qualified permission key '{key}' exceeds {MAX_PERMISSION_KEY_LENGTH} "
+            "characters"
+        )
+        raise ValueError(msg)
+
+    return PermissionSpec(
+        key=key,
+        domain=namespace,
+        label_key=label_key,
+        description_key=description_key,
+        implies=_normalize_implies(implies),
+        allow_unauthenticated=allow_unauthenticated,
+        builtin=False,
+    )
+
+
 def register_permission(  # noqa: PLR0913
     name: str,
     *,
@@ -384,33 +417,20 @@ def register_permission(  # noqa: PLR0913
             combined key exceeds 64 characters, the permission is already
             registered, or ``implies`` introduces a dependency cycle.
     """
-    _validate_namespace_not_reserved(namespace)
-    _validate_permission_part(name, "Permission name")
-
-    key = f"{namespace}:{name}"
-
-    if len(key) > MAX_PERMISSION_KEY_LENGTH:
-        msg = (
-            f"Qualified permission key '{key}' exceeds {MAX_PERMISSION_KEY_LENGTH} "
-            "characters"
-        )
-        raise ValueError(msg)
-
-    spec = PermissionSpec(
-        key=key,
-        domain=namespace,
+    spec = build_permission_spec(
+        name,
+        namespace=namespace,
         label_key=label_key,
         description_key=description_key,
-        implies=_normalize_implies(implies),
+        implies=implies,
         allow_unauthenticated=allow_unauthenticated,
-        builtin=False,
     )
     ctx.permission_registry.register(spec)
 
     if hasattr(ctx, "auth_cache"):
         ctx.auth_cache.invalidate_all()
 
-    return key
+    return spec.key
 
 
 @dataclass(frozen=True, slots=True)

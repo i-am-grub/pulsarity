@@ -218,7 +218,6 @@ async def test_settings_binding_startup_hydration_pre_commit_and_multi_placement
     assert perm_edit == _SYNC_EDIT
     await database.sync_permissions()
 
-    @register_system_settings(namespace="ext_sync")
     @field_schema
     class _SyncSettings(SystemSettingsSchema):
         api_key: Annotated[
@@ -246,6 +245,7 @@ async def test_settings_binding_startup_hydration_pre_commit_and_multi_placement
             FieldOptions(visibility=FieldVisibility.HIDDEN),
         ] = str_field(default=None, display_name_key=_k("cursor"), nullable=True)
 
+    register_system_settings(namespace="ext_sync", schema=_SyncSettings)
     store = get_system_settings_store(namespace="ext_sync", schema=_SyncSettings)
     await store.set(_SyncSettings(api_key="init-key", interval=45, status_note="ok"))
 
@@ -535,7 +535,6 @@ def test_warn_missing_localization_keys_for_fields_and_pages(
 ) -> None:
     """Startup key check warns on missing en-us keys in settings and pages."""
 
-    @register_system_settings(namespace="missing_l10n")
     @field_schema
     class _MissingKeysSettings(SystemSettingsSchema):
         val: int = int_field(
@@ -543,6 +542,8 @@ def test_warn_missing_localization_keys_for_fields_and_pages(
             display_name_key=LocalizationKey("no_such_field_key"),
             description_key=LocalizationKey("no_such_desc_key"),
         )
+
+    register_system_settings(namespace="missing_l10n", schema=_MissingKeysSettings)
 
     page = Page("missing_title", title_key=LocalizationKey("no_such_page_title"))
     page.mount()

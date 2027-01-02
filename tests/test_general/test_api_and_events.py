@@ -41,18 +41,12 @@ from pulsarity.api import timing as api_timing
 from pulsarity.api import utils as api_utils
 
 
-async def test_api_events_register_and_decorator_pass_kwargs() -> None:
-    """api.events wrappers invoke callbacks concurrently with default_kwargs."""
+async def test_api_events_register_passes_kwargs() -> None:
+    """api.events register_event_callback invokes callbacks with default_kwargs."""
     seen: list[tuple[str, object]] = []
 
     async def direct_cb(data: dict[str, object]) -> None:
         seen.append(("direct", data["tag"]))
-
-    @api_events.register_as_callback(
-        EventID.EVENT_STARTUP, default_kwargs={"tag": "dec"}
-    )
-    async def decorated_cb(data: dict[str, object]) -> None:
-        seen.append(("decorated", data["tag"]))
 
     api_events.register_event_callback(
         direct_cb,
@@ -62,7 +56,7 @@ async def test_api_events_register_and_decorator_pass_kwargs() -> None:
 
     await ctx.event_broker.trigger(server_events.ServerStartup())
 
-    assert sorted(seen) == [("decorated", "dec"), ("direct", "dir")]
+    assert seen == [("direct", "dir")]
 
 
 async def test_api_events_unregister_stops_callback() -> None:
@@ -81,7 +75,7 @@ async def test_api_events_unregister_stops_callback() -> None:
 
 
 def test_api_events_rejects_sync_callbacks() -> None:
-    """register_event_callback and register_as_callback reject sync functions."""
+    """register_event_callback rejects sync functions."""
 
     def sync_cb(_data: dict[str, object]) -> None:
         pass
@@ -89,24 +83,22 @@ def test_api_events_rejects_sync_callbacks() -> None:
     with pytest.raises(TypeError, match="async coroutine functions"):
         api_events.register_event_callback(sync_cb, EventID.EVENT_STARTUP)  # ty: ignore[invalid-argument-type]
 
-    with pytest.raises(TypeError, match="async coroutine functions"):
-        api_events.register_as_callback(EventID.EVENT_STARTUP)(sync_cb)  # ty: ignore[invalid-argument-type]
-
 
 async def test_api_events_priority_ordering_and_validation() -> None:
     """api.events priority runs CRITICAL before NORMAL and rejects invalid tiers."""
     order: list[str] = []
 
-    @api_events.register_as_callback(
-        EventID.EVENT_STARTUP,
-        priority=api_events.CallbackPriority.NORMAL,
-    )
     async def normal_cb(_data: dict[str, object]) -> None:
         order.append("normal")
 
     async def critical_cb(_data: dict[str, object]) -> None:
         order.append("critical")
 
+    api_events.register_event_callback(
+        normal_cb,
+        EventID.EVENT_STARTUP,
+        priority=api_events.CallbackPriority.NORMAL,
+    )
     api_events.register_event_callback(
         critical_cb,
         EventID.EVENT_STARTUP,
@@ -278,7 +270,6 @@ def test_api_events_reexports_public_contract_without_core_internals() -> None:
     expected = (
         "CallbackPriority",
         "EventID",
-        "register_as_callback",
         "register_event_callback",
         "unregister_event_callback",
     )

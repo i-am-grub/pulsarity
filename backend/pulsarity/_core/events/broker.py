@@ -117,6 +117,20 @@ def _callback_priority_key(entry: _EvtCallbackData) -> int:
     return entry.priority.value
 
 
+def validate_event_callback(
+    callback: EventCallback,
+    priority: CallbackPriority,
+) -> None:
+    """Validate an async event callback callable and its ``CallbackPriority``."""
+    if not inspect.iscoroutinefunction(callback):
+        msg = "Event callbacks must be async coroutine functions"
+        raise TypeError(msg)
+
+    if not isinstance(priority, CallbackPriority):
+        msg = "priority must be a CallbackPriority member"
+        raise TypeError(msg)
+
+
 def _iter_priority_tiers(
     callbacks: tuple[_EvtCallbackData, ...],
 ) -> Iterator[tuple[CallbackPriority, Iterator[_EvtCallbackData]]]:
@@ -415,13 +429,7 @@ class EventBroker:
                 `priority` is not a `CallbackPriority` member.
             ValueError: If `callback` is already registered for `event`.
         """
-        if not inspect.iscoroutinefunction(callback):
-            msg = "Event callbacks must be async coroutine functions"
-            raise TypeError(msg)
-
-        if not isinstance(priority, CallbackPriority):
-            msg = "priority must be a CallbackPriority member"
-            raise TypeError(msg)
+        validate_event_callback(callback, priority)
 
         callbacks = self._callbacks.setdefault(event, [])
 
@@ -465,6 +473,10 @@ class EventBroker:
 
         msg = "Callback not registered in the system"
         raise RuntimeError(msg)
+
+    def has_registered_callbacks(self) -> bool:
+        """Return whether any event callbacks are currently registered."""
+        return any(self._callbacks.values())
 
     @asynccontextmanager
     async def subscribe(

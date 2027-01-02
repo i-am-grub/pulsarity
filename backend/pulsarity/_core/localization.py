@@ -577,6 +577,11 @@ class LocalizationRegistry:
         lookup = key.qualified if isinstance(key, LocalizationKey) else key
         return lookup in pack["messages"]
 
+    def has_plugin_registrations(self) -> bool:
+        """Return whether any plugin localization packs have been registered."""
+        with self._lock:
+            return bool(self._messages or self._pluralization)
+
     def clear(self) -> None:
         """Clear all registered plugin localizations and cached merged packs."""
         with self._lock:

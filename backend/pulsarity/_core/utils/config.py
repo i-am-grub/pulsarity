@@ -264,6 +264,28 @@ class _GeneralConfig:
 
 
 @dataclass
+class _PluginsConfig:
+    """Configuration for external plugin runtime behavior and storage."""
+
+    data_dir: Path = Path("plugins_data")
+    """Root directory containing isolated per-plugin data folders."""
+
+    def __post_init__(self) -> None:
+        if isinstance(self.data_dir, str):
+            if not self.data_dir.strip():
+                msg = "plugins.data_dir must not be empty"
+                raise ValueError(msg)
+
+            self.data_dir = Path(self.data_dir)
+        elif not isinstance(self.data_dir, Path):
+            msg = (
+                "plugins.data_dir must be a Path or string, "
+                f"got {type(self.data_dir).__name__}"
+            )
+            raise TypeError(msg)
+
+
+@dataclass
 class PulsarityConfig:
     """The server configs."""
 
@@ -271,6 +293,8 @@ class PulsarityConfig:
     webserver: _WebserverConfig = field(default_factory=_WebserverConfig)
     mdns: _MdnsConfig = field(default_factory=_MdnsConfig)
     """mDNS discovery and advertisement settings."""
+    plugins: _PluginsConfig = field(default_factory=_PluginsConfig)
+    """External plugin runtime settings."""
     general: _GeneralConfig = field(default_factory=_GeneralConfig)
     _lock: asyncio.locks.Lock = field(default_factory=asyncio.locks.Lock, init=False)
     _from_save: bool = field(default=False, init=False)
@@ -282,6 +306,8 @@ class PulsarityConfig:
             self.webserver = _WebserverConfig(**self.webserver)
         if isinstance(self.mdns, dict):
             self.mdns = _MdnsConfig(**self.mdns)
+        if isinstance(self.plugins, dict):
+            self.plugins = _PluginsConfig(**self.plugins)
         if isinstance(self.general, dict):
             self.general = _GeneralConfig(**self.general)
 

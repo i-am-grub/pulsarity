@@ -7,6 +7,7 @@ from pulsarity._core.testing._context import (
 )
 from pulsarity._core.testing._contracts import (
     assert_valid_field_schema,
+    assert_valid_plugin,
     assert_valid_ruleset,
     assert_valid_timer_interface,
 )
@@ -30,6 +31,7 @@ __all__ = (
     "RecordedSignal",
     "RecordingTimerEmitter",
     "assert_valid_field_schema",
+    "assert_valid_plugin",
     "assert_valid_ruleset",
     "assert_valid_timer_interface",
     "ensure_registries_initialized",

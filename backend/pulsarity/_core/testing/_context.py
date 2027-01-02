@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import tempfile
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, final
 
 from pulsarity._core import ctx
@@ -11,7 +13,9 @@ from pulsarity._core.database.field_stores import FieldStoreRegistry
 from pulsarity._core.events import EventBroker
 from pulsarity._core.localization import LocalizationRegistry
 from pulsarity._core.permission import PermissionRegistry
+from pulsarity._core.plugins.contract import PluginContext, PulsarityPlugin
 from pulsarity._core.race.ruleset import RulesetRegistry
+from pulsarity._core.testing._contracts import assert_valid_plugin
 from pulsarity._core.testing._fakes import EventDispatcher
 from pulsarity._core.timing_interface.registry import TimerRegistry
 from pulsarity._core.user_interface.registry import UIRegistry
@@ -19,6 +23,7 @@ from pulsarity._core.utils.background import BackgroundTaskManager
 from pulsarity._core.webserver._auth import AuthScopeCache
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
     from types import TracebackType
 
     from pulsarity._core.localization import LocalizationKey
@@ -227,6 +232,46 @@ class PluginTestContext:
             timeout: Maximum wait duration in seconds before cancelling tasks.
         """
         await self._background_tasks.shutdown(timeout)
+
+    @contextlib.asynccontextmanager
+    async def load_plugin[T: PulsarityPlugin](
+        self,
+        plugin_cls: type[T],
+        *,
+        data_dir: Path | None = None,
+        version: str = "0.0.0",
+    ) -> AsyncGenerator[tuple[T, PluginContext]]:
+        """Validate, set up, yield, and tear down a `PulsarityPlugin`.
+
+        Args:
+            plugin_cls: Concrete `PulsarityPlugin` subclass to load.
+            data_dir: Optional root directory for isolated plugin data.
+                Defaults to a temporary directory cleaned up on exit.
+            version: Distribution version string exposed on `PluginContext`.
+
+        Yields:
+            `(plugin_instance, plugin_context)` after `await plugin.setup(...)`.
+        """
+        assert_valid_plugin(plugin_cls)
+        plugin = plugin_cls()
+
+        with contextlib.ExitStack() as stack:
+            base_dir = (
+                data_dir
+                if data_dir is not None
+                else Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            )
+            plugin_ctx = PluginContext(
+                meta=plugin_cls.__meta__,
+                version=version,
+                base_data_dir=base_dir,
+            )
+            await plugin.setup(plugin_ctx)
+
+            try:
+                yield plugin, plugin_ctx
+            finally:
+                await plugin.teardown(plugin_ctx)
 
     def clear(self) -> None:
         """Clear all isolated registries, caches, and event dispatch history."""

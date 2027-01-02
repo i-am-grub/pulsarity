@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import sys
@@ -10,6 +11,21 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pulsarity
+from pulsarity._core.plugins import (
+    PluginMeta,
+    check_runtime_compatibility,
+    discover_entry_points,
+    is_gil_enabled,
+    normalize_platform,
+)
+from pulsarity._core.plugins.diagnostics import (
+    build_plugin_inspect_payload,
+    run_plugin_check,
+)
+from pulsarity._core.plugins.scaffold import (
+    render_plugin_scaffold,
+    write_plugin_scaffold,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -372,11 +388,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="version",
         version=f"pulsarity {pulsarity.__version__}",
     )
+    parser.add_argument(
+        "--no-plugins",
+        action="store_true",
+        help="Start the server in safe mode without loading external plugins.",
+    )
 
     subparsers = parser.add_subparsers(dest="command")
-    subparsers.add_parser(
+    serve_parser = subparsers.add_parser(
         "serve",
         help="Start the Pulsarity web server (default when no command is given).",
+    )
+    serve_parser.add_argument(
+        "--no-plugins",
+        action="store_true",
+        help="Start the server in safe mode without loading external plugins.",
     )
 
     docs_parser = subparsers.add_parser(
@@ -467,6 +493,81 @@ def build_parser() -> argparse.ArgumentParser:
         "race-start-jitter",
         add_help=False,
         help="Measure race-start asyncio wakeup jitter under simulated load.",
+    )
+
+    plugin_parser = subparsers.add_parser(
+        "plugin",
+        help="Inspect, scaffold, and validate external Pulsarity plugins.",
+    )
+    plugin_subparsers = plugin_parser.add_subparsers(
+        dest="plugin_command",
+        required=True,
+    )
+    plugin_subparsers.add_parser(
+        "list",
+        help="List installed external plugins discovered via entry points.",
+    )
+
+    plugin_new = plugin_subparsers.add_parser(
+        "new",
+        help="Scaffold a new external Pulsarity plugin package.",
+    )
+    plugin_new.add_argument(
+        "namespace",
+        help="Unique plugin namespace (1-64 chars matching [a-z0-9_-]).",
+    )
+    plugin_new.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Destination directory (defaults to ./<namespace>).",
+    )
+    plugin_new.add_argument(
+        "--display-name",
+        default=None,
+        help="Human-readable plugin display name.",
+    )
+    plugin_new.add_argument(
+        "--author",
+        default="",
+        help="Plugin author name.",
+    )
+    plugin_new.add_argument(
+        "--description",
+        default="",
+        help="Short plugin description.",
+    )
+    plugin_new.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite files if the target directory is not empty.",
+    )
+
+    plugin_check = plugin_subparsers.add_parser(
+        "check",
+        help="Validate a local plugin directory or installed plugin namespace.",
+    )
+    plugin_check.add_argument(
+        "target",
+        nargs="?",
+        default=None,
+        help="Plugin directory, pyproject.toml, or installed namespace (default: .).",
+    )
+    plugin_check.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON output.",
+    )
+
+    plugin_inspect = plugin_subparsers.add_parser(
+        "inspect",
+        help="Print Pulsarity runtime metadata for plugin development.",
+    )
+    plugin_inspect.add_argument(
+        "--format",
+        choices=("json", "text"),
+        default="json",
+        help="Output format (default: json).",
     )
 
     return parser
@@ -586,6 +687,126 @@ def _handle_skill(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_plugin_list() -> int:
+    """Print discovered external plugins and compatibility status."""
+    discovered = discover_entry_points()
+
+    if not discovered:
+        sys.stdout.write("No external plugins discovered.\n")
+        return 0
+
+    for ep in discovered:
+        status = "ready"
+        detail = ep.value
+
+        try:
+            target = ep.loader()
+            meta = getattr(target, "__meta__", None)
+
+            if isinstance(meta, PluginMeta):
+                ok, reason = check_runtime_compatibility(
+                    meta,
+                    pulsarity_version=pulsarity.__version__,
+                    gil_enabled=is_gil_enabled(),
+                    current_platform=normalize_platform(sys.platform),
+                )
+
+                if not ok:
+                    status = "incompatible"
+                    detail = reason or detail
+            else:
+                status = "invalid"
+        except Exception as exc:  # noqa: BLE001
+            status = "error"
+            detail = str(exc)
+
+        sys.stdout.write(
+            f"{ep.namespace}\t{ep.dist_name} {ep.dist_version}\t{status}\t{detail}\n"
+        )
+
+    return 0
+
+
+def _handle_plugin_new(args: argparse.Namespace) -> int:
+    """Scaffold a new external plugin project."""
+    output_dir = args.output or Path(args.namespace)
+
+    try:
+        files = render_plugin_scaffold(
+            namespace=args.namespace,
+            display_name=args.display_name,
+            author=args.author,
+            description=args.description,
+        )
+        created = write_plugin_scaffold(output_dir, files, force=args.force)
+    except (FileExistsError, TypeError, ValueError) as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 1
+
+    sys.stdout.write(
+        f"Scaffolded plugin '{args.namespace}' ({len(created)} files) in {output_dir}\n"
+    )
+    return 0
+
+
+def _handle_plugin_check(args: argparse.Namespace) -> int:
+    """Run static and runtime contract checks on a plugin."""
+    report = run_plugin_check(args.target)
+
+    if args.json:
+        sys.stdout.write(json.dumps(report.to_dict(), indent=2) + "\n")
+    else:
+        header = "PASS" if report.passed else "FAIL"
+        ns_label = f" ({report.namespace})" if report.namespace else ""
+        sys.stdout.write(f"[{header}] {report.target}{ns_label}\n")
+
+        for finding in report.findings:
+            mark = "PASS" if finding.passed else "FAIL"
+            loc = f" [{finding.location}]" if finding.location else ""
+            sys.stdout.write(f"  - {mark} {finding.check}{loc}: {finding.message}\n")
+
+    return 0 if report.passed else 1
+
+
+def _handle_plugin_inspect(args: argparse.Namespace) -> int:
+    """Print Pulsarity runtime metadata for plugin development."""
+    payload = build_plugin_inspect_payload()
+
+    if args.format == "json":
+        sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        return 0
+
+    sys.stdout.write(f"Pulsarity: {payload['pulsarity_version']}\n")
+    sys.stdout.write(f"Entry point group: {payload['entry_point_group']}\n")
+    sys.stdout.write(f"Entity targets: {', '.join(payload['entity_targets'])}\n")
+    sys.stdout.write(f"Default UI pages: {', '.join(payload['default_ui_pages'])}\n")
+    sys.stdout.write(f"Event IDs ({len(payload['event_ids'])}):\n")
+
+    for event_id in payload["event_ids"]:
+        sys.stdout.write(f"  - {event_id}\n")
+
+    sys.stdout.write(f"System permissions ({len(payload['system_permissions'])}):\n")
+
+    for perm in payload["system_permissions"]:
+        sys.stdout.write(f"  - {perm}\n")
+
+    return 0
+
+
+def _handle_plugin(args: argparse.Namespace) -> int:
+    """Execute the ``pulsarity plugin`` subcommands."""
+    if args.plugin_command == "list":
+        return _handle_plugin_list()
+
+    if args.plugin_command == "new":
+        return _handle_plugin_new(args)
+
+    if args.plugin_command == "check":
+        return _handle_plugin_check(args)
+
+    return _handle_plugin_inspect(args)
+
+
 def run_cli(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments and dispatch to the selected command.
 
@@ -611,9 +832,12 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     if args.command in (None, "serve"):
         from pulsarity._core.server import run_server  # noqa: PLC0415
 
-        return run_server()
+        return run_server(no_plugins=True) if args.no_plugins else run_server()
 
     if args.command == "docs":
         return _handle_docs(parser, args)
+
+    if args.command == "plugin":
+        return _handle_plugin(args)
 
     return _handle_skill(args)

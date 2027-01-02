@@ -23,6 +23,7 @@ from pulsarity._core.database.event import (
 )
 from pulsarity._core.database.system import (
     Permission,
+    PluginState,
     Role,
     SystemSetting,
     TimerField,
@@ -40,6 +41,7 @@ __all__ = [
     "Pilot",
     "PilotAttribute",
     "PilotTimerOverride",
+    "PluginState",
     "RaceClass",
     "RaceClassAttribute",
     "RaceEvent",

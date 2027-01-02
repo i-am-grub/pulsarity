@@ -149,16 +149,16 @@ def test_registration_validation_and_metadata() -> None:
 
     # Wrong base classes fail
     with pytest.raises(TypeError, match="EntityFieldSchema"):
-        register_entity_fields(  # ty: ignore[no-matching-overload]
+        register_entity_fields(
             EntityTarget.PILOT,
             namespace="bad_base",
-            schema=_SystemPluginSettings,
+            schema=_SystemPluginSettings,  # ty: ignore[invalid-argument-type]
         )
 
     with pytest.raises(TypeError, match="SystemSettingsSchema"):
-        register_system_settings(  # ty: ignore[no-matching-overload]
+        register_system_settings(
             namespace="bad_base",
-            schema=_PilotPluginFields,
+            schema=_PilotPluginFields,  # ty: ignore[invalid-argument-type]
         )
 
     # Missing default fails
@@ -438,61 +438,40 @@ async def test_system_settings_store_apply_with_hook() -> None:
     assert len(events) == 2
 
 
-@pytest.mark.usefixtures("database_init")
-async def test_decorator_registration_and_store_lookup() -> None:
-    """register_entity_fields and register_system_settings work as decorators."""
-
-    @register_entity_fields(EntityTarget.PILOT, namespace="decorated")
-    @field_schema
-    class _DecoratedPilot(EntityFieldSchema):
-        ext_id: int | None = int_field(
-            default=None, display_name_key=_k("ext_id"), min=1, nullable=True
-        )
-
-    @register_system_settings(namespace="decorated")
-    @field_schema
-    class _DecoratedSystem(SystemSettingsSchema):
-        token: str | None = str_field(
-            default=None, display_name_key=_k("token"), nullable=True
-        )
-
-    pilot = await Pilot.create(callsign="Deco")
-    inst = _DecoratedPilot(ext_id=77)
-    assert inst.ext_id == 77
-
-    pilot_store = get_entity_field_store(
-        EntityTarget.PILOT, namespace="decorated", schema=_DecoratedPilot
+def test_store_lookup_errors() -> None:
+    """Store lookups reject missing namespaces, mismatched schemas, and internals."""
+    register_entity_fields(
+        EntityTarget.PILOT, namespace="lookup_test", schema=_PilotPluginFields
     )
-    sys_store = get_system_settings_store(
-        namespace="decorated", schema=_DecoratedSystem
-    )
-
-    await pilot_store.set(pilot.id, inst)
-    assert (await pilot_store.get(pilot.id)).ext_id == 77
-    assert await pilot_store.find_ids(ext_id=77) == (pilot.id,)
-
-    await sys_store.set(_DecoratedSystem(token="abc"))
-    assert (await sys_store.get()).token == "abc"
+    register_system_settings(namespace="lookup_test", schema=_SystemPluginSettings)
 
     with pytest.raises(KeyError):
         get_entity_field_store(
-            EntityTarget.PILOT, namespace="missing", schema=_DecoratedPilot
+            EntityTarget.PILOT, namespace="missing", schema=_PilotPluginFields
         )
 
     with pytest.raises(KeyError):
-        get_system_settings_store(namespace="missing", schema=_DecoratedSystem)
+        get_system_settings_store(namespace="missing", schema=_SystemPluginSettings)
 
-    with pytest.raises(TypeError, match="not _PilotPluginFields"):
+    @field_schema
+    class _OtherPilot(EntityFieldSchema):
+        other: int = int_field(default=1, display_name_key=_k("other"))
+
+    @field_schema
+    class _OtherSystem(SystemSettingsSchema):
+        other: str = str_field(default="x", display_name_key=_k("other"))
+
+    with pytest.raises(TypeError, match="not _OtherPilot"):
         get_entity_field_store(
             EntityTarget.PILOT,
-            namespace="decorated",
-            schema=_PilotPluginFields,
+            namespace="lookup_test",
+            schema=_OtherPilot,
         )
 
-    with pytest.raises(TypeError, match="not _SystemPluginSettings"):
+    with pytest.raises(TypeError, match="not _OtherSystem"):
         get_system_settings_store(
-            namespace="decorated",
-            schema=_SystemPluginSettings,
+            namespace="lookup_test",
+            schema=_OtherSystem,
         )
 
     assert "SystemAttribute" not in api_database.__all__

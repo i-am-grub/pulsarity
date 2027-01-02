@@ -34,7 +34,7 @@ Example:
 
     @register_timer
     class MyTimer(TimerInterface[EmptyConfig, EmptyTimerSettings, EmptyNodeSettings]):
-        meta = TimerMeta(
+        __meta__ = TimerMeta(
             uid="my_timer",
             display_name_key=l10n.key("timer_name"),
         )

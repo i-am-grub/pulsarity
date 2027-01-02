@@ -39,10 +39,28 @@ reflect the exact signatures for the installed version.
 
 -   **Import only from `pulsarity.api.*`.** Never import `pulsarity._core.*` or
     `pulsarity._native.*`; internal modules have no stability guarantee.
--   **Plugin loading status:** External plugin discovery and entry-point
-    installation are still under active development. For now, register plugin
-    components via `pulsarity.api.*` decorators and registration functions when
-    your plugin module is imported or initialized.
+-   **Entry-point plugin contract (`pulsarity.api.plugin`):** External plugins
+    are standard Python packages exposing a `PulsarityPlugin` subclass (with
+    `__meta__ = PLUGIN_META`) under `[project.entry-points."pulsarity.plugins"]`
+    whose entry-point name matches `PluginMeta.namespace`. Declare components
+    on `PluginRegistry(PLUGIN_META)` (zero import-time side effects), then call
+    `registry.apply()` inside `async def setup(self, ctx)` and
+    `registry.unapply()` inside `async def teardown(self, ctx)`.
+    Set `free_threaded=True` on `PluginMeta` (opt-in; default `False`) only
+    when the plugin and all its dependencies are safe under GIL-disabled Python
+    (`3.14t`/`3.15t`), and optionally declare `platforms` (`PluginPlatform`) and
+    `gpus` (`GpuType`).
+-   **Scaffolding & diagnostics CLI:**
+    -   `pulsarity plugin new <namespace>` scaffolds a `pip`/`uv`-ready package
+        with `pyproject.toml`, `py.typed`, `locales/en-us.json`, and tests.
+    -   `pulsarity plugin check [target] [--json]` validates forbidden imports,
+        import-time registry side effects, `PulsarityPlugin` contract,
+        lifecycle, schemas, rulesets, timers, and `en-us` keys in an isolated
+        context.
+    -   `pulsarity plugin inspect` prints live server version, `EventID`s,
+        `EntityTarget`s, default UI pages, and `SystemPerms` in JSON.
+    -   `assert_valid_plugin` and `pulsarity_context.load_plugin(...)` test the
+        plugin contract in `pytest`.
 
 ## Runtime & Free-Threaded Concurrency
 
@@ -53,7 +71,7 @@ Pulsarity targets Python 3.14–3.15, including free-threaded builds
     module globals are thread-safe across worker threads. Keep shared mutable
     state on the event loop or protect it explicitly.
 -   **Event callbacks must be `async def`:** Registering a synchronous function
-    with `register_event_callback` or `register_as_callback` raises
+    with `PluginRegistry.on_event` or `register_event_callback` raises
     `TypeError`.
 -   **Never block the event loop:**
     -   Offload blocking I/O (serial ports, synchronous HTTP) with
@@ -87,9 +105,10 @@ Pulsarity targets Python 3.14–3.15, including free-threaded builds
     -   Namespace and key names must be 1–64 characters matching `[a-z0-9_-]`.
     -   Every key in any secondary locale must also exist in `en-us`.
 -   **Database schemas (`pulsarity.api.database`):**
-    -   Decorate with `@register_entity_fields(EntityTarget.<TARGET>, namespace=...)`
-        or `@register_system_settings(namespace=...)` (outer) above
-        `@field_schema` (inner).
+    -   Prefer `@registry.entity_fields(EntityTarget.<TARGET>)` or
+        `@registry.system_settings` on `PluginRegistry` (wraps `@field_schema`
+        automatically), or call `register_entity_fields(..., schema=...)` /
+        `register_system_settings(..., schema=...)` inside `setup()`.
     -   Attach `FieldOptions(...)` via `typing.Annotated` for `visibility`
         (`EDITABLE`, `READ_ONLY`, `HIDDEN`), `indexed`, `unique`, or RBAC
         overrides.
@@ -119,11 +138,12 @@ Run `pulsarity docs <topic>` for complete examples and API details:
 | Topic | Command | Covers |
 | :--- | :--- | :--- |
 | `database` | `pulsarity docs database` | `EntityFieldSchema`, `SystemSettingsSchema`, `FieldOptions`, stores |
-| `events` | `pulsarity docs events` | `EventID`, `register_as_callback`, `CallbackPriority`, timeouts |
+| `events` | `pulsarity docs events` | `EventID`, `PluginRegistry.on_event`, `CallbackPriority`, timeouts |
 | `fields` | `pulsarity docs fields` | `@field_schema`, `*_field()` specifiers, `ChoiceProvider` |
 | `localization` | `pulsarity docs localization` | `LocalizationPack`, `register_localization_dir`, `en-us` rules |
 | `mdns` | `pulsarity docs mdns` | `browse_services`, `discover_services`, `register_service` |
 | `permissions` | `pulsarity docs permissions` | `PermissionNamespace`, `SystemPerms`, `implies` |
+| `plugin` | `pulsarity docs plugin` | `PulsarityPlugin`, `PluginRegistry`, `PluginMeta`, `PluginContext` |
 | `ruleset` | `pulsarity docs ruleset` | `RaceRuleset`, `SoloRuleset`, `SoloLapsManager`, metrics |
 | `testing` | `pulsarity docs testing` | `pulsarity_context`, `RecordingTimerEmitter`, `RaceDriver`, contracts |
 | `timing` | `pulsarity docs timing` | `TimerInterface`, `TimerEmitter`, `NodeFieldOptions`, actions |

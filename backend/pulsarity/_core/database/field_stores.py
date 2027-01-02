@@ -15,6 +15,7 @@ from typing import (
     Annotated,
     Any,
     NamedTuple,
+    dataclass_transform,
     final,
     get_args,
     get_origin,
@@ -43,6 +44,7 @@ from pulsarity._core.fields import (
     validate_bool_value,
     validate_field_value,
 )
+from pulsarity._core.fields.schema import FIELD_SPECIFIERS
 from pulsarity._core.permission import SystemPerms
 
 if TYPE_CHECKING:
@@ -129,12 +131,22 @@ class FieldOptions:
             raise ValueError(msg)
 
 
+@dataclass_transform(
+    frozen_default=True,
+    kw_only_default=True,
+    field_specifiers=FIELD_SPECIFIERS,
+)
 class EntityFieldSchema(FieldSchema):
     """Base marker class for `@field_schema` classes attached to an entity."""
 
     __slots__ = ()
 
 
+@dataclass_transform(
+    frozen_default=True,
+    kw_only_default=True,
+    field_specifiers=FIELD_SPECIFIERS,
+)
 class SystemSettingsSchema(FieldSchema):
     """Base marker class for `@field_schema` classes stored in the system DB."""
 

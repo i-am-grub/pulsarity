@@ -168,27 +168,22 @@ def _bind_and_validate_spec(
     return raw_spec
 
 
-@dataclass_transform(
-    frozen_default=True,
-    kw_only_default=True,
-    field_specifiers=(
-        bool_field,
-        int_field,
-        float_field,
-        str_field,
-        date_field,
-        time_field,
-        datetime_field,
-        enum_field,
-        choice_field,
-    ),
+FIELD_SPECIFIERS = (
+    bool_field,
+    int_field,
+    float_field,
+    str_field,
+    date_field,
+    time_field,
+    datetime_field,
+    enum_field,
+    choice_field,
 )
-def field_schema[T](cls: type[T]) -> type[T]:
-    """Decorate a class as a frozen, slotted, keyword-only typed field schema.
+"""Supported typed field specifier functions for ``@field_schema``."""
 
-    Validates at class-definition time that every field uses one of the typed
-    `*_field()` specifiers, matches its declared annotation, and has a valid
-    default value when provided.
+
+def apply_field_schema[T](cls: type[T]) -> type[T]:
+    """Transform ``cls`` into a frozen, slotted, keyword-only field schema.
 
     Args:
         cls: The schema class to transform into a dataclass.
@@ -234,6 +229,31 @@ def field_schema[T](cls: type[T]) -> type[T]:
     setattr(dc, _SCHEMA_SPECS_ATTR, MappingProxyType(specs))
 
     return dc
+
+
+@dataclass_transform(
+    frozen_default=True,
+    kw_only_default=True,
+    field_specifiers=FIELD_SPECIFIERS,
+)
+def field_schema[T](cls: type[T]) -> type[T]:
+    """Decorate a class as a frozen, slotted, keyword-only typed field schema.
+
+    Validates at class-definition time that every field uses one of the typed
+    `*_field()` specifiers, matches its declared annotation, and has a valid
+    default value when provided.
+
+    Args:
+        cls: The schema class to transform into a dataclass.
+
+    Returns:
+        The frozen, slotted, keyword-only dataclass.
+
+    Raises:
+        TypeError: If any field lacks a typed specifier or mismatches its annotation.
+        ValueError: If any field default violates its specification constraints.
+    """
+    return apply_field_schema(cls)
 
 
 def is_field_schema(cls: object) -> bool:
